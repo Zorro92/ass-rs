@@ -1,109 +1,33 @@
-//! Font selection and coverage matching for shaping.
+//! Font selection modelled on libass's font selector.
+//!
+//! A family is matched by name and its closest style is picked; a font that
+//! lacks a character is replaced by the default family, then by the first
+//! system fallback font that has it. Metric-compatible aliases stand in for
+//! the substitutions fontconfig supplies to libass.
 
 #[cfg(feature = "nostd")]
-use alloc::{format, string::ToString, sync::Arc};
-#[cfg(not(feature = "nostd"))]
-use std::{string::ToString, sync::Arc};
+use alloc::{format, vec::Vec};
 
 use crate::utils::RenderError;
-use fontdb::{Database as FontDatabase, ID as FontId};
+use fontdb::{Database as FontDatabase, FaceInfo, ID as FontId};
 
-/// Find matching font in database with fallback support for CJK/Chinese/Japanese/Korean text
-fn find_font(
+use super::aliases::with_aliases;
+
+/// Family used when the requested one has no face or lacks a character, as
+/// players configure libass.
+const DEFAULT_FAMILY: &str = "Arial";
+
+/// Find the font for `family`: the family itself (a leading `@` for vertical
+/// text is ignored), then the default family, then the first system fallback
+/// font.
+pub fn find_font(
     font_database: &FontDatabase,
     family: &str,
     bold: bool,
     italic: bool,
 ) -> Result<FontId, RenderError> {
-    // First try the requested font
-    let query = fontdb::Query {
-        families: &[fontdb::Family::Name(family), fontdb::Family::SansSerif],
-        weight: if bold {
-            fontdb::Weight::BOLD
-        } else {
-            fontdb::Weight::NORMAL
-        },
-        stretch: fontdb::Stretch::Normal,
-        style: if italic {
-            fontdb::Style::Italic
-        } else {
-            fontdb::Style::Normal
-        },
-    };
-
-    if let Some(id) = font_database.query(&query) {
-        return Ok(id);
-    }
-
-    // If the requested font contains "CJK" or is a known Japanese font name, try fallbacks
-    let is_japanese_font = family.contains("CJK")
-        || family.contains("Noto Sans JP")
-        || family.contains("Hiragino")
-        || family.contains("Yu Gothic")
-        || family.contains("MS Gothic")
-        || family.contains("Meiryo");
-
-    if is_japanese_font {
-        // Try common Japanese font fallbacks
-        let japanese_fallbacks = [
-            "Hiragino Sans",
-            "Hiragino Kaku Gothic Pro",
-            "Yu Gothic",
-            "MS Gothic",
-            "Meiryo",
-            "Noto Sans CJK JP",
-            "Noto Sans JP",
-        ];
-
-        for fallback in &japanese_fallbacks {
-            let fallback_query = fontdb::Query {
-                families: &[fontdb::Family::Name(fallback)],
-                weight: if bold {
-                    fontdb::Weight::BOLD
-                } else {
-                    fontdb::Weight::NORMAL
-                },
-                stretch: fontdb::Stretch::Normal,
-                style: if italic {
-                    fontdb::Style::Italic
-                } else {
-                    fontdb::Style::Normal
-                },
-            };
-
-            if let Some(id) = font_database.query(&fallback_query) {
-                return Ok(id);
-            }
-        }
-    }
-
-    // Final fallback to any available font
-    let final_query = fontdb::Query {
-        families: &[fontdb::Family::SansSerif, fontdb::Family::Serif],
-        weight: if bold {
-            fontdb::Weight::BOLD
-        } else {
-            fontdb::Weight::NORMAL
-        },
-        stretch: fontdb::Stretch::Normal,
-        style: if italic {
-            fontdb::Style::Italic
-        } else {
-            fontdb::Style::Normal
-        },
-    };
-
-    if let Some(id) = font_database.query(&final_query) {
-        return Ok(id);
-    }
-
-    // Last resort: any face actually loaded in the database. fontdb resolves the
-    // generic SansSerif/Serif families to platform default names (e.g. "Arial")
-    // that may not exist on the host, so fall back to whatever font is present.
-    font_database
-        .faces()
-        .next()
-        .map(|face| face.id)
+    find_face(font_database, family, bold, italic, None)
+        .or_else(|| font_database.faces().next().map(|face| face.id))
         .ok_or_else(|| {
             RenderError::FontError(format!(
                 "Font '{family}' not found and no fallback available"
@@ -111,179 +35,130 @@ fn find_font(
         })
 }
 
-/// Determine if text contains significant CJK/Hangul content
-fn text_has_cjk_or_hangul(text: &str) -> bool {
-    text.chars().any(|ch| {
-        let u = ch as u32;
-        // CJK Unified Ideographs
-        (0x4E00..=0x9FFF).contains(&u)
-            // CJK Unified Ideographs Extension A/B (basic check)
-            || (0x3400..=0x4DBF).contains(&u)
-            || (0x20000..=0x2A6DF).contains(&u)
-            // Hangul Syllables + Jamo
-            || (0xAC00..=0xD7AF).contains(&u)
-            || (0x1100..=0x11FF).contains(&u)
-            // Hiragana, Katakana
-            || (0x3040..=0x30FF).contains(&u)
-    })
-}
-
-/// Check how many characters of `text` are supported by the font face
-fn font_support_count(
-    font_database: &FontDatabase,
-    font_id: FontId,
-    text: &str,
-) -> Result<usize, RenderError> {
-    let (source, index) = font_database
-        .face_source(font_id)
-        .ok_or_else(|| RenderError::FontError("Failed to load font data".to_string()))?;
-
-    let data: Arc<dyn AsRef<[u8]> + Send + Sync> = match source {
-        fontdb::Source::Binary(data) => data,
-        fontdb::Source::File(path) => {
-            #[cfg(not(feature = "nostd"))]
-            {
-                std::sync::Arc::new(std::fs::read(&path).map_err(|e| {
-                    RenderError::FontError(format!("Failed to read font file: {e}"))
-                })?)
-            }
-            #[cfg(feature = "nostd")]
-            {
-                return Err(RenderError::FontError(
-                    "File reading not supported in no_std mode".into(),
-                ));
-            }
-        }
-        fontdb::Source::SharedFile(_, data) => data,
-    };
-
-    let face = ttf_parser::Face::parse(data.as_ref().as_ref(), index)
-        .map_err(|_| RenderError::FontError("Failed to parse font".to_string()))?;
-
-    // Count support for BMP chars in text
-    let mut count = 0usize;
-    for ch in text.chars() {
-        if face.glyph_index(ch).is_some() {
-            count += 1;
-        }
-    }
-    Ok(count)
-}
-
-/// Attempt to pick a font that best covers the input text while respecting the requested family if possible
-pub fn find_font_for_text(
+/// Find a font with a glyph for `ch`, in the order [`find_font`] tries
+/// families. Returns `None` when no installed font has the character.
+pub fn find_font_for_char(
     font_database: &FontDatabase,
     family: &str,
     bold: bool,
     italic: bool,
-    text: &str,
-) -> Result<FontId, RenderError> {
-    // First, try the requested font (or its immediate fallback in find_font)
-    let primary = find_font(font_database, family, bold, italic)?;
-    let primary_support = font_support_count(font_database, primary, text)?;
-    let text_len = text.chars().count().max(1);
+    ch: char,
+) -> Option<FontId> {
+    find_face(font_database, family, bold, italic, Some(ch))
+}
 
-    if primary_support == text_len {
-        return Ok(primary);
-    }
+fn find_face(
+    db: &FontDatabase,
+    family: &str,
+    bold: bool,
+    italic: bool,
+    ch: Option<char>,
+) -> Option<FontId> {
+    let family = family.strip_prefix('@').unwrap_or(family);
+    let in_family = |name: &str| select(db, &with_aliases(name), bold, italic, ch);
+    Some(family)
+        .filter(|name| !name.is_empty())
+        .and_then(in_family)
+        .or_else(|| in_family(DEFAULT_FAMILY))
+        .or_else(|| {
+            let name = super::fallback::system_family(db, ch)?;
+            select(db, &[name.as_str()], bold, italic, ch)
+        })
+}
 
-    // If the text contains CJK/Hangul, try curated fallback lists first
-    if text_has_cjk_or_hangul(text) {
-        let curated_lists: &[&[&str]] = &[
-            // Simplified Chinese
-            &[
-                "Noto Sans CJK SC",
-                "Noto Sans SC",
-                "Source Han Sans CN",
-                "PingFang SC",
-                "Microsoft YaHei",
-                "SimHei",
-                "SimSun",
-            ],
-            // Traditional Chinese
-            &[
-                "Noto Sans CJK TC",
-                "Noto Sans TC",
-                "Source Han Sans TW",
-                "PingFang TC",
-                "Heiti TC",
-            ],
-            // Japanese
-            &[
-                "Noto Sans CJK JP",
-                "Noto Sans JP",
-                "Hiragino Sans",
-                "Hiragino Kaku Gothic Pro",
-                "Yu Gothic",
-                "MS Gothic",
-                "Meiryo",
-            ],
-            // Korean
-            &[
-                "Noto Sans CJK KR",
-                "Noto Sans KR",
-                "Apple SD Gothic Neo",
-                "Malgun Gothic",
-            ],
-            // Generic CJK
-            &["Source Han Sans", "Noto Sans CJK"],
-        ];
-
-        let mut best_font = None;
-        let mut best_support = primary_support;
-
-        for list in curated_lists {
-            for &name in *list {
-                let query = fontdb::Query {
-                    families: &[fontdb::Family::Name(name)],
-                    weight: if bold {
-                        fontdb::Weight::BOLD
-                    } else {
-                        fontdb::Weight::NORMAL
-                    },
-                    stretch: fontdb::Stretch::Normal,
-                    style: if italic {
-                        fontdb::Style::Italic
-                    } else {
-                        fontdb::Style::Normal
-                    },
-                };
-                if let Some(id) = font_database.query(&query) {
-                    let support = font_support_count(font_database, id, text)?;
-                    if support == text_len {
-                        return Ok(id);
-                    }
-                    if support > best_support {
-                        best_support = support;
-                        best_font = Some(id);
-                    }
-                }
+/// The best face for the first of `names` that has one, as libass's
+/// `find_font`: a family member scored by style, or an exact PostScript name.
+fn select(
+    db: &FontDatabase,
+    names: &[&str],
+    bold: bool,
+    italic: bool,
+    ch: Option<char>,
+) -> Option<FontId> {
+    names.iter().find_map(|name| {
+        let mut best: Option<(u32, FontId)> = None;
+        for face in db.faces() {
+            let score = if face
+                .families
+                .iter()
+                .any(|(f, _)| f.eq_ignore_ascii_case(name))
+            {
+                style_distance(face, bold, italic)
+            } else if face.post_script_name.eq_ignore_ascii_case(name) {
+                0
+            } else {
+                continue;
+            };
+            if best.is_some_and(|(min, _)| score >= min) || !has_glyph(db, face.id, ch) {
+                continue;
             }
-        }
-
-        if let Some(id) = best_font {
-            return Ok(id);
-        }
-    }
-
-    // As a last resort, scan all faces to find the best coverage
-    let mut best_font = primary;
-    let mut best_support = primary_support;
-    for face in font_database.faces() {
-        // Skip if it's the same font
-        if face.id == primary {
-            continue;
-        }
-        let id = face.id;
-        let support = font_support_count(font_database, id, text)?;
-        if support > best_support {
-            best_support = support;
-            best_font = id;
-            if best_support == text_len {
+            best = Some((score, face.id));
+            if score == 0 {
                 break;
             }
         }
+        best.map(|(_, id)| id)
+    })
+}
+
+/// libass's style similarity score: lower is closer.
+pub(super) fn style_distance(face: &FaceInfo, bold: bool, italic: bool) -> u32 {
+    let face_italic = face.style != fontdb::Style::Normal;
+    let slant = match (italic, face_italic) {
+        (true, false) => 1,
+        (false, true) => 4,
+        _ => 0,
+    };
+    let wanted = if bold { 700 } else { 400 };
+    let mut weight = i32::from(face.weight.0);
+    if wanted > weight + 150 {
+        weight += 120;
+    }
+    slant + 73 * (weight - wanted).unsigned_abs() / 256
+}
+
+/// Whether the face has outlines and, when `ch` is given, a glyph for it.
+/// Bitmap-only fonts (colour emoji) are skipped, as libass only lists
+/// outline fonts.
+pub(super) fn has_glyph(db: &FontDatabase, id: FontId, ch: Option<char>) -> bool {
+    db.with_face_data(id, |data, index| {
+        ttf_parser::Face::parse(data, index).is_ok_and(|face| {
+            let tables = face.tables();
+            let outlines = tables.glyf.is_some() || tables.cff.is_some() || tables.cff2.is_some();
+            outlines && ch.is_none_or(|ch| face.glyph_index(ch).is_some())
+        })
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::style_distance;
+
+    fn face(weight: u16, style: fontdb::Style) -> fontdb::FaceInfo {
+        fontdb::FaceInfo {
+            id: fontdb::ID::dummy(),
+            source: fontdb::Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
+            index: 0,
+            families: Vec::new(),
+            post_script_name: "Test".to_string(),
+            style,
+            weight: fontdb::Weight(weight),
+            stretch: fontdb::Stretch::Normal,
+            monospaced: false,
+        }
     }
 
-    Ok(best_font)
+    #[test]
+    fn style_distance_matches_libass() {
+        let regular = face(400, fontdb::Style::Normal);
+        let bold = face(700, fontdb::Style::Normal);
+        let italic = face(400, fontdb::Style::Italic);
+        assert_eq!(style_distance(&regular, false, false), 0);
+        assert_eq!(style_distance(&bold, true, false), 0);
+        assert_eq!(style_distance(&bold, false, false), 85);
+        assert_eq!(style_distance(&regular, true, false), 51);
+        assert_eq!(style_distance(&italic, false, false), 4);
+        assert_eq!(style_distance(&regular, false, true), 1);
+    }
 }
