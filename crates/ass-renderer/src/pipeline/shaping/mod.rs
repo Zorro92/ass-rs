@@ -1,5 +1,6 @@
 //! Text shaping module using rustybuzz
 
+mod bidi;
 mod font_metrics;
 mod font_select;
 mod glyph_renderer;
