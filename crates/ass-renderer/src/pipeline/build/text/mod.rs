@@ -93,15 +93,13 @@ impl super::SoftwarePipeline {
         let num_lines = logical_lines.len();
         // For line height in libass:
         // - Line spacing uses the font size in script resolution scaled to render resolution
-        // - DPI scaling affects glyph rendering but NOT line spacing
         // - ScaleY affects glyph size but NOT line spacing
         let line_spacing_multiplier = 1.0; // Match libass line spacing
 
-        // Line height for spacing between lines (not affected by the glyph DPI
-        // scale in libass). libass advances by the line's font size, so use the
-        // largest font size across the event (covering inline `\fs` overrides)
-        // rather than only the style default, which packed large-`\fs` lines too
-        // tightly.
+        // Line height for spacing between lines. libass advances by the line's
+        // font size, so use the largest font size across the event (covering
+        // inline `\fs` overrides) rather than only the style default, which
+        // packed large-`\fs` lines too tightly.
         let max_font_size = logical_lines
             .iter()
             .flatten()
@@ -134,8 +132,7 @@ impl super::SoftwarePipeline {
                     .map(|seg| {
                         let size = seg.tags.font.size.unwrap_or(defaults.font_size_base)
                             * scale_y
-                            * (seg.tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0)
-                            * self.dpi_scale;
+                            * (seg.tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0);
                         let fsx = seg.tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
                         let font = seg.tags.font.name.as_deref().unwrap_or(defaults.font_name);
                         let bold = seg.tags.formatting.bold.unwrap_or(defaults.bold);
@@ -204,8 +201,7 @@ impl super::SoftwarePipeline {
                 let base_font_size = tags.font.size.unwrap_or(defaults.font_size_base); // Use unscaled base size
                 let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0;
-                // Apply both resolution scaling, percentage scaling, and DPI scaling
-                let actual_font_size = base_font_size * scale_y * font_scale_y * self.dpi_scale;
+                let actual_font_size = base_font_size * scale_y * font_scale_y;
 
                 let font_to_use = tags.font.name.as_deref().unwrap_or(defaults.font_name);
 
@@ -324,8 +320,6 @@ impl super::SoftwarePipeline {
 
             // Move to next line. Advance by the nominal line height (font size in
             // render resolution), matching libass's baseline-to-baseline spacing.
-            // `line_height` carries the 0.9 glyph dpi_scale, which libass does not
-            // apply to line advance, so it must not be used here.
             line_y_offset += estimated_line_height * line_spacing_multiplier;
         }
 

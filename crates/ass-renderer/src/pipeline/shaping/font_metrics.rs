@@ -18,39 +18,44 @@ pub struct FontMetrics {
 }
 
 impl FontMetrics {
-    /// Get font metrics with VSFilter compatibility
+    /// Get font metrics with VSFilter compatibility.
     ///
-    /// Libass uses OS/2 table's usWinAscent/usWinDescent for compatibility with VSFilter.
-    /// If OS/2 table is not available, falls back to hhea table.
+    /// Follows the GDI-style selection libass uses: the OS/2 Windows metrics
+    /// (`usWinAscent`/`usWinDescent`) when their sum is non-zero, otherwise the
+    /// default ascender/descender, then the OS/2 typographic metrics, and finally
+    /// the font's bounding box.
     pub fn from_face(face: &Face) -> Self {
-        let units_per_em = face.units_per_em() as f32;
+        let units_per_em = f32::from(face.units_per_em());
+        let os2 = face.tables().os2;
 
-        // libass/VSFilter use the OS/2 table's Windows metrics
-        // (usWinAscent/usWinDescent), NOT the typographic ascender/descender.
-        // usWinDescent is a positive distance below the baseline, so negate it to
-        // a conventional (negative) descender. Fall back to hhea when absent.
-        if let Some(os2) = face.tables().os2 {
-            let win_ascender = os2.windows_ascender();
-            if win_ascender != 0 {
-                return FontMetrics {
-                    ascender: f32::from(win_ascender.abs()),
-                    // usWinDescent is a positive distance below the baseline;
-                    // normalize to a conventional negative descender regardless of
-                    // the sign ttf-parser reports.
-                    descender: -f32::from(os2.windows_descender().abs()),
-                    line_gap: 0.0, // OS/2 Windows metrics carry no line gap
+        if let Some(os2) = os2 {
+            let ascender = f32::from(os2.windows_ascender());
+            let descender = f32::from(os2.windows_descender());
+            if ascender - descender != 0.0 {
+                return Self {
+                    ascender,
+                    descender,
+                    line_gap: 0.0,
                     units_per_em,
                     uses_os2: true,
                 };
             }
         }
 
-        // Fall back to hhea table metrics
-        let ascender = face.ascender() as f32;
-        let descender = face.descender() as f32;
-        let line_gap = face.line_gap() as f32;
+        let line_gap = f32::from(face.line_gap());
+        let bbox = face.global_bounding_box();
+        let (ascender, descender) = [
+            Some((face.ascender(), face.descender())),
+            os2.map(|t| (t.typographic_ascender(), t.typographic_descender())),
+            Some((bbox.y_max, bbox.y_min)),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|(a, d)| (f32::from(a), f32::from(d)))
+        .find(|(a, d)| a - d != 0.0)
+        .unwrap_or((units_per_em, 0.0));
 
-        FontMetrics {
+        Self {
             ascender,
             descender,
             line_gap,
@@ -59,25 +64,82 @@ impl FontMetrics {
         }
     }
 
-    /// Calculate line height at given font size
-    /// Match libass behavior: use font size directly as the line height
+    /// Ascender minus descender, in font units.
+    pub fn real_height(&self) -> f32 {
+        self.ascender - self.descender
+    }
+
+    /// Em size in pixels for an ASS font size.
+    ///
+    /// ASS font sizes, as in VSFilter and libass, give the height of the
+    /// ascender-to-descender box rather than the em, so fonts whose
+    /// ascent plus descent differs from their em are scaled to fit.
+    pub fn em_size(&self, font_size: f32) -> f32 {
+        let height = self.real_height();
+        if height > 0.0 {
+            font_size * self.units_per_em / height
+        } else {
+            font_size
+        }
+    }
+
+    /// Calculate line height at given font size.
+    ///
+    /// The ascender-to-descender box equals the ASS font size, so the line
+    /// height is the font size itself.
     pub fn line_height(&self, font_size: f32) -> f32 {
-        // Libass uses the font size directly for line height calculations
-        // rather than calculating from metrics
         font_size
     }
 
-    /// Calculate baseline offset at given font size
+    /// Baseline offset from the top of the line box for an ASS font size.
     pub fn baseline(&self, font_size: f32) -> f32 {
-        // Calculate baseline as a proportion of font size
-        // Most fonts have baseline at about 80% of font size from top
-        let scale = font_size / self.units_per_em;
-        self.ascender * scale
+        self.ascender * self.em_size(font_size) / self.units_per_em
     }
 
     /// Apply font spacing (letter spacing) to advance width
     pub fn apply_spacing(advance: f32, spacing: f32, _font_size: f32) -> f32 {
-        // ASS font spacing is in pixels, added to each character's advance
         advance + spacing
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FontMetrics;
+
+    fn metrics(ascender: f32, descender: f32, units_per_em: f32) -> FontMetrics {
+        FontMetrics {
+            ascender,
+            descender,
+            line_gap: 0.0,
+            units_per_em,
+            uses_os2: true,
+        }
+    }
+
+    #[test]
+    fn em_size_fits_ascent_and_descent_to_font_size() {
+        let latin = metrics(1854.0, -434.0, 2048.0);
+        let em = latin.em_size(64.0);
+        assert!((em - 64.0 * 2048.0 / 2288.0).abs() < 1e-3);
+        assert!((latin.real_height() * em / latin.units_per_em - 64.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn em_size_shrinks_tall_fonts_more() {
+        let latin = metrics(1854.0, -434.0, 2048.0);
+        let cjk = metrics(1160.0, -288.0, 1000.0);
+        assert!(cjk.em_size(48.0) < latin.em_size(48.0));
+        assert!((cjk.em_size(48.0) - 48.0 * 1000.0 / 1448.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn em_size_falls_back_to_font_size_without_height() {
+        assert!((metrics(0.0, 0.0, 1000.0).em_size(30.0) - 30.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn baseline_is_scaled_ascender() {
+        let m = metrics(800.0, -200.0, 1000.0);
+        assert!((m.baseline(50.0) - 40.0).abs() < 1e-3);
     }
 }

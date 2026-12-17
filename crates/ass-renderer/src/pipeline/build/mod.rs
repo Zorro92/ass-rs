@@ -42,10 +42,6 @@ pub struct SoftwarePipeline {
     layout_res_y: Option<f32>,
     /// Whether to scale border and shadow with video resolution
     scaled_border_and_shadow: bool,
-    /// DPI scale factor for font rendering (default: 0.9)
-    /// libass uses 72 DPI, some systems use 96 DPI
-    /// Empirically adjusted to 0.9 for better libass visual match
-    dpi_scale: f32,
     /// Script `WrapStyle` header (0 smart, 1 greedy, 2 none, 3 smart); the `\q`
     /// override takes precedence per event. Defaults to 0.
     wrap_style: u8,
@@ -75,7 +71,6 @@ impl SoftwarePipeline {
             layout_res_x: None,
             layout_res_y: None,
             scaled_border_and_shadow: true, // Default to true per ASS spec
-            dpi_scale: 0.9,                 // Adjusted for better libass compatibility (was 0.75)
             wrap_style: 0,
         }
     }
@@ -97,19 +92,7 @@ impl SoftwarePipeline {
             layout_res_x: None,
             layout_res_y: None,
             scaled_border_and_shadow: true, // Default to true per ASS spec
-            dpi_scale: 0.9,                 // Adjusted for better libass compatibility (was 0.75)
             wrap_style: 0,
         }
-    }
-
-    /// Set DPI scale factor (default is 0.9 for libass compatibility)
-    /// Use 1.0 for 96 DPI, 0.9 for empirically matched libass rendering
-    pub fn set_dpi_scale(&mut self, scale: f32) {
-        self.dpi_scale = scale;
-    }
-
-    /// Get current DPI scale factor
-    pub fn dpi_scale(&self) -> f32 {
-        self.dpi_scale
     }
 }

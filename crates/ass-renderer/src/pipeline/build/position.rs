@@ -52,14 +52,14 @@ impl super::SoftwarePipeline {
     }
 
     /// Approximate the rendered bounding box of an event from its text layers.
-    /// Per-line height uses the nominal font size (`font_size / dpi_scale`) so it
-    /// matches libass's baseline-to-baseline line box used for stacking.
+    /// Per-line height uses the font size, which matches libass's
+    /// baseline-to-baseline line box used for stacking.
     pub(super) fn event_bounding_box(&self, layers: &[IntermediateLayer]) -> Option<BoundingBox> {
         let (mut min_x, mut min_y, mut max_x, mut max_y) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
         let mut found = false;
         for layer in layers {
             if let IntermediateLayer::Text(text) = layer {
-                let line_height = text.font_size / self.dpi_scale.max(0.01);
+                let line_height = text.font_size;
                 let width = text.text.chars().count() as f32 * text.font_size * 0.5;
                 min_x = min_x.min(text.x);
                 min_y = min_y.min(text.y);

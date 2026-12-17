@@ -560,8 +560,8 @@ fn blur_softens_shadow_and_fill_together() {
 #[test]
 fn multiline_lines_spaced_by_font_size() {
     // Regression: the `\N` line advance must equal the nominal font size (libass's
-    // baseline-to-baseline spacing), not the dpi-scaled glyph size (~0.9x). The old
-    // code advanced by the scaled glyph size, packing lines ~11% too tight. The
+    // baseline-to-baseline spacing), not the glyph em size (~0.9x for common Latin
+    // fonts). The old code advanced by the em size, packing lines ~11% too tight. The
     // Default style font is 64 and PlayResY == frame height, so spacing should be ~64.
     let (width, height, data) = render("Line one\\NLine two");
     let mut band_tops = Vec::new();
