@@ -163,10 +163,9 @@ impl super::SoftwarePipeline {
         // libass uses: (PlayResY - MarginV) * scale_y for bottom alignment
         // Calculate position in script coordinates first, then scale to screen
         let y_script = match mapped_alignment {
-            1..=3 => self.play_res_y - margin_v, // Bottom row: PlayResY - MarginV
-            4..=6 => self.play_res_y / 2.0,      // Middle row: PlayResY / 2
-            7..=9 => margin_v,                   // Top row: MarginV
-            _ => self.play_res_y - margin_v,     // Default bottom
+            4..=6 => self.play_res_y / 2.0,  // Middle row: PlayResY / 2
+            7..=9 => margin_v,               // Top row: MarginV
+            _ => self.play_res_y - margin_v, // Bottom row (and default)
         };
 
         // Transform from script coordinates to screen coordinates

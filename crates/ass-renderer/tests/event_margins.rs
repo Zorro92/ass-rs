@@ -135,3 +135,28 @@ fn lines_wrap_to_the_band_between_the_margins() {
         "the text wraps onto more lines"
     );
 }
+
+#[test]
+fn wrap_band_scales_with_play_res() {
+    let render_at_half_play_res = |event_margins: &str| {
+        let script_text = format!(
+            "[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\n{FORMATS}\nStyle: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,{event_margins},,a longer line that fits\n"
+        );
+        let script = Script::parse(&script_text).expect("parse");
+        let mut renderer =
+            Renderer::new(BackendType::Software, RenderContext::new(1280, 720)).expect("renderer");
+        let frame = renderer.render_frame(&script, 200).expect("render");
+        ink(frame.data())
+    };
+    let (_, y0, _, y1) = render_at_half_play_res("0,0,0");
+    let (x0, band_y0, x1, band_y1) = render_at_half_play_res("200,200,0");
+    assert!(
+        (300..440).contains(&(x1 - x0)),
+        "the line is wider than half the 480 px band and fits in it ({x0}..{x1})"
+    );
+    assert_eq!(
+        band_y1 - band_y0,
+        y1 - y0,
+        "a line that fits the band is not wrapped"
+    );
+}
