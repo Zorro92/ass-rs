@@ -71,6 +71,15 @@ impl Libass {
         }
     }
 
+    /// Let libass load fonts embedded in a script's `[Fonts]` section
+    /// (`ass_set_extract_fonts`). Must be called before the track is read.
+    pub fn set_extract_fonts(&self, extract: bool) {
+        // SAFETY: `library` is a valid handle owned by `self`.
+        unsafe {
+            sys::ass_set_extract_fonts(self.library, c_int::from(extract));
+        }
+    }
+
     /// Configure font lookup. Pass `fonts_dir` with a single bundled font and
     /// `use_system = false` for deterministic glyphs; `use_system = true` lets
     /// libass autodetect system fonts (matches our backend's default loader).

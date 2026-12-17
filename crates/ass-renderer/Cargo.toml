@@ -124,6 +124,11 @@ name = "libass_ffi_compare"
 required-features = ["software-backend", "image", "analysis-integration", "libass-compare"]
 
 [[example]]
+name = "bale_compare"
+path = "examples/bale_compare/main.rs"
+required-features = ["software-backend", "image", "serde", "analysis-integration", "libass-compare"]
+
+[[example]]
 name = "libass_bench"
 required-features = ["software-backend", "analysis-integration", "libass-compare"]
 
