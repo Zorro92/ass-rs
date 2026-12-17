@@ -65,8 +65,7 @@ impl super::SoftwarePipeline {
         let font = lead.tags.font.name.as_deref().unwrap_or(default_font_name);
         let size = lead.tags.font.size.unwrap_or(default_font_size)
             * scale_y
-            * (lead.tags.font.scale_y.unwrap_or(default_scale_y) / 100.0)
-            * self.dpi_scale;
+            * (lead.tags.font.scale_y.unwrap_or(default_scale_y) / 100.0);
         let bold = lead.tags.formatting.bold.unwrap_or(default_bold);
         let italic = lead.tags.formatting.italic.unwrap_or(default_italic);
         // `\fsp`/style spacing is a script-space gap; the advances here are at the

@@ -17,11 +17,6 @@ impl super::super::SoftwarePipeline {
         let default_font_size_base = style
             .map(|s| s.fontsize.parse::<f32>().unwrap_or(48.0))
             .unwrap_or(48.0);
-        // Font sizes in ASS are already in the script resolution coordinate system
-        // They need to be scaled according to the PlayResY to output resolution ratio
-        // This matches libass behavior
-        // Also apply DPI scale to match libass (72 DPI vs 96 DPI)
-        let _default_font_size = default_font_size_base * scale_y * self.dpi_scale;
         // In ASS format: -1 = true (bold/italic), 0 = false
         let default_bold = style.map(|s| s.bold == "-1").unwrap_or(false);
         let default_italic = style.map(|s| s.italic == "-1").unwrap_or(false);

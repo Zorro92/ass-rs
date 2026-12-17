@@ -173,7 +173,8 @@ pub fn shape_text_with_style(
     let mut cursor_x = 0.0;
     let mut cursor_y = 0.0;
 
-    let scale = font_size / metrics.units_per_em;
+    let em_size = metrics.em_size(font_size);
+    let scale = em_size / metrics.units_per_em;
 
     for (info, pos) in infos.iter().zip(positions.iter()) {
         glyphs.push(ShapedGlyph {
@@ -221,7 +222,7 @@ pub fn shape_text_with_style(
         width: cursor_x,
         height,
         baseline,
-        font_size,
+        font_size: em_size,
         glyphs,
         ascent,
         descent,

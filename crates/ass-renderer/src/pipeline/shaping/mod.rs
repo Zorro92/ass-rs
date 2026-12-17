@@ -47,7 +47,8 @@ pub struct ShapedText {
     pub height: f32,
     /// Baseline position
     pub baseline: f32,
-    /// Font size used for shaping
+    /// Em size in pixels the glyphs were scaled to. It differs from the requested
+    /// ASS font size, which sets the ascender-to-descender height instead.
     pub font_size: f32,
     /// Font ascent (for underline/strikeout positioning)
     pub ascent: f32,
