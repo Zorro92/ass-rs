@@ -7,7 +7,7 @@ use std::{string::ToString, vec::Vec};
 
 use crate::utils::RenderError;
 use fontdb::Database as FontDatabase;
-use rustybuzz::{Face, Feature, UnicodeBuffer, Variation};
+use rustybuzz::{Direction, Face, UnicodeBuffer};
 
 use super::font_select::find_font_for_text;
 use super::{FontMetrics, ShapedGlyph, ShapedText};
@@ -156,41 +156,33 @@ pub fn shape_text_with_style(
     // Get font metrics with VSFilter compatibility
     let metrics = FontMetrics::from_face(&ttf_face);
 
-    // Create buffer and add text
-    let mut buffer = UnicodeBuffer::new();
-    buffer.push_str(text);
-
-    // Shape the text
-    let features: Vec<Feature> = Vec::new();
-    let _variations: Vec<Variation> = Vec::new();
-    let output = rustybuzz::shape(&rb_face, &features, buffer);
-
-    // Get glyph positions and convert to our format
-    let positions = output.glyph_positions();
-    let infos = output.glyph_infos();
-
-    let mut glyphs = Vec::new();
-    let mut cursor_x = 0.0;
-    let mut cursor_y = 0.0;
-
     let em_size = metrics.em_size(font_size);
     let scale = em_size / metrics.units_per_em;
-
-    for (info, pos) in infos.iter().zip(positions.iter()) {
-        glyphs.push(ShapedGlyph {
-            glyph_id: info.glyph_id,
-            x_position: cursor_x + pos.x_offset as f32 * scale,
-            y_position: cursor_y + pos.y_offset as f32 * scale,
-            x_offset: pos.x_offset as f32 * scale,
-            y_offset: pos.y_offset as f32 * scale,
-            x_advance: pos.x_advance as f32 * scale,
-            y_advance: pos.y_advance as f32 * scale,
-            cluster: info.cluster,
-        });
-
-        cursor_x += pos.x_advance as f32 * scale;
-        cursor_y += pos.y_advance as f32 * scale;
+    let mut glyphs = Vec::new();
+    let mut cursor = (0.0, 0.0);
+    match super::bidi::visual_runs(text) {
+        None => shape_run(&rb_face, text, None, 0, scale, &mut glyphs, &mut cursor),
+        Some(runs) => {
+            for run in runs {
+                let direction = if run.rtl {
+                    Direction::RightToLeft
+                } else {
+                    Direction::LeftToRight
+                };
+                let offset = u32::try_from(run.range.start).unwrap_or(u32::MAX);
+                shape_run(
+                    &rb_face,
+                    &text[run.range],
+                    Some(direction),
+                    offset,
+                    scale,
+                    &mut glyphs,
+                    &mut cursor,
+                );
+            }
+        }
     }
+    let cursor_x = cursor.0;
 
     // Calculate metrics using VSFilter-compatible values. `height` is the font's
     // ascent+descent box (Windows metrics) used for vertical centering, matching
@@ -229,4 +221,39 @@ pub fn shape_text_with_style(
         ink_min,
         ink_max,
     })
+}
+
+/// Shape `text` as one run, in `direction` when given (else the direction
+/// rustybuzz guesses from the script), and append its glyphs at `cursor`,
+/// advancing it. Clusters are offset by `cluster_offset` so they index the
+/// whole shaped text.
+fn shape_run(
+    face: &Face<'_>,
+    text: &str,
+    direction: Option<Direction>,
+    cluster_offset: u32,
+    scale: f32,
+    glyphs: &mut Vec<ShapedGlyph>,
+    cursor: &mut (f32, f32),
+) {
+    let mut buffer = UnicodeBuffer::new();
+    buffer.push_str(text);
+    if let Some(direction) = direction {
+        buffer.set_direction(direction);
+    }
+    let output = rustybuzz::shape(face, &[], buffer);
+    for (info, pos) in output.glyph_infos().iter().zip(output.glyph_positions()) {
+        glyphs.push(ShapedGlyph {
+            glyph_id: info.glyph_id,
+            x_position: cursor.0 + pos.x_offset as f32 * scale,
+            y_position: cursor.1 + pos.y_offset as f32 * scale,
+            x_offset: pos.x_offset as f32 * scale,
+            y_offset: pos.y_offset as f32 * scale,
+            x_advance: pos.x_advance as f32 * scale,
+            y_advance: pos.y_advance as f32 * scale,
+            cluster: info.cluster.saturating_add(cluster_offset),
+        });
+        cursor.0 += pos.x_advance as f32 * scale;
+        cursor.1 += pos.y_advance as f32 * scale;
+    }
 }
