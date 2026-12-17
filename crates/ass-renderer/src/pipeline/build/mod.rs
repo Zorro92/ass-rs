@@ -12,6 +12,7 @@ use crate::pipeline::shaping::GlyphRenderer;
 
 mod animation;
 mod drawing;
+mod margins;
 mod position;
 mod run;
 mod scale;

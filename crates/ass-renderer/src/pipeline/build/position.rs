@@ -35,20 +35,9 @@ impl super::SoftwarePipeline {
             .unwrap_or(2)
     }
 
-    /// Event vertical margin in render-pixel space (event margin overrides the
-    /// style margin; `0`/empty means "use the style").
+    /// Event vertical margin in render-pixel space (see [`Self::event_margins`]).
     pub(super) fn event_margin_v(&self, event: &Event, scale_y: f32) -> f32 {
-        let style_mv = self
-            .styles_map
-            .get(event.style)
-            .and_then(|s| s.margin_v.parse::<f32>().ok())
-            .unwrap_or(0.0);
-        let mv = if event.margin_v.is_empty() || event.margin_v == "0" {
-            style_mv
-        } else {
-            event.margin_v.parse::<f32>().unwrap_or(style_mv)
-        };
-        mv * scale_y
+        self.event_margins(event).vertical as f32 * scale_y
     }
 
     /// Approximate the rendered bounding box of an event from its text layers.
@@ -82,19 +71,6 @@ impl super::SoftwarePipeline {
                 }
                 IntermediateLayer::Vector(_) => {}
             }
-        }
-    }
-
-    /// Resolve a margin (script coordinates): the event margin overrides the style
-    /// margin, but `0`/empty means "use the style".
-    pub(super) fn margin_or_style(event_margin: &str, style_margin: Option<&str>) -> f32 {
-        let style = style_margin
-            .and_then(|m| m.parse::<f32>().ok())
-            .unwrap_or(0.0);
-        if event_margin.is_empty() || event_margin == "0" {
-            style
-        } else {
-            event_margin.parse::<f32>().unwrap_or(style)
         }
     }
 
@@ -157,44 +133,7 @@ impl super::SoftwarePipeline {
         let scale_x = width / self.play_res_x;
         let scale_y = height / self.play_res_y;
 
-        // Parse margins - use style margins if event margins are 0 or empty
-        // Get margins in script coordinates first
-        let style_margin_l = self
-            .styles_map
-            .get(event.style)
-            .and_then(|s| s.margin_l.parse::<f32>().ok())
-            .unwrap_or(0.0);
-        let style_margin_r = self
-            .styles_map
-            .get(event.style)
-            .and_then(|s| s.margin_r.parse::<f32>().ok())
-            .unwrap_or(0.0);
-        let style_margin_v = self
-            .styles_map
-            .get(event.style)
-            .and_then(|s| s.margin_v.parse::<f32>().ok())
-            .unwrap_or(0.0);
-
-        // Get margins in script coordinates
-        let margin_l_script = if event.margin_l.is_empty() || event.margin_l == "0" {
-            style_margin_l
-        } else {
-            event.margin_l.parse::<f32>().unwrap_or(style_margin_l)
-        };
-        let margin_r_script = if event.margin_r.is_empty() || event.margin_r == "0" {
-            style_margin_r
-        } else {
-            event.margin_r.parse::<f32>().unwrap_or(style_margin_r)
-        };
-        let margin_v_script = if event.margin_v.is_empty() || event.margin_v == "0" {
-            style_margin_v
-        } else {
-            event.margin_v.parse::<f32>().unwrap_or(style_margin_v)
-        };
-
-        // Scale margins to screen coordinates
-        let margin_l = margin_l_script * scale_x;
-        let margin_r = margin_r_script * scale_x;
+        let margins = self.event_margins(event);
 
         // ASS alignment uses numpad layout
         // SubStation numpad-style alignment:
@@ -216,24 +155,18 @@ impl super::SoftwarePipeline {
             alignment
         };
 
-        // Return the anchor point based on alignment and margins
-        // This is where the aligned point of the text box should be placed
-        // ASS alignment uses numpad layout: 1,4,7 = left; 2,5,8 = center; 3,6,9 = right
-        let x = match mapped_alignment {
-            1 | 4 | 7 => margin_l,         // Left column
-            2 | 5 | 8 => width / 2.0,      // Center column
-            3 | 6 | 9 => width - margin_r, // Right column
-            _ => width / 2.0,              // Default center
-        };
+        let margin_v = margins.vertical as f32;
+        // Horizontal anchor: the margin band's left edge, centre or right edge.
+        let x = margins.anchor_x(mapped_alignment, self.play_res_x) * scale_x;
 
         // Position calculation following libass approach
         // libass uses: (PlayResY - MarginV) * scale_y for bottom alignment
         // Calculate position in script coordinates first, then scale to screen
         let y_script = match mapped_alignment {
-            1..=3 => self.play_res_y - margin_v_script, // Bottom row: PlayResY - MarginV
-            4..=6 => self.play_res_y / 2.0,             // Middle row: PlayResY / 2
-            7..=9 => margin_v_script,                   // Top row: MarginV
-            _ => self.play_res_y - margin_v_script,     // Default bottom
+            1..=3 => self.play_res_y - margin_v, // Bottom row: PlayResY - MarginV
+            4..=6 => self.play_res_y / 2.0,      // Middle row: PlayResY / 2
+            7..=9 => margin_v,                   // Top row: MarginV
+            _ => self.play_res_y - margin_v,     // Default bottom
         };
 
         // Transform from script coordinates to screen coordinates
