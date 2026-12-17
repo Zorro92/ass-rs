@@ -17,6 +17,7 @@ fn emit_cached(
     cached: &super::CachedCoverage,
     anchor: (i32, i32),
     colors: super::super::LayerColors,
+    under_fill: super::super::UnderFill,
     karaoke_sweep: Option<(f32, [u8; 4])>,
 ) -> Vec<crate::backends::coverage::RenderBitmap> {
     use crate::backends::coverage::RenderBitmap;
@@ -34,12 +35,23 @@ fn emit_cached(
                 color,
             }
         };
-    // Shadow: the fill shape in the shadow colour, displaced. Reuses the fill
-    // tile rather than a separately rasterized one.
-    if let (Some((color, (dx, dy))), Some((tile, ox, oy))) = (shadow, &cached.fill) {
+    let (border_under_fill, shadow_under_fill) = under_fill;
+    // Shadow: the bordered glyph (or the bare fill without a border) in the
+    // shadow colour, displaced. A fully transparent fill is cut out of it, and
+    // without a border such a run casts no shadow, as in libass.
+    let shadow_tile = if cached.outline.is_some() {
+        cached.outline_tile(shadow_under_fill)
+    } else if shadow_under_fill {
+        cached.fill.as_ref()
+    } else {
+        None
+    };
+    if let (Some((color, (dx, dy))), Some((tile, ox, oy))) = (shadow, shadow_tile) {
         out.push(bitmap(tile, anchor_x + ox + dx, anchor_y + oy + dy, color));
     }
-    if let (Some(color), Some((tile, ox, oy))) = (outline_color, &cached.outline) {
+    if let (Some(color), Some((tile, ox, oy))) =
+        (outline_color, cached.outline_tile(border_under_fill))
+    {
         out.push(bitmap(tile, anchor_x + ox, anchor_y + oy, color));
     }
     if let Some((tile, ox, oy)) = &cached.fill {
@@ -101,15 +113,15 @@ fn crop_coverage_columns(
 #[cfg(not(feature = "nostd"))]
 pub(super) fn composite_cached(
     dst: &mut [u8],
-    pixmap_w: u32,
-    pixmap_h: u32,
+    (pixmap_w, pixmap_h): (u32, u32),
     cached: &super::CachedCoverage,
     anchor: (i32, i32),
     colors: super::super::LayerColors,
+    under_fill: super::super::UnderFill,
     karaoke_sweep: Option<(f32, [u8; 4])>,
 ) {
     use crate::backends::coverage::composite_bitmap;
-    let bitmaps = emit_cached(cached, anchor, colors, karaoke_sweep);
+    let bitmaps = emit_cached(cached, anchor, colors, under_fill, karaoke_sweep);
     super::EMIT_SINK.with(|sink| {
         let mut sink = sink.borrow_mut();
         if let Some(sink) = sink.as_mut() {

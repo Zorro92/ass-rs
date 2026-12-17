@@ -12,7 +12,7 @@ fn rasterize_run_coverage(
     local: Transform,
     outline_width: Option<(f32, f32)>,
 ) -> super::CachedCoverage {
-    use crate::backends::coverage::CoverageTile;
+    use crate::backends::coverage::{ops::union, CoverageTile};
 
     // Merge the per-glyph paths once; both the fill and the outline derive from
     // the same merged outline (previously merged twice, redundantly).
@@ -22,11 +22,21 @@ fn rasterize_run_coverage(
         .zip(merged.as_ref())
         .and_then(|((wx, wy), merged)| {
             // libass grows the glyph outward by the per-axis border (\xbord/\ybord);
-            // stroke_outline produces that (uniform for the symmetric case).
+            // stroke_outline produces that (uniform for the symmetric case). The
+            // stroke is a band around each contour, so add the fill to get the
+            // whole bordered glyph.
             let outlined = stroke_outline(merged, wx, wy)?;
-            CoverageTile::rasterize(&outlined)
+            let band = CoverageTile::rasterize(&outlined)?;
+            Some(match &fill {
+                Some(fill) => union(&band, fill),
+                None => band,
+            })
         });
-    super::CachedCoverage { fill, outline }
+    super::CachedCoverage {
+        fill,
+        outline,
+        outline_cut: std::cell::OnceCell::new(),
+    }
 }
 
 impl super::super::SoftwareBackend {
@@ -70,11 +80,11 @@ impl super::super::SoftwareBackend {
             };
             super::blur_tile::composite_cached(
                 dst,
-                pixmap_w,
-                pixmap_h,
+                (pixmap_w, pixmap_h),
                 cached,
                 (anchor_x, anchor_y),
                 (outline.map(|(c, _, _)| c), shadow_paint, fill_color),
+                (data.border_under_fill, data.shadow_under_fill),
                 karaoke_sweep,
             );
             true
@@ -124,11 +134,11 @@ impl super::super::SoftwareBackend {
             if let Some(cached) = map.get(&key) {
                 super::blur_tile::composite_cached(
                     dst,
-                    pixmap_w,
-                    pixmap_h,
+                    (pixmap_w, pixmap_h),
                     cached,
                     (anchor_x, anchor_y),
                     (outline.map(|(c, _, _)| c), shadow_paint, fill_color),
+                    (data.border_under_fill, data.shadow_under_fill),
                     karaoke_sweep,
                 );
             }

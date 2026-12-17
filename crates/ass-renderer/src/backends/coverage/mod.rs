@@ -20,6 +20,7 @@ use crate::backends::raster::Rasterizer;
 
 mod blend;
 mod composite;
+pub(crate) mod ops;
 
 pub use composite::{composite, composite_bitmap};
 

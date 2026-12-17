@@ -23,7 +23,7 @@ mod effects;
 mod position;
 mod types;
 
-use colors::{resolve_run_colors, split_into_logical_lines};
+use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use types::{EffectColors, LineLayout, Pen, RunCtx};
 
 impl super::SoftwarePipeline {
@@ -237,8 +237,13 @@ impl super::SoftwarePipeline {
                 // Note: 'shaped' was already created above for alignment calculation
 
                 // Resolve colours, alpha overrides, and fade for this run.
-                let (color, outline_color, shadow_color) =
-                    resolve_run_colors(&tags, &defaults, &run_ctx);
+                let RunColors {
+                    fill: color,
+                    outline: outline_color,
+                    shadow: shadow_color,
+                    border_under_fill,
+                    shadow_under_fill,
+                } = resolve_run_colors(&tags, &defaults, &run_ctx);
 
                 // Get spacing value (from tags or default style). `\fsp`/style
                 // spacing is in script units; scale it to screen like positions so
@@ -256,6 +261,8 @@ impl super::SoftwarePipeline {
                     y: segment_y,
                     effects: SmallVec::new(),
                     spacing,
+                    border_under_fill,
+                    shadow_under_fill,
                 };
 
                 // Add effects (formatting, outline/shadow/blur/opaque-box, rotation,
