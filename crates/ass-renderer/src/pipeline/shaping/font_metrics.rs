@@ -137,6 +137,33 @@ mod tests {
         assert!((metrics(0.0, 0.0, 1000.0).em_size(30.0) - 30.0).abs() < f32::EPSILON);
     }
 
+    #[cfg(not(feature = "nostd"))]
+    #[test]
+    fn from_face_uses_windows_metrics() {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        let checked = db
+            .faces()
+            .filter_map(|info| {
+                db.with_face_data(info.id, |data, index| {
+                    let face = ttf_parser::Face::parse(data, index).ok()?;
+                    let os2 = face.tables().os2?;
+                    let (ascender, descender) = (os2.windows_ascender(), os2.windows_descender());
+                    if ascender == 0 || descender == 0 {
+                        return None;
+                    }
+                    let m = FontMetrics::from_face(&face);
+                    assert!(m.uses_os2);
+                    assert!((m.ascender - f32::from(ascender)).abs() < f32::EPSILON);
+                    assert!((m.descender - f32::from(descender)).abs() < f32::EPSILON);
+                    Some(())
+                })?
+            })
+            .take(5)
+            .count();
+        assert!(checked > 0, "no system font with Windows metrics found");
+    }
+
     #[test]
     fn baseline_is_scaled_ascender() {
         let m = metrics(800.0, -200.0, 1000.0);
