@@ -26,6 +26,16 @@ fn covered(data: &[u8]) -> usize {
     data.chunks_exact(4).filter(|px| px[3] > 0).count()
 }
 
+/// Leftmost and rightmost columns with any coverage in a 1280-wide frame.
+fn covered_columns(data: &[u8]) -> (usize, usize) {
+    let columns = data
+        .chunks_exact(4)
+        .enumerate()
+        .filter(|(_, px)| px[3] > 0)
+        .map(|(i, _)| i % 1280);
+    columns.fold((usize::MAX, 0), |(lo, hi), x| (lo.min(x), hi.max(x)))
+}
+
 /// Fully opaque pixels whose red channel is white (`true`) or black (`false`).
 fn solid(data: &[u8], white: bool) -> usize {
     data.chunks_exact(4)
@@ -102,4 +112,49 @@ fn be_applies_on_the_clipped_vector_path() {
     let plain = render(4, &format!("{{{clip}}}EDGE"));
     assert!(solid(&bordered, false) * 10 < solid(&plain, false) * 9);
     assert!(solid(&bordered, true) * 10 >= solid(&plain, true) * 9);
+}
+
+#[test]
+fn blurred_tile_has_room_for_border_and_shadow() {
+    let (sharp_left, _) = covered_columns(&render(8, "I"));
+    let (blurred_left, _) = covered_columns(&render(8, "{\\blur4}I"));
+    assert!(
+        blurred_left + 6 <= sharp_left,
+        "the blurred border should spread past the sharp one ({blurred_left} vs {sharp_left})"
+    );
+    let (_, sharp_right) = covered_columns(&render(0, "{\\shad12}I"));
+    let (_, blurred_right) = covered_columns(&render(0, "{\\shad12\\blur4}I"));
+    assert!(
+        blurred_right >= sharp_right + 6,
+        "the blurred shadow should spread past the sharp one ({blurred_right} vs {sharp_right})"
+    );
+}
+
+#[test]
+fn blur_tiles_with_and_without_be_are_cached_apart() {
+    let blur_only = render(3, "{\\blur2}EDGE");
+    let with_be = render(3, "{\\blur2\\be4}EDGE");
+    assert!(blur_only != with_be);
+}
+
+#[test]
+fn clipped_text_keeps_its_sharp_shadow() {
+    let clip = "\\clip(0,0,1280,720)";
+    let plain = render(0, &format!("{{{clip}}}EDGE"));
+    let shadowed = render(0, &format!("{{{clip}\\shad6}}EDGE"));
+    assert!(covered(&shadowed) > covered(&plain));
+}
+
+#[test]
+fn transform_still_animates_blur() {
+    assert!(render(0, "{\\t(0,1000,\\blur6)}EDGE") == render(0, "{\\blur6}EDGE"));
+}
+
+#[test]
+fn tag_processor_rounds_be() {
+    use ass_renderer::pipeline::tag_processor::process_event_tags;
+    let (tags, _) = process_event_tags("{\\be1.6}x", None).expect("tags");
+    assert_eq!(tags.formatting.blur_edges, Some(2.0));
+    let (tags, _) = process_event_tags("{\\be3\\be}x", None).expect("tags");
+    assert_eq!(tags.formatting.blur_edges, Some(0.0));
 }

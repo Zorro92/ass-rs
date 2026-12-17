@@ -164,3 +164,32 @@ fn blur_tile_without_passes_is_unchanged() {
         (2, 3, 4, &[1u8, 2][..])
     );
 }
+
+#[test]
+fn rgba_passes_match_each_channel_blurred_alone() {
+    let (width, height) = (6, 5);
+    let rgba: Vec<u8> = (0..width * height * 4)
+        .map(|i| u8::try_from((i * 37) % 256).unwrap())
+        .collect();
+    let mut blurred = rgba.clone();
+    blur(&mut blurred, width, height, 4, 3);
+    for channel in 0..4 {
+        let mut plane: Vec<u8> = rgba.iter().skip(channel).step_by(4).copied().collect();
+        blur(&mut plane, width, height, 1, 3);
+        let ours: Vec<u8> = blurred.iter().skip(channel).step_by(4).copied().collect();
+        assert_eq!(ours, plane, "channel {channel}");
+    }
+}
+
+#[test]
+fn blur_tile_pads_by_the_libass_padding() {
+    let tile = CoverageTile {
+        width: 2,
+        height: 1,
+        data: Arc::new(vec![255, 255]),
+    };
+    let (blurred, x, y) = blur_tile((tile, 0, 0), 6);
+    assert_eq!((blurred.width, blurred.height, x, y), (10, 9, -4, -4));
+    assert_eq!(blurred.data.len(), 90);
+    assert!(blurred.data[4 * 10 + 4] > 0 && blurred.data[0] == 0);
+}
