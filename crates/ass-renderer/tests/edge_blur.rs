@@ -86,3 +86,20 @@ fn transform_animates_be_not_blur() {
     assert!(animated == render(0, "{\\be6}EDGE"));
     assert!(animated != render(0, "{\\blur6}EDGE"));
 }
+
+#[test]
+fn be_applies_on_the_clipped_vector_path() {
+    let clip = "\\clip(0,0,1280,720)";
+    let sharp = render(0, &format!("{{{clip}}}EDGE"));
+    let blurred = render(0, &format!("{{{clip}\\be8}}EDGE"));
+    assert!(
+        covered(&blurred) > covered(&sharp) && solid(&blurred, true) < solid(&sharp, true),
+        "\\be8 with \\clip should blur the fill ({} vs {} covered)",
+        covered(&blurred),
+        covered(&sharp)
+    );
+    let bordered = render(4, &format!("{{{clip}\\be3}}EDGE"));
+    let plain = render(4, &format!("{{{clip}}}EDGE"));
+    assert!(solid(&bordered, false) * 10 < solid(&plain, false) * 9);
+    assert!(solid(&bordered, true) * 10 >= solid(&plain, true) * 9);
+}

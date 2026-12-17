@@ -1168,3 +1168,24 @@ fn static_frame_cache_consistency() {
         .to_vec();
     assert_ne!(c, d, "animated frames at different times must differ");
 }
+
+#[test]
+fn blur_with_clip_is_drawn_and_clipped() {
+    let covered = |d: &[u8]| d.chunks_exact(4).filter(|p| p[3] > 0).count();
+    let (_, _, plain) = render("{\\clip(0,0,1280,720)}CLIP");
+    let (_, _, blurred) = render("{\\clip(0,0,1280,720)\\blur3}CLIP");
+    assert!(
+        covered(&blurred) > covered(&plain),
+        "\\blur with \\clip should draw a blurred line ({} vs {} covered)",
+        covered(&blurred),
+        covered(&plain)
+    );
+    let (width, _, half) = render("{\\clip(0,0,640,720)\\blur3}CLIP");
+    let right_half = half
+        .chunks_exact(4)
+        .enumerate()
+        .filter(|(i, p)| i % width >= 640 && p[3] > 0)
+        .count();
+    assert!(covered(&half) > 0, "the left half should be drawn");
+    assert_eq!(right_half, 0, "nothing should be drawn outside the clip");
+}

@@ -43,8 +43,8 @@ impl super::super::SoftwareBackend {
 
         // The blurred bitmap is a pure function of the glyph outlines, blur
         // radius and baked colours (screen position is applied at composite),
-        // so identical blurred glyphs reuse one bitmap. A positional `\clip`
-        // makes the result position-dependent, so it is not cached.
+        // so identical blurred glyphs reuse one bitmap. Clipped layers are
+        // not cached; their clip is applied when the bitmap is composited.
         let cache_key = clip_mask.is_none().then(|| BlurTileKey {
             text: data.text.clone(),
             font: data.font_family.clone(),
@@ -154,7 +154,7 @@ impl super::super::SoftwareBackend {
                             text_paint,
                             tiny_skia::FillRule::Winding,
                             Transform::identity(),
-                            clip_mask,
+                            None,
                         );
                     }
                 }
@@ -217,8 +217,11 @@ impl super::super::SoftwareBackend {
                     blend_mode: tiny_skia::BlendMode::SourceOver,
                     ..Default::default()
                 };
+                // The clip mask is frame-sized, so it applies here, to the
+                // whole blurred result (shadow and border too, as in libass),
+                // and not inside the smaller temp pixmap.
                 self.pixmap
-                    .draw_pixmap(0, 0, pixref, &paint, blend_transform, None);
+                    .draw_pixmap(0, 0, pixref, &paint, blend_transform, clip_mask);
             }
         }
     }
