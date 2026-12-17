@@ -492,10 +492,10 @@ fn kf_sweep_shows_primary_and_secondary_together() {
 }
 
 #[test]
-fn blur_softens_outline_and_fill_together() {
-    // Outlined style (Outline=4) + strong \blur: the outline must blur with the
-    // fill, so almost no fully-opaque pixels remain. The old code blurred only the
-    // fill and kept a sharp (fully opaque) outline ring.
+fn blur_softens_outline_but_keeps_fill_sharp() {
+    // Outlined style (Outline=4) + strong \blur: like libass, the outline (black)
+    // is blurred while the fill (white) is drawn sharp on top, so the opaque
+    // black ring all but disappears and the opaque white fill does not.
     let head = "[Script Info]\nPlayResX: 1280\nPlayResY: 720\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Outlined,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,5,30,30,30,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
     let render_outlined = |text: &str| {
         let s = format!("{head}Dialogue: 0,0:00:00.00,0:00:10.00,Outlined,,0,0,0,,{text}\n");
@@ -507,20 +507,27 @@ fn blur_softens_outline_and_fill_together() {
             .data()
             .to_vec()
     };
-    let solid = |d: &[u8]| d.chunks_exact(4).filter(|p| p[3] >= 250).count() as u64;
+    let count = |d: &[u8], white: bool| {
+        d.chunks_exact(4)
+            .filter(|p| p[3] >= 250 && (p[0] >= 250) == white && (p[0] <= 5) != white)
+            .count() as u64
+    };
 
     let sharp = render_outlined("OUTLINE");
     let blurred = render_outlined("{\\blur20}OUTLINE");
+    let (sharp_ring, blurred_ring) = (count(&sharp, false), count(&blurred, false));
+    let (sharp_fill, blurred_fill) = (count(&sharp, true), count(&blurred, true));
     assert!(
-        solid(&sharp) > 500,
-        "sharp outlined text should have many opaque pixels ({})",
-        solid(&sharp)
+        sharp_ring > 500 && sharp_fill > 500,
+        "sharp text needs an opaque ring ({sharp_ring}) and fill ({sharp_fill})"
     );
     assert!(
-        solid(&blurred) < solid(&sharp) / 5,
-        "\\blur should soften the outline too ({} blurred vs {} sharp)",
-        solid(&blurred),
-        solid(&sharp)
+        blurred_ring < sharp_ring / 5,
+        "\\blur should soften the outline ({blurred_ring} blurred vs {sharp_ring} sharp)"
+    );
+    assert!(
+        blurred_fill * 10 >= sharp_fill * 9,
+        "\\blur should keep the fill sharp ({blurred_fill} blurred vs {sharp_fill} sharp)"
     );
 }
 

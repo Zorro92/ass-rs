@@ -1,6 +1,7 @@
 //! Blurred-text fill pass for the software text layer: rasterize shadow,
 //! outline and fill into a padded temp pixmap (or reuse a cached one), Gaussian
-//! blur it, and composite at the baseline.
+//! blur it (the fill only when there is no border, as in libass), and
+//! composite at the baseline.
 
 use tiny_skia::{Pixmap, Transform};
 
@@ -57,9 +58,9 @@ impl super::super::SoftwareBackend {
         } else if let Some(mut temp_pixmap) = Pixmap::new(text_width, text_height) {
             temp_pixmap.fill(tiny_skia::Color::TRANSPARENT);
 
-            // Draw shadow (if any) then outline then text into the temp
-            // pixmap, so the box blur below softens shadow, outline and fill
-            // together. The shadow goes down first as it sits behind the rest.
+            // Draw shadow (if any) then outline into the temp pixmap, blur
+            // them, and add the fill before or after the blur (see below).
+            // The shadow goes down first as it sits behind the rest.
             //
             // The glyph paths have their origin on the baseline and rise by
             // `ascent` above it, so the baseline must sit `ascent` below the
@@ -131,22 +132,34 @@ impl super::super::SoftwareBackend {
                     }
                 }
             }
-            for path in paths {
-                if let Some(transformed) = path.clone().transform(temp_transform) {
-                    temp_pixmap.fill_path(
-                        &transformed,
-                        text_paint,
-                        tiny_skia::FillRule::Winding,
-                        Transform::identity(),
-                        clip_mask,
-                    );
+            // libass blurs the fill only when there is no border; with a
+            // border, only the border and shadow are softened and the fill is
+            // drawn sharp on top of them.
+            let fill_is_blurred = outline_info.is_none();
+            let draw_fill = |pixmap: &mut Pixmap| {
+                for path in paths {
+                    if let Some(transformed) = path.clone().transform(temp_transform) {
+                        pixmap.fill_path(
+                            &transformed,
+                            text_paint,
+                            tiny_skia::FillRule::Winding,
+                            Transform::identity(),
+                            clip_mask,
+                        );
+                    }
                 }
+            };
+            if fill_is_blurred {
+                draw_fill(&mut temp_pixmap);
             }
 
             // `radius` is the screen-pixel \blur (scaled by blur_scale in
             // the pipeline); map it to a Gaussian std-dev via libass's
             // blur_radius_scale = 2/sqrt(ln 256).
             apply_gaussian_blur(&mut temp_pixmap, radius * (2.0 / 256.0_f32.ln().sqrt()));
+            if !fill_is_blurred {
+                draw_fill(&mut temp_pixmap);
+            }
 
             let tile = std::sync::Arc::new(BlurTile {
                 data: std::sync::Arc::new(temp_pixmap.data().to_vec()),
