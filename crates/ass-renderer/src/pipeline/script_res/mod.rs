@@ -7,7 +7,7 @@
 //!   and shadow) are measured in; they do not rescale styles or positions.
 //! - `ScaledBorderAndShadow`: "no" unless set, except for scripts with
 //!   non-standard format lines and legacy FFmpeg conversions, which default
-//!   to "yes" (see [`header`]).
+//!   to "yes".
 
 use ass_core::parser::{Script, Section};
 
