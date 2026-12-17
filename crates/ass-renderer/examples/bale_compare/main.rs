@@ -86,7 +86,7 @@ fn render_ours(case: &cases::Case, frame: (u32, u32)) -> Result<(Vec<Rgba>, f64,
         frames.push(Rgba {
             w: out.width(),
             h: out.height(),
-            px: out.data().to_vec(),
+            px: score::unpremultiply(out.data()),
         });
     }
     let t1 = Instant::now();

@@ -1,7 +1,7 @@
 //! Pixel scoring and side-by-side images for the `bale_compare` harness.
 //!
-//! Both engines' straight-alpha RGBA output is composited over the same flat
-//! grey, so white fills and black borders both stay visible. "Ink" is a
+//! Both engines' output, as straight-alpha RGBA (ass-rs frames are converted
+//! from premultiplied first), is composited over the same flat grey, so white fills and black borders both stay visible. "Ink" is a
 //! pixel's largest channel distance from that grey.
 
 use image::{Rgb, RgbImage};
@@ -69,6 +69,22 @@ pub fn downsample(frame: &Rgba, sx: u32, sy: u32) -> Rgba {
         }
     }
     Rgba { w, h, px }
+}
+
+/// Convert premultiplied RGBA (ass-rs frames) to straight RGBA (libass frames
+/// and reference PNGs), so both engines are composited the same way.
+pub fn unpremultiply(px: &[u8]) -> Vec<u8> {
+    px.chunks_exact(4)
+        .flat_map(|p| {
+            let a = u16::from(p[3]);
+            let c = |v: u8| {
+                (u16::from(v) * 255 + a / 2)
+                    .checked_div(a)
+                    .map_or(0, |x| x.min(255) as u8)
+            };
+            [c(p[0]), c(p[1]), c(p[2]), p[3]]
+        })
+        .collect()
 }
 
 /// Composite straight RGBA over a flat grey `bg`, returning packed RGB.
