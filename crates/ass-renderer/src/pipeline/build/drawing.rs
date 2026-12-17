@@ -159,25 +159,19 @@ impl super::SoftwarePipeline {
             });
 
             // `\blur` on a drawing softens the filled shape exactly like text:
-            // scale the script value to screen pixels by blur_scale = frame/PlayRes
-            // (apply_gaussian_blur maps it to a std-dev). Sparkle/dust particles and
-            // gradient glows rely on this; without it they render as hard, bright
-            // shapes instead of soft, dim ones.
-            let blur = tags.formatting.blur.unwrap_or(0.0) * scale_y;
+            // scale the script value to screen pixels by libass's blur_scale =
+            // frame/layout resolution (apply_gaussian_blur maps it to a std-dev).
+            // Sparkle/dust particles and gradient glows rely on this; without it
+            // they render as hard, bright shapes instead of soft, dim ones.
+            let blur = tags.formatting.blur.unwrap_or(0.0) * self.layout_scale(context).1;
 
-            // `\bord` on a drawing strokes its outline in the `\3c` colour. Scale the
-            // width only when ScaledBorderAndShadow is set, mirroring text borders.
+            // `\bord` on a drawing strokes its outline in the `\3c` colour, scaled
+            // by the same border scale as text borders.
             let border_w = tags
                 .formatting
                 .border_x
                 .or(tags.formatting.border)
-                .map(|w| {
-                    if self.scaled_border_and_shadow {
-                        w * scale_y
-                    } else {
-                        w
-                    }
-                })
+                .map(|w| w * self.border_scale(context).1)
                 .unwrap_or(0.0);
             let stroke = (border_w > 0.0).then(|| {
                 let mut oc = tags.colors.outline.unwrap_or_else(|| {

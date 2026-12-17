@@ -46,32 +46,22 @@ impl super::super::SoftwarePipeline {
             layer.effects.push(TextEffect::Strikethrough);
         }
 
-        // Add outline effect with per-axis border support
-        // Scale tag values only if ScaledBorderAndShadow is enabled
-        let outline_width_x = if self.scaled_border_and_shadow {
-            tags.formatting
-                .border_x
-                .map(|w| w * scale_x)
-                .or(tags.formatting.border.map(|w| w * scale_y))
-                .unwrap_or(default_outline)
-        } else {
-            tags.formatting
-                .border_x
-                .or(tags.formatting.border)
-                .unwrap_or(default_outline)
-        };
-        let outline_width_y = if self.scaled_border_and_shadow {
-            tags.formatting
-                .border_y
-                .map(|w| w * scale_y)
-                .or(tags.formatting.border.map(|w| w * scale_y))
-                .unwrap_or(default_outline)
-        } else {
-            tags.formatting
-                .border_y
-                .or(tags.formatting.border)
-                .unwrap_or(default_outline)
-        };
+        // Border and shadow widths are script values scaled per axis by
+        // libass's border scale: frame/PlayRes with ScaledBorderAndShadow,
+        // frame/layout resolution without it.
+        let (border_scale_x, border_scale_y) = self.border_scale(ctx.context);
+        let outline_width_x = tags
+            .formatting
+            .border_x
+            .or(tags.formatting.border)
+            .unwrap_or(default_outline)
+            * border_scale_x;
+        let outline_width_y = tags
+            .formatting
+            .border_y
+            .or(tags.formatting.border)
+            .unwrap_or(default_outline)
+            * border_scale_y;
         let border_style = style
             .and_then(|s| s.border_style.trim().parse::<u8>().ok())
             .unwrap_or(1);
@@ -91,32 +81,18 @@ impl super::super::SoftwarePipeline {
             });
         }
 
-        // Add shadow effect with per-axis shadow support
-        // Scale tag values only if ScaledBorderAndShadow is enabled
-        let shadow_x = if self.scaled_border_and_shadow {
-            tags.formatting
-                .shadow_x
-                .map(|s| s * scale_x)
-                .or(tags.formatting.shadow.map(|s| s * scale_x))
-                .unwrap_or(default_shadow)
-        } else {
-            tags.formatting
-                .shadow_x
-                .or(tags.formatting.shadow)
-                .unwrap_or(default_shadow)
-        };
-        let shadow_y = if self.scaled_border_and_shadow {
-            tags.formatting
-                .shadow_y
-                .map(|s| s * scale_y)
-                .or(tags.formatting.shadow.map(|s| s * scale_y))
-                .unwrap_or(default_shadow)
-        } else {
-            tags.formatting
-                .shadow_y
-                .or(tags.formatting.shadow)
-                .unwrap_or(default_shadow)
-        };
+        let shadow_x = tags
+            .formatting
+            .shadow_x
+            .or(tags.formatting.shadow)
+            .unwrap_or(default_shadow)
+            * border_scale_x;
+        let shadow_y = tags
+            .formatting
+            .shadow_y
+            .or(tags.formatting.shadow)
+            .unwrap_or(default_shadow)
+            * border_scale_y;
         if shadow_x != 0.0 || shadow_y != 0.0 {
             // libass offsets the shadow by the full (scaled) \shad distance.
             layer.effects.push(TextEffect::Shadow {
@@ -131,12 +107,12 @@ impl super::super::SoftwarePipeline {
         let edge_blur = tags.formatting.blur_edges.unwrap_or(0.0);
         if blur_radius > 0.0 {
             // libass converts \blur to screen pixels via blur_scale =
-            // frame/PlayRes (a resolution conversion applied
-            // unconditionally, independent of ScaledBorderAndShadow);
-            // apply_gaussian_blur then maps that screen radius to a
-            // Gaussian std-dev with blur_radius_scale = 2/sqrt(ln 256).
+            // frame/layout resolution (LayoutRes, else the storage size),
+            // independent of ScaledBorderAndShadow; apply_gaussian_blur then
+            // maps that screen radius to a Gaussian std-dev with
+            // blur_radius_scale = 2/sqrt(ln 256).
             layer.effects.push(TextEffect::Blur {
-                radius: blur_radius * scale_y,
+                radius: blur_radius * self.layout_scale(ctx.context).1,
             });
         }
         let edge_blur_passes = crate::pipeline::edge_blur::passes(edge_blur);

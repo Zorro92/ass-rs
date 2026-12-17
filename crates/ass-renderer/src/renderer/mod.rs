@@ -79,20 +79,19 @@ impl Renderer {
         Self::with_backend(context, backend)
     }
 
+    /// Record the script's playback resolution (with libass's defaults for
+    /// missing `PlayResX`/`PlayResY`) in the context. The storage size stays
+    /// whatever the caller set: `LayoutResX`/`LayoutResY` belong to the
+    /// script and are read by the pipeline.
+    fn update_playback_resolution(&mut self, script: &Script) {
+        let (play_x, play_y) =
+            crate::pipeline::script_res::ScriptResolution::from_script(script).play_res;
+        self.context.set_playback_resolution(play_x, play_y);
+    }
+
     /// Render a frame for the given script at the specified time
     pub fn render_frame(&mut self, script: &Script, time_cs: u32) -> Result<Frame, RenderError> {
-        // Extract script resolution and update context
-        for section in script.sections() {
-            if let ass_core::parser::Section::ScriptInfo(info) = section {
-                if let Some((play_x, play_y)) = info.play_resolution() {
-                    self.context.set_playback_resolution(play_x, play_y);
-                }
-                if let Some((layout_x, layout_y)) = info.layout_resolution() {
-                    self.context.set_storage_resolution(layout_x, layout_y);
-                }
-                break; // Only need first ScriptInfo section
-            }
-        }
+        self.update_playback_resolution(script);
 
         let active = self.event_selector.select_active(script, time_cs)?;
         let events = active.events;
@@ -156,17 +155,7 @@ impl Renderer {
         script: &Script,
         time_cs: u32,
     ) -> Result<Vec<crate::backends::coverage::RenderBitmap>, RenderError> {
-        for section in script.sections() {
-            if let ass_core::parser::Section::ScriptInfo(info) = section {
-                if let Some((play_x, play_y)) = info.play_resolution() {
-                    self.context.set_playback_resolution(play_x, play_y);
-                }
-                if let Some((layout_x, layout_y)) = info.layout_resolution() {
-                    self.context.set_storage_resolution(layout_x, layout_y);
-                }
-                break;
-            }
-        }
+        self.update_playback_resolution(script);
 
         let active = self.event_selector.select_active(script, time_cs)?;
         let events = active.events;

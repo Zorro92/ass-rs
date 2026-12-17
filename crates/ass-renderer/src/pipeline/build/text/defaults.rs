@@ -37,24 +37,14 @@ impl super::super::SoftwarePipeline {
             .map(|s| Self::parse_ass_color(&s.back_colour))
             .unwrap_or([0, 0, 0, 128]);
 
-        // Parse style formatting values and scale them only if ScaledBorderAndShadow is enabled
-        let default_outline_base = style
+        // Style border and shadow in script units; the effects builder scales
+        // them per axis (see `border_scale`).
+        let default_outline = style
             .map(|s| s.outline.parse::<f32>().unwrap_or(2.0))
             .unwrap_or(2.0);
-        let default_shadow_base = style
+        let default_shadow = style
             .map(|s| s.shadow.parse::<f32>().unwrap_or(2.0))
             .unwrap_or(2.0);
-        // Scale outline and shadow from script coordinates only if ScaledBorderAndShadow is true
-        let default_outline = if self.scaled_border_and_shadow {
-            default_outline_base * scale_y
-        } else {
-            default_outline_base
-        };
-        let default_shadow = if self.scaled_border_and_shadow {
-            default_shadow_base * scale_y
-        } else {
-            default_shadow_base
-        };
         let default_scale_x = style
             .map(|s| s.scale_x.parse::<f32>().unwrap_or(100.0))
             .unwrap_or(100.0);
