@@ -14,6 +14,7 @@ mod animation;
 mod drawing;
 mod position;
 mod run;
+mod scale;
 mod style;
 mod text;
 mod wrap;
@@ -37,10 +38,10 @@ pub struct SoftwarePipeline {
     /// Script playback resolution from PlayResX/PlayResY
     play_res_x: f32,
     play_res_y: f32,
-    /// Script layout resolution from LayoutResX/LayoutResY (if present)
-    layout_res_x: Option<f32>,
-    layout_res_y: Option<f32>,
-    /// Whether to scale border and shadow with video resolution
+    /// Script layout resolution from LayoutResX/LayoutResY, when both are set
+    layout_res: Option<(u32, u32)>,
+    /// Whether border and shadow widths scale with PlayRes (libass default:
+    /// no, see `script_res`)
     scaled_border_and_shadow: bool,
     /// DPI scale factor for font rendering (default: 0.9)
     /// libass uses 72 DPI, some systems use 96 DPI
@@ -72,10 +73,9 @@ impl SoftwarePipeline {
             default_style: None,
             play_res_x: 1920.0, // Default resolution
             play_res_y: 1080.0, // Default resolution
-            layout_res_x: None,
-            layout_res_y: None,
-            scaled_border_and_shadow: true, // Default to true per ASS spec
-            dpi_scale: 0.9,                 // Adjusted for better libass compatibility (was 0.75)
+            layout_res: None,
+            scaled_border_and_shadow: false,
+            dpi_scale: 0.9, // Adjusted for better libass compatibility (was 0.75)
             wrap_style: 0,
         }
     }
@@ -94,10 +94,9 @@ impl SoftwarePipeline {
             default_style: None,
             play_res_x: width,  // Use provided dimensions as default
             play_res_y: height, // Use provided dimensions as default
-            layout_res_x: None,
-            layout_res_y: None,
-            scaled_border_and_shadow: true, // Default to true per ASS spec
-            dpi_scale: 0.9,                 // Adjusted for better libass compatibility (was 0.75)
+            layout_res: None,
+            scaled_border_and_shadow: false,
+            dpi_scale: 0.9, // Adjusted for better libass compatibility (was 0.75)
             wrap_style: 0,
         }
     }

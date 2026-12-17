@@ -111,27 +111,13 @@ impl super::SoftwarePipeline {
         let scale_y = context.height() as f32 / self.play_res_y;
 
         // Check for explicit position
-        if let Some((mut px, mut py)) = tags.position {
-            // If LayoutRes is present, positions are in LayoutRes coordinates
-            // and need to be scaled to PlayRes first
-            if let (Some(layout_x), Some(layout_y)) = (self.layout_res_x, self.layout_res_y) {
-                px *= self.play_res_x / layout_x;
-                py *= self.play_res_y / layout_y;
-            }
-            // Then scale from script (PlayRes) coordinates to render coordinates
+        if let Some((px, py)) = tags.position {
+            // Positions are in PlayRes coordinates (LayoutRes does not move them).
             return (px * scale_x, py * scale_y);
         }
 
         // Check for movement
-        if let Some((mut x1, mut y1, mut x2, mut y2, t1, t2)) = tags.movement {
-            // If LayoutRes is present, movement coordinates are in LayoutRes coordinates
-            if let (Some(layout_x), Some(layout_y)) = (self.layout_res_x, self.layout_res_y) {
-                x1 *= self.play_res_x / layout_x;
-                y1 *= self.play_res_y / layout_y;
-                x2 *= self.play_res_x / layout_x;
-                y2 *= self.play_res_y / layout_y;
-            }
-
+        if let Some((x1, y1, x2, y2, t1, t2)) = tags.movement {
             // Movement times are relative to event start
             let event_start_cs = event.start_time_cs().unwrap_or(0);
             let event_end_cs = event.end_time_cs().unwrap_or(u32::MAX);

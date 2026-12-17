@@ -87,110 +87,33 @@ impl Pipeline for super::SoftwarePipeline {
         self.styles_map.clear();
         self.default_style = None;
 
-        // If we have analysis with resolved styles (which handle LayoutRes->PlayRes scaling),
-        // we should use those instead of raw styles
+        // Analysis results are not used for styles yet.
         #[cfg(feature = "analysis-integration")]
         let _use_resolved_styles = analysis.is_some();
         #[cfg(not(feature = "analysis-integration"))]
         let _use_resolved_styles = false;
 
-        // Extract script info and styles from the script
+        // Resolution headers, with libass's defaults for missing ones.
+        let resolution = crate::pipeline::script_res::ScriptResolution::from_script(script);
+        self.play_res_x = resolution.play_res.0 as f32;
+        self.play_res_y = resolution.play_res.1 as f32;
+        self.layout_res = resolution.layout_res;
+        self.scaled_border_and_shadow = resolution.scaled_border_and_shadow;
+        self.wrap_style = 0;
+
+        // Extract the wrap style and styles from the script. Styles keep their
+        // script values: LayoutRes does not rescale them (libass uses it only
+        // for the blur, and the border without ScaledBorderAndShadow).
         for section in script.sections() {
             match section {
                 ass_core::parser::Section::ScriptInfo(info) => {
-                    // Extract PlayResX and PlayResY from script info
-                    if let Some((res_x, res_y)) = info.play_resolution() {
-                        self.play_res_x = res_x as f32;
-                        self.play_res_y = res_y as f32;
-                    }
-
                     // Extract WrapStyle (0 smart / 1 greedy / 2 none / 3 smart)
                     self.wrap_style = info.wrap_style();
-
-                    // Extract LayoutResX and LayoutResY if present
-                    if let Some((layout_x, layout_y)) = info.layout_resolution() {
-                        self.layout_res_x = Some(layout_x as f32);
-                        self.layout_res_y = Some(layout_y as f32);
-
-                        // If LayoutRes differs from PlayRes, we need to scale styles
-                        // This is done later when processing styles
-                    }
-
-                    // Extract ScaledBorderAndShadow setting
-                    // Default is "yes" per ASS spec, but can be "no" to disable scaling
-                    if let Some(scaled_value) = info.get_field("ScaledBorderAndShadow") {
-                        self.scaled_border_and_shadow = scaled_value.to_lowercase() != "no";
-                    }
                 }
                 ass_core::parser::Section::Styles(styles) => {
-                    // Calculate LayoutRes->PlayRes scaling factors if LayoutRes is present
-                    let layout_to_play_scale_x = if let Some(layout_x) = self.layout_res_x {
-                        if layout_x != self.play_res_x {
-                            self.play_res_x / layout_x
-                        } else {
-                            1.0
-                        }
-                    } else {
-                        1.0
-                    };
-
-                    let layout_to_play_scale_y = if let Some(layout_y) = self.layout_res_y {
-                        if layout_y != self.play_res_y {
-                            self.play_res_y / layout_y
-                        } else {
-                            1.0
-                        }
-                    } else {
-                        1.0
-                    };
-
-                    let needs_layout_scaling =
-                        layout_to_play_scale_x != 1.0 || layout_to_play_scale_y != 1.0;
-
                     for style in styles {
                         let style_name = style.name.to_string();
-                        let mut owned_style = OwnedStyle::from_style(style);
-
-                        // Apply LayoutRes->PlayRes scaling if needed
-                        if needs_layout_scaling {
-                            // Scale font size (using Y scale as per libass)
-                            if let Ok(font_size) = owned_style.fontsize.parse::<f32>() {
-                                owned_style.fontsize =
-                                    (font_size * layout_to_play_scale_y).to_string();
-                            }
-
-                            // Scale margins
-                            if let Ok(margin_l) = owned_style.margin_l.parse::<f32>() {
-                                owned_style.margin_l =
-                                    (margin_l * layout_to_play_scale_x).to_string();
-                            }
-                            if let Ok(margin_r) = owned_style.margin_r.parse::<f32>() {
-                                owned_style.margin_r =
-                                    (margin_r * layout_to_play_scale_x).to_string();
-                            }
-                            if let Ok(margin_v) = owned_style.margin_v.parse::<f32>() {
-                                owned_style.margin_v =
-                                    (margin_v * layout_to_play_scale_y).to_string();
-                            }
-
-                            // Scale outline and shadow if ScaledBorderAndShadow is enabled
-                            if self.scaled_border_and_shadow {
-                                if let Ok(outline) = owned_style.outline.parse::<f32>() {
-                                    owned_style.outline =
-                                        (outline * layout_to_play_scale_y).to_string();
-                                }
-                                if let Ok(shadow) = owned_style.shadow.parse::<f32>() {
-                                    owned_style.shadow =
-                                        (shadow * layout_to_play_scale_y).to_string();
-                                }
-                            }
-
-                            // Scale spacing
-                            if let Ok(spacing) = owned_style.spacing.parse::<f32>() {
-                                owned_style.spacing =
-                                    (spacing * layout_to_play_scale_x).to_string();
-                            }
-                        }
+                        let owned_style = OwnedStyle::from_style(style);
 
                         if style_name == "Default" || style_name == "*Default" {
                             self.default_style = Some(owned_style.clone());

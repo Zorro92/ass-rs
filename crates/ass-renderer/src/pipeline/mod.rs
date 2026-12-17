@@ -16,6 +16,7 @@ pub mod animation;
 pub mod compositing;
 pub mod drawing;
 pub mod font_loader;
+pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;
 pub mod text_segmenter;

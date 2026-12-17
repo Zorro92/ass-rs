@@ -262,12 +262,13 @@ fn blur_conserves_mass_premultiplied() {
 }
 
 #[test]
-fn blur_scales_with_render_resolution() {
-    // libass scales `\blur` to screen pixels via blur_scale = frame/PlayRes, so
-    // the same `\blur` produces a wider halo when the script's PlayRes matches
-    // the frame (scale 1.0) than at half scale (PlayRes = 2x the frame).
-    // Measuring the halo as (blurred coverage height - sharp coverage height)
-    // cancels the glyph-size difference between the two render scales.
+fn blur_scales_with_layout_resolution_not_playres() {
+    // libass scales `\blur` to screen pixels by blur_scale = frame / layout
+    // resolution, where the layout resolution is LayoutResX/Y when set and
+    // otherwise the storage (video) size, which RenderContext sets to the
+    // frame size. PlayRes does not enter into it. The halo is measured as
+    // (blurred coverage height - sharp coverage height), which cancels the
+    // glyph-size difference between PlayRes values.
     fn covered_h(data: &[u8], width: usize) -> usize {
         let (mut lo, mut hi) = (usize::MAX, 0usize);
         for (i, px) in data.chunks_exact(4).enumerate() {
@@ -283,34 +284,43 @@ fn blur_scales_with_render_resolution() {
             hi - lo + 1
         }
     }
-    fn render_playres(play_x: u32, play_y: u32, text: &str) -> (usize, Vec<u8>) {
-        let head = format!(
-            "[Script Info]\nPlayResX: {play_x}\nPlayResY: {play_y}\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,30,30,30,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-        );
-        let script_text =
-            format!("{head}Dialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n");
-        let script = Script::parse(&script_text).expect("parse");
-        let ctx = RenderContext::new(1280, 720);
-        let mut renderer = Renderer::new(BackendType::Software, ctx).expect("renderer");
-        let frame = renderer.render_frame(&script, 200).expect("render");
-        (frame.width() as usize, frame.data().to_vec())
+    fn halo(info: &str, storage: Option<(u32, u32)>) -> usize {
+        let render = |text: &str| {
+            let script_text = format!(
+                "[Script Info]\n{info}\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,30,30,30,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
+            );
+            let script = Script::parse(&script_text).expect("parse");
+            let mut ctx = RenderContext::new(1280, 720);
+            if let Some((x, y)) = storage {
+                ctx.set_storage_resolution(x, y);
+            }
+            let mut renderer = Renderer::new(BackendType::Software, ctx).expect("renderer");
+            let frame = renderer.render_frame(&script, 200).expect("render");
+            frame.data().to_vec()
+        };
+        covered_h(&render("{\\blur8}WAVE"), 1280).saturating_sub(covered_h(&render("WAVE"), 1280))
     }
 
-    let (w, sharp_full) = render_playres(1280, 720, "WAVE");
-    let (_, blur_full) = render_playres(1280, 720, "{\\blur8}WAVE");
-    let (_, sharp_half) = render_playres(2560, 1440, "WAVE");
-    let (_, blur_half) = render_playres(2560, 1440, "{\\blur8}WAVE");
+    let full = halo("PlayResX: 1280\nPlayResY: 720", None);
+    let double_playres = halo("PlayResX: 2560\nPlayResY: 1440", None);
+    let half_layout = halo(
+        "PlayResX: 1280\nPlayResY: 720\nLayoutResX: 640\nLayoutResY: 360",
+        None,
+    );
+    let half_storage = halo("PlayResX: 1280\nPlayResY: 720", Some((640, 360)));
 
-    let halo_full = covered_h(&blur_full, w).saturating_sub(covered_h(&sharp_full, w));
-    let halo_half = covered_h(&blur_half, w).saturating_sub(covered_h(&sharp_half, w));
-
+    assert!(full > 0, "\\blur8 must show a halo");
     assert!(
-        halo_full > 0 && halo_half > 0,
-        "both scales must show a halo"
+        full.abs_diff(double_playres) <= 2,
+        "PlayRes must not change the blur ({full}px vs {double_playres}px)"
     );
     assert!(
-        halo_full > halo_half,
-        "blur halo must scale with render resolution (scale 1.0 halo {halo_full}px vs scale 0.5 halo {halo_half}px)"
+        half_layout > full + full / 2,
+        "a LayoutRes of half the frame must widen the blur ({half_layout}px vs {full}px)"
+    );
+    assert!(
+        half_storage.abs_diff(half_layout) <= 2,
+        "without LayoutRes the storage size sets the blur scale ({half_storage}px vs {half_layout}px)"
     );
 }
 
