@@ -39,6 +39,7 @@ struct Mask {
     y: i32,
     width: u32,
     coverage: Arc<Vec<u8>>,
+    color: [u8; 4],
 }
 
 impl Mask {
@@ -70,12 +71,14 @@ fn masks(text: &str, time_cs: u32) -> Vec<Mask> {
                 coverage,
                 x,
                 y,
+                color,
                 ..
             } => Mask {
                 x,
                 y,
                 width,
                 coverage,
+                color,
             },
             RenderBitmap::Rgba { .. } => panic!("expected coverage bitmaps"),
         })
@@ -120,4 +123,15 @@ fn translucent_fill_cuts_border_under_it() {
 fn transparent_fill_without_border_casts_no_shadow() {
     assert_eq!(masks(&script("", 0, 2), 500).len(), 2);
     assert_eq!(masks(&script(r"\1a&HFF&", 0, 2), 500).len(), 1);
+}
+
+#[test]
+fn transparent_fill_keeps_shadow_for_fill_karaoke() {
+    let has_shadow = |tags: &str| {
+        masks(&script(tags, 0, 2), 500)
+            .iter()
+            .any(|m| m.color == [0, 0, 0, 255])
+    };
+    assert!(has_shadow(r"\1a&HFF&\kf1000"));
+    assert!(!has_shadow(r"\1a&HFF&\k1000"));
 }

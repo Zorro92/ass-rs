@@ -109,6 +109,24 @@ mod tests {
     }
 
     #[test]
+    fn union_handles_tiles_overhanging_on_different_sides() {
+        let a = (tile(2, 3, &[1, 2, 3, 4, 5, 6]), 3, 1);
+        let b = (tile(3, 1, &[7, 8, 9]), 2, 2);
+        let (t, x, y) = union(&a, &b);
+        assert_eq!((t.width, t.height, x, y), (3, 3, 2, 1));
+        assert_eq!(t.data.as_slice(), &[0, 1, 2, 7, 8, 9, 0, 5, 6]);
+    }
+
+    #[test]
+    fn cut_fill_aligns_offset_tiles() {
+        let border = (tile(2, 2, &[200, 200, 200, 200]), 5, 7);
+        let fill = (tile(1, 1, &[255]), 6, 8);
+        let (t, x, y) = cut_fill(&border, &fill);
+        assert_eq!((x, y), (5, 7));
+        assert_eq!(t.data.as_slice(), &[200, 200, 200, 0]);
+    }
+
+    #[test]
     fn cut_fill_clears_border_under_solid_fill() {
         let border = (tile(3, 1, &[255, 255, 255]), 0, 0);
         let fill = (tile(1, 1, &[255]), 1, 0);
