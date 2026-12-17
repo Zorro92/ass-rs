@@ -6,7 +6,10 @@ use alloc::{string::ToString, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::ToString, vec::Vec};
 
-use crate::pipeline::{tag_processor::ProcessedTags, text_segmenter::TextSegment};
+use crate::pipeline::{
+    tag_processor::{KaraokeStyle, ProcessedTags},
+    text_segmenter::TextSegment,
+};
 
 use super::types::{RunCtx, TextDefaults};
 
@@ -53,13 +56,28 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
     logical_lines
 }
 
+/// Colours of one run plus how its border and shadow treat the area under
+/// the fill.
+pub(super) struct RunColors {
+    pub(super) fill: [u8; 4],
+    pub(super) outline: [u8; 4],
+    pub(super) shadow: [u8; 4],
+    pub(super) border_under_fill: bool,
+    pub(super) shadow_under_fill: bool,
+}
+
 /// Resolve the primary, outline, and shadow colours for a run, applying the
 /// `\1a`/`\3a`/`\4a` alpha overrides and any `\fad`/`\fade` effect.
+///
+/// Like libass, the border keeps the area under the fill only while the
+/// primary and secondary colours are opaque and no fade is in progress, and
+/// the shadow keeps it unless the fill is fully transparent (or the run uses
+/// `\kf`/`\K`/`\ko` karaoke).
 pub(super) fn resolve_run_colors(
     tags: &ProcessedTags,
     defaults: &TextDefaults,
     ctx: &RunCtx,
-) -> ([u8; 4], [u8; 4], [u8; 4]) {
+) -> RunColors {
     let default_primary_color = defaults.primary_color;
     let default_outline_color = defaults.outline_color;
     let default_back_color = defaults.back_color;
@@ -92,6 +110,19 @@ pub(super) fn resolve_run_colors(
         // Alpha is already inverted in parse_alpha
         shadow_color[3] = alpha;
     }
+
+    let secondary_alpha = tags
+        .colors
+        .alpha2
+        .or(tags.colors.alpha)
+        .unwrap_or(defaults.secondary_color[3]);
+    let fill_opaque = color[3] == 255 && secondary_alpha == 255;
+    let shadow_under_fill = color[3] != 0
+        || tags
+            .karaoke
+            .as_ref()
+            .is_some_and(|k| !matches!(k.style, KaraokeStyle::Basic));
+    let mut fading = false;
 
     // Apply fade effect
     if let Some(fade) = &tags.fade {
@@ -150,11 +181,18 @@ pub(super) fn resolve_run_colors(
 
         // Apply fade to all color components (primary, outline, shadow)
         let fade_factor = fade_alpha / 255.0;
+        fading = fade_alpha < 255.0;
 
         color[3] = (color[3] as f32 * fade_factor) as u8;
         outline_color[3] = (outline_color[3] as f32 * fade_factor) as u8;
         shadow_color[3] = (shadow_color[3] as f32 * fade_factor) as u8;
     }
 
-    (color, outline_color, shadow_color)
+    RunColors {
+        fill: color,
+        outline: outline_color,
+        shadow: shadow_color,
+        border_under_fill: fill_opaque && !fading,
+        shadow_under_fill,
+    }
 }

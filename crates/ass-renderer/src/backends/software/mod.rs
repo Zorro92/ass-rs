@@ -157,6 +157,11 @@ impl SoftwareBackend {
 #[cfg(not(feature = "nostd"))]
 type LayerColors = (Option<[u8; 4]>, Option<([u8; 4], (i32, i32))>, [u8; 4]);
 
+/// Whether the border and the shadow keep the area under the fill:
+/// `(border, shadow)`, from [`crate::pipeline::TextData`].
+#[cfg(not(feature = "nostd"))]
+type UnderFill = (bool, bool);
+
 impl RenderBackend for SoftwareBackend {
     fn backend_type(&self) -> BackendType {
         BackendType::Software

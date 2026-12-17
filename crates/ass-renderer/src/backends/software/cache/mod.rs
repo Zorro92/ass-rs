@@ -71,12 +71,38 @@ pub(super) struct BlurTile {
 /// Rasterized coverage tiles for one text layer, in position-independent local
 /// space. Each entry is the A8 tile plus its `(x, y)` offset from the layer
 /// anchor, so compositing happens at `anchor + offset`. The shadow is not stored
-/// separately: it is the fill shape, so it reuses the fill tile composited at an
-/// offset (see [`composite_cached`]).
+/// separately: it reuses the outline tile (or the fill tile when there is no
+/// border) composited at an offset (see [`composite_cached`]).
 #[cfg(not(feature = "nostd"))]
 struct CachedCoverage {
-    fill: Option<(crate::backends::coverage::CoverageTile, i32, i32)>,
-    outline: Option<(crate::backends::coverage::CoverageTile, i32, i32)>,
+    fill: Option<crate::backends::coverage::ops::Positioned>,
+    /// The whole bordered glyph: fill plus the border stroke.
+    outline: Option<crate::backends::coverage::ops::Positioned>,
+    /// `outline` with the fill cut out, built on first use (translucent or
+    /// fading fills only).
+    outline_cut: std::cell::OnceCell<Option<crate::backends::coverage::ops::Positioned>>,
+}
+
+#[cfg(not(feature = "nostd"))]
+impl CachedCoverage {
+    /// The outline tile, with the fill cut out unless `under_fill` is set.
+    fn outline_tile(
+        &self,
+        under_fill: bool,
+    ) -> Option<&crate::backends::coverage::ops::Positioned> {
+        if under_fill {
+            return self.outline.as_ref();
+        }
+        self.outline_cut
+            .get_or_init(|| {
+                let outline = self.outline.as_ref()?;
+                Some(match &self.fill {
+                    Some(fill) => crate::backends::coverage::ops::cut_fill(outline, fill),
+                    None => outline.clone(),
+                })
+            })
+            .as_ref()
+    }
 }
 
 // Per-thread cache of rasterized coverage tiles, shared by the hit and miss

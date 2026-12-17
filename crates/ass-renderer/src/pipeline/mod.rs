@@ -168,6 +168,13 @@ pub struct TextData {
     pub effects: SmallVec<[TextEffect; 4]>,
     /// Letter spacing in pixels
     pub spacing: f32,
+    /// Whether the border covers the area under the fill. When `false`, the
+    /// fill's coverage is cut out of the border so a translucent or fading fill
+    /// shows what is behind the text rather than the border, as in libass.
+    pub border_under_fill: bool,
+    /// Whether the shadow covers the area under the fill. When `false` (a fully
+    /// transparent fill), the fill's coverage is cut out of the shadow too.
+    pub shadow_under_fill: bool,
 }
 
 /// Text effect enumeration
