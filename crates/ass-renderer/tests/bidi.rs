@@ -59,3 +59,34 @@ fn a_line_starting_in_hebrew_still_lays_out_left_to_right() {
 fn hebrew_alone_is_reversed() {
     assert_eq!(display_order("שלום עולם"), "םלוע םולש");
 }
+
+/// Arabic with vowel marks: the font positions the marks with x and y
+/// offsets, which shaping must apply at the pen position and scale with the
+/// font size.
+#[test]
+fn mark_offsets_are_placed_at_the_pen_and_scaled() {
+    let text = "بِسْمِ اللَّهِ";
+    let fonts = shared_system_fonts();
+    let small = shape_text(text, "Noto Sans Arabic", 40.0, &fonts).expect("shape");
+    let large = shape_text(text, "Noto Sans Arabic", 80.0, &fonts).expect("shape");
+    let mut pen = (0.0_f32, 0.0_f32);
+    for glyph in &small.glyphs {
+        assert!((glyph.x_position - (pen.0 + glyph.x_offset)).abs() < 1e-3);
+        assert!((glyph.y_position - (pen.1 + glyph.y_offset)).abs() < 1e-3);
+        pen.0 += glyph.x_advance;
+        pen.1 += glyph.y_advance;
+    }
+    assert!((small.width - pen.0).abs() < 1e-3);
+    for (s, l) in small.glyphs.iter().zip(&large.glyphs) {
+        for (a, b) in [
+            (s.x_position, l.x_position),
+            (s.y_position, l.y_position),
+            (s.x_offset, l.x_offset),
+            (s.y_offset, l.y_offset),
+            (s.x_advance, l.x_advance),
+            (s.y_advance, l.y_advance),
+        ] {
+            assert!((a * 2.0 - b).abs() < 1e-2, "{a} at 40 px, {b} at 80 px");
+        }
+    }
+}
