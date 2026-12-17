@@ -14,10 +14,13 @@ use alloc::string::ToString;
 #[cfg(not(feature = "nostd"))]
 use std::string::ToString;
 
-/// Process tags within a tag block and update current tags
+/// Process tags within a tag block and update current tags. `karaoke_clock`
+/// is the event-relative time (centiseconds) at which the next karaoke
+/// syllable starts; each karaoke tag starts a syllable there and advances it.
 pub(super) fn process_tag_block(
     content: &str,
     current: &mut ProcessedTags,
+    karaoke_clock: &mut u32,
 ) -> Result<(), RenderError> {
     // Parse tags more carefully to handle nested parentheses in \t tags
     let parts = split_tags_carefully(content);
@@ -253,42 +256,10 @@ pub(super) fn process_tag_block(
             }
 
             // Karaoke tags
-            "k" => {
-                if let Ok(duration) = args.parse::<u32>() {
-                    current.karaoke = Some(KaraokeData {
-                        duration,
-                        style: KaraokeStyle::Basic,
-                        start_time: None,
-                    });
-                }
-            }
-            "kf" => {
-                if let Ok(duration) = args.parse::<u32>() {
-                    current.karaoke = Some(KaraokeData {
-                        duration,
-                        style: KaraokeStyle::Fill,
-                        start_time: None,
-                    });
-                }
-            }
-            "ko" => {
-                if let Ok(duration) = args.parse::<u32>() {
-                    current.karaoke = Some(KaraokeData {
-                        duration,
-                        style: KaraokeStyle::Outline,
-                        start_time: None,
-                    });
-                }
-            }
-            "K" => {
-                if let Ok(duration) = args.parse::<u32>() {
-                    current.karaoke = Some(KaraokeData {
-                        duration,
-                        style: KaraokeStyle::Sweep,
-                        start_time: None,
-                    });
-                }
-            }
+            "k" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Basic),
+            "kf" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Fill),
+            "ko" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Outline),
+            "K" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Sweep),
 
             _ => {
                 // Other tags can be added as needed
@@ -297,4 +268,18 @@ pub(super) fn process_tag_block(
     }
 
     Ok(())
+}
+
+/// Start a karaoke syllable of `args` centiseconds at `clock` and move the
+/// clock to its end. Text split into several segments by later tag blocks
+/// keeps the same start, so the syllable is timed once, as in libass.
+fn start_syllable(current: &mut ProcessedTags, clock: &mut u32, args: &str, style: KaraokeStyle) {
+    if let Ok(duration) = args.parse::<u32>() {
+        current.karaoke = Some(KaraokeData {
+            duration,
+            style,
+            start_time: Some(*clock),
+        });
+        *clock = clock.saturating_add(duration);
+    }
 }

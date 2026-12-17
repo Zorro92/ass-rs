@@ -286,9 +286,11 @@ impl super::SoftwarePipeline {
 
                 // Handle karaoke - track per-syllable timing
                 if let Some(karaoke) = &tags.karaoke {
-                    // Calculate progress for THIS syllable based on cumulative timing
-                    let syllable_start =
-                        event.start_time_cs().unwrap_or(0) + karaoke_accumulated_time;
+                    // The syllable's start comes from the segmenter, which times
+                    // each karaoke tag once; summing durations per segment is the
+                    // fallback for karaoke data without a start.
+                    let syllable_start = event.start_time_cs().unwrap_or(0)
+                        + karaoke.start_time.unwrap_or(karaoke_accumulated_time);
                     let syllable_end = syllable_start + karaoke.duration;
 
                     let progress = if time_cs < syllable_start {
