@@ -120,7 +120,10 @@ fn reset_keeps_event_wide_tags() {
             "Default",
             "{\\pos(300,200)\\an7\\fad(0,0)\\clip(0,0,1280,600)\\c&H0000FF&\\r}Reset",
         ),
-        &render("Default", "{\\pos(300,200)\\an7\\fad(0,0)\\clip(0,0,1280,600)}Reset"),
+        &render(
+            "Default",
+            "{\\pos(300,200)\\an7\\fad(0,0)\\clip(0,0,1280,600)}Reset",
+        ),
         "\\r keeps \\pos, \\an, \\fad and \\clip",
     );
 }
