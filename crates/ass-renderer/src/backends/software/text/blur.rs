@@ -1,22 +1,26 @@
 //! Blurred-text fill pass for the software text layer: rasterize shadow,
-//! outline and fill into a padded temp pixmap (or reuse a cached one), Gaussian
-//! blur it (the fill only when there is no border, as in libass), and
-//! composite at the baseline.
+//! outline and fill into a padded temp pixmap (or reuse a cached one), apply
+//! the `\blur` Gaussian and then the `\be` box-blur passes (to the fill only
+//! when there is no border, as in libass), and composite at the baseline.
 
 use tiny_skia::{Pixmap, Transform};
 
+use crate::backends::be_blur;
 use crate::backends::blur::apply_gaussian_blur;
 use crate::backends::geometry::stroke_outline;
 use crate::pipeline::TextData;
 
 #[cfg(not(feature = "nostd"))]
-use super::super::cache::{BlurTile, BlurTileKey, BLUR_TILES};
+use super::super::cache::{blur_margin, BlurTile, BlurTileKey, BLUR_TILES};
 use super::TextRun;
 
 impl super::super::SoftwareBackend {
     /// Blurred-text pass: rasterize shadow + outline + fill into a padded temp
-    /// pixmap (or reuse a cached one), box-blur it, and composite at `baseline_y`.
-    pub(super) fn draw_blurred_text(&mut self, data: &TextData, run: &TextRun, radius: f32) {
+    /// pixmap (or reuse a cached one), blur it with `\blur` and `\be`, and
+    /// composite at `baseline_y`.
+    pub(super) fn draw_blurred_text(&mut self, data: &TextData, run: &TextRun) {
+        let radius = run.blur_radius.unwrap_or(0.0);
+        let edge_blur = run.edge_blur;
         let shaped = &run.shaped;
         let text_paint = &run.text_paint;
         let clip_mask = run.clip_mask.as_ref();
@@ -26,9 +30,14 @@ impl super::super::SoftwareBackend {
         let baseline_y = run.baseline_y;
 
         // Create a temporary pixmap for blurred text. The padding must contain
-        // the full Gaussian kernel (~3*sigma) or the soft tail is clipped and
-        // the blurred glyph loses mass at larger radii.
-        let blur_size = (radius * 3.0).ceil() as u32;
+        // the full Gaussian kernel (~3*sigma), the \be spread, the border and
+        // the shadow offset, or they are clipped at the pixmap edge.
+        let blur_size = blur_margin(
+            radius,
+            edge_blur,
+            outline_info.map(|(_, wx, wy)| (wx, wy)),
+            shadow_info.map(|(_, x, y)| (x, y)),
+        );
         let text_width = (shaped.width + blur_size as f32 * 2.0).ceil() as u32;
         let text_height = (shaped.height + blur_size as f32 * 2.0).ceil() as u32;
 
@@ -44,6 +53,7 @@ impl super::super::SoftwareBackend {
             bold: run.bold,
             italic: run.italic,
             blur: radius.to_bits(),
+            edge_blur,
             fill: data.color,
             outline: outline_info.map(|(c, wx, wy)| (wx.to_bits(), wy.to_bits(), c)),
             shadow: shadow_info.map(|(c, x, y)| (c, x.to_bits(), y.to_bits())),
@@ -157,6 +167,13 @@ impl super::super::SoftwareBackend {
             // the pipeline); map it to a Gaussian std-dev via libass's
             // blur_radius_scale = 2/sqrt(ln 256).
             apply_gaussian_blur(&mut temp_pixmap, radius * (2.0 / 256.0_f32.ln().sqrt()));
+            be_blur::blur(
+                temp_pixmap.data_mut(),
+                text_width as usize,
+                text_height as usize,
+                4,
+                edge_blur,
+            );
             if !fill_is_blurred {
                 draw_fill(&mut temp_pixmap);
             }

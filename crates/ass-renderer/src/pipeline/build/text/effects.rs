@@ -139,11 +139,11 @@ impl super::super::SoftwarePipeline {
                 radius: blur_radius * scale_y,
             });
         }
-        if edge_blur > 0.0 {
-            // Edge blur only affects the outline
-            layer
-                .effects
-                .push(TextEffect::EdgeBlur { radius: edge_blur });
+        let edge_blur_passes = crate::pipeline::edge_blur::passes(edge_blur);
+        if edge_blur_passes > 0 {
+            layer.effects.push(TextEffect::EdgeBlur {
+                radius: edge_blur_passes as f32,
+            });
         }
 
         // Add rotation effects if present

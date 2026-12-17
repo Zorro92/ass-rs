@@ -113,7 +113,8 @@ fn create_animatable_tag(name: &str, args: &str) -> Option<AnimatableTag> {
         "alpha" => parse_alpha_arg(args).map(AnimatableTag::Alpha),
         "bord" => args.parse::<f32>().ok().map(AnimatableTag::BorderWidth),
         "shad" => args.parse::<f32>().ok().map(AnimatableTag::ShadowDepth),
-        "blur" | "be" => args.parse::<f32>().ok().map(AnimatableTag::Blur),
+        "blur" => args.parse::<f32>().ok().map(AnimatableTag::Blur),
+        "be" => args.parse::<f32>().ok().map(AnimatableTag::BlurEdges),
         _ => None,
     }
 }

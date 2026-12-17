@@ -297,24 +297,28 @@ impl super::super::SoftwareBackend {
             }
         });
 
-        // Merge the layer's positioned glyph outlines once (sharp/non-\blur path):
+        // `\be` box-blur passes, rounded as libass does.
+        let edge_blur = data
+            .effects
+            .iter()
+            .find_map(|e| {
+                if let crate::pipeline::TextEffect::EdgeBlur { radius } = e {
+                    Some(crate::pipeline::edge_blur::passes(*radius))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(0);
+
+        // Merge the layer's positioned glyph outlines once (sharp path):
         // the sharp shadow, outline and main fill each rasterize this single path
         // in one pass instead of looping per glyph — the dominant per-frame cost on
-        // animated scenes. The \blur branch keeps its own per-glyph temp pixmap.
-        let merged_base = if blur_radius.is_none() {
+        // animated scenes. The \blur/\be branch keeps its own per-glyph temp pixmap.
+        let merged_base = if blur_radius.is_none() && edge_blur == 0 {
             merge_transformed(&paths, base_transform)
         } else {
             None
         };
-
-        // Check for edge blur effect (applies to outline only)
-        let edge_blur_radius = data.effects.iter().find_map(|e| {
-            if let crate::pipeline::TextEffect::EdgeBlur { radius } = e {
-                Some(*radius)
-            } else {
-                None
-            }
-        });
 
         // Draw main text
         let mut text_paint = tiny_skia::Paint::default();
@@ -345,7 +349,7 @@ impl super::super::SoftwareBackend {
             blur_radius,
             outline_info,
             shadow_info,
-            edge_blur_radius,
+            edge_blur,
             karaoke_info,
             merged_base,
             text_paint,

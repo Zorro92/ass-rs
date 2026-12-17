@@ -127,8 +127,8 @@ pub(super) fn process_tag_block(
                 }
             }
             "be" => {
-                if let Ok(radius) = args.parse::<f32>() {
-                    current.formatting.blur_edges = Some(radius);
+                if let Some(passes) = crate::pipeline::edge_blur::parse_arg(args) {
+                    current.formatting.blur_edges = Some(passes);
                 }
             }
             "clip" | "iclip" => {
