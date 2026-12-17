@@ -134,3 +134,21 @@ fn reset_applies_only_to_the_text_after_it() {
     let all_white = render("Default", "red white");
     assert!(mixed != all_white, "the text before \\r keeps its override");
 }
+
+#[test]
+fn overrides_after_a_named_reset_replace_its_angle() {
+    assert_same(
+        &render("Default", "{\\rTilt\\frz10}Reset"),
+        &render("Default", "{\\frz10}Reset"),
+        "\\frz after \\rTilt wins over the style's angle",
+    );
+}
+
+#[test]
+fn each_named_reset_in_an_event_uses_its_own_style() {
+    assert_same(
+        &render("Default", "{\\rAlt}A{\\rTilt}B"),
+        &render("Default", "{\\rAlt}A{\\r\\frz30}B"),
+        "\\rTilt after \\rAlt still finds Tilt",
+    );
+}

@@ -60,7 +60,7 @@ impl super::super::SoftwarePipeline {
         font.scale_x.get_or_insert(defaults.scale_x);
         font.scale_y.get_or_insert(defaults.scale_y);
         font.spacing.get_or_insert(defaults.spacing);
-        if font.rotation_z.is_none() && font.angle.is_none() {
+        if font.rotation_z.is_none() {
             font.rotation_z = style.angle.trim().parse::<f32>().ok();
         }
 
