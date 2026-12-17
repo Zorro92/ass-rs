@@ -110,11 +110,17 @@ mod tests {
 
     #[test]
     fn union_handles_tiles_overhanging_on_different_sides() {
-        let a = (tile(2, 3, &[1, 2, 3, 4, 5, 6]), 3, 1);
-        let b = (tile(3, 1, &[7, 8, 9]), 2, 2);
+        let a = (tile(2, 2, &[1, 2, 3, 4]), 4, 1);
+        let b = (tile(3, 3, &[10, 11, 12, 13, 14, 15, 16, 17, 18]), 2, 2);
         let (t, x, y) = union(&a, &b);
-        assert_eq!((t.width, t.height, x, y), (3, 3, 2, 1));
-        assert_eq!(t.data.as_slice(), &[0, 1, 2, 7, 8, 9, 0, 5, 6]);
+        assert_eq!((t.width, t.height, x, y), (4, 4, 2, 1));
+        assert_eq!(
+            t.data.as_slice(),
+            &[0, 0, 1, 2, 10, 11, 12, 4, 13, 14, 15, 0, 16, 17, 18, 0]
+        );
+        let (swapped, sx, sy) = union(&b, &a);
+        assert_eq!((swapped.width, swapped.height, sx, sy), (4, 4, 2, 1));
+        assert_eq!(swapped.data, t.data);
     }
 
     #[test]
