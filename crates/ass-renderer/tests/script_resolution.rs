@@ -214,3 +214,18 @@ fn renderer_context_reports_the_defaulted_playres() {
     assert_eq!(render_bordered("", 0, "x").1, (384, 288));
     assert_eq!(render_bordered("PlayResX: 1280", 0, "x").1, (1280, 1024));
 }
+
+#[test]
+fn scaled_script_matches_the_same_script_written_at_frame_size() {
+    let small = render(
+        "PlayResX: 512\nPlayResY: 288\nScaledBorderAndShadow: yes",
+        32,
+        "{\\an7\\pos(80,80)\\bord2\\shad2}SCALE",
+    );
+    let frame = render(
+        "PlayResX: 1280\nPlayResY: 720\nScaledBorderAndShadow: yes",
+        80,
+        "{\\an7\\pos(200,200)\\bord5\\shad5}SCALE",
+    );
+    assert!(small == frame);
+}
