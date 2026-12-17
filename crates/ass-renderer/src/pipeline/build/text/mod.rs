@@ -64,11 +64,8 @@ impl super::SoftwarePipeline {
         // (\pos/\move) keep their explicit layout. WrapStyle 1 wraps greedily with
         // no balancing; 0/3 balance the lines (libass smart wrapping).
         if !Self::event_is_positioned(event) && event_wrap_style != 2 {
-            let margin_l =
-                Self::margin_or_style(event.margin_l, style.map(|s| s.margin_l.as_str()));
-            let margin_r =
-                Self::margin_or_style(event.margin_r, style.map(|s| s.margin_r.as_str()));
-            let available = (context.width() as f32 - (margin_l + margin_r) * scale_x).max(1.0);
+            let margins = super::margins::Margins::resolve(event, style);
+            let available = (margins.band_width(self.play_res_x) * scale_x).max(1.0);
             let balance = event_wrap_style != 1;
             let mut wrapped: Vec<Vec<TextSegment>> = Vec::with_capacity(logical_lines.len());
             for line in logical_lines {
