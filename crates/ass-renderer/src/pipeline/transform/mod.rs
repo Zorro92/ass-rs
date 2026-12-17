@@ -55,6 +55,9 @@ pub enum AnimatableTag {
     ShadowDepth(f32),
     /// Blur
     Blur(f32),
+    /// Edge blur (`\be`); the animated value is rounded to a pass count
+    /// when the effect is built
+    BlurEdges(f32),
 }
 
 impl TransformAnimation {

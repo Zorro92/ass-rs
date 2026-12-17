@@ -41,8 +41,8 @@ struct TextRun {
     outline_info: Option<([u8; 4], f32, f32)>,
     /// Shadow colour and offset (`\shad`).
     shadow_info: Option<([u8; 4], f32, f32)>,
-    /// `\be` edge-blur radius (softens the outline only).
-    edge_blur_radius: Option<f32>,
+    /// `\be` box-blur passes (0 when there is no edge blur).
+    edge_blur: u32,
     /// Karaoke `(progress, style, secondary colour)`.
     karaoke_info: Option<(f32, u8, [u8; 4])>,
     /// Glyph outlines merged once under `base_transform` (sharp/non-`\blur` path).
@@ -55,6 +55,14 @@ struct TextRun {
     strikethrough: bool,
 }
 
+impl TextRun {
+    /// Whether the run is drawn through the blurred-text pass (`\blur` or
+    /// `\be`), where shadow, outline and fill share one softened temp pixmap.
+    fn blurred(&self) -> bool {
+        self.blur_radius.is_some() || self.edge_blur > 0
+    }
+}
+
 impl super::SoftwareBackend {
     pub(super) fn draw_text_layer(&mut self, data: &TextData) -> Result<(), RenderError> {
         let Some(run) = self.prepare_text_run(data)? else {
@@ -62,8 +70,8 @@ impl super::SoftwareBackend {
         };
 
         // Apply effects in order: shadow, outline, then main text. The sharp
-        // shadow is skipped when \blur is active (it is folded into the blur
-        // temp below so it softens together with the outline and fill).
+        // shadow and outline are skipped when \blur or \be is active (they are
+        // folded into the blur temp so they soften together).
         self.draw_text_shadow(&run);
 
         // Draw opaque box (BorderStyle 3) behind the text, covering the glyph
@@ -73,9 +81,8 @@ impl super::SoftwareBackend {
         // Draw outline if present
         self.draw_text_outline(data, &run);
 
-        // Apply blur if needed
-        if let Some(radius) = run.blur_radius {
-            self.draw_blurred_text(data, &run, radius);
+        if run.blurred() {
+            self.draw_blurred_text(data, &run);
         } else if let Some(karaoke) = run.karaoke_info {
             self.draw_karaoke_text(data, &run, karaoke);
         } else {

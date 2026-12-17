@@ -35,6 +35,7 @@ struct RunCoverageKey {
     italic: bool,
     outline: Option<(u32, u32)>,
     shadow: Option<(u32, u32)>,
+    edge_blur: u32,
     transform: [u32; 6],
 }
 
@@ -54,9 +55,26 @@ pub(super) struct BlurTileKey {
     pub(super) bold: bool,
     pub(super) italic: bool,
     pub(super) blur: u32,
+    pub(super) edge_blur: u32,
     pub(super) fill: [u8; 4],
     pub(super) outline: Option<(u32, u32, [u8; 4])>,
     pub(super) shadow: Option<([u8; 4], u32, u32)>,
+}
+
+/// Margin in pixels on each side of the text box in a blurred-text tile: room
+/// for the Gaussian tail (three standard deviations), the `\be` padding, the
+/// border width and the shadow offset, so none of them is cut off.
+#[cfg(not(feature = "nostd"))]
+pub(super) fn blur_margin(
+    radius: f32,
+    edge_blur: u32,
+    outline: Option<(f32, f32)>,
+    shadow: Option<(f32, f32)>,
+) -> u32 {
+    let border = outline.map_or(0.0, |(wx, wy)| wx.max(wy));
+    let offset = shadow.map_or(0.0, |(x, y)| x.abs().max(y.abs()));
+    let extent = (radius * 3.0 + border + offset).ceil().max(0.0) as u32;
+    extent + crate::backends::be_blur::padding(edge_blur)
 }
 
 /// A cached blurred-text bitmap: premultiplied RGBA. The pixels live in an `Arc`
@@ -132,8 +150,8 @@ std::thread_local! {
 
 /// Build the coverage cache key (and extract the outline/shadow paints and the
 /// position-independent transform) for a text layer, or `None` if the layer uses
-/// an effect the coverage path does not handle (blur, edge blur, karaoke, clip,
-/// opaque box, underline, strikethrough) and must take the full vector path.
+/// an effect the coverage path does not handle (blur, clip, opaque box,
+/// underline, strikethrough) and must take the full vector path.
 #[cfg(not(feature = "nostd"))]
 #[allow(clippy::type_complexity)]
 fn coverage_key(
@@ -161,6 +179,7 @@ fn coverage_key(
     // as a secondary base plus a primary fill cropped to the sweep boundary.
     let mut fill_color = data.color;
     let mut karaoke_sweep: Option<(f32, [u8; 4])> = None;
+    let mut edge_blur = 0;
     for effect in &data.effects {
         match effect {
             TextEffect::Outline {
@@ -175,6 +194,9 @@ fn coverage_key(
             } => shadow = Some((*color, *x_offset, *y_offset)),
             TextEffect::Bold => bold = true,
             TextEffect::Italic => italic = true,
+            TextEffect::EdgeBlur { radius } => {
+                edge_blur = crate::pipeline::edge_blur::passes(*radius);
+            }
             TextEffect::Rotation { .. } | TextEffect::Scale { .. } | TextEffect::Shear { .. } => {}
             TextEffect::Karaoke {
                 progress,
@@ -207,6 +229,7 @@ fn coverage_key(
         italic,
         outline: outline.map(|(_, wx, wy)| (wx.to_bits(), wy.to_bits())),
         shadow: shadow.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
+        edge_blur,
         transform: [
             local.sx.to_bits(),
             local.kx.to_bits(),

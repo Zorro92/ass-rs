@@ -237,8 +237,8 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
             }
         }
         "be" => {
-            if let Ok(blur) = tag.args().parse::<f32>() {
-                processed.formatting.blur_edges = Some(blur);
+            if let Some(passes) = crate::pipeline::edge_blur::parse_arg(tag.args()) {
+                processed.formatting.blur_edges = Some(passes);
             }
         }
         "blur" => {

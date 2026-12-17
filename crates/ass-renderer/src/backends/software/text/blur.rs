@@ -1,21 +1,26 @@
 //! Blurred-text fill pass for the software text layer: rasterize shadow,
-//! outline and fill into a padded temp pixmap (or reuse a cached one), Gaussian
-//! blur it, and composite at the baseline.
+//! outline and fill into a padded temp pixmap (or reuse a cached one), apply
+//! the `\blur` Gaussian and then the `\be` box-blur passes (to the fill only
+//! when there is no border, as in libass), and composite at the baseline.
 
 use tiny_skia::{Pixmap, Transform};
 
+use crate::backends::be_blur;
 use crate::backends::blur::apply_gaussian_blur;
 use crate::backends::geometry::stroke_outline;
 use crate::pipeline::TextData;
 
 #[cfg(not(feature = "nostd"))]
-use super::super::cache::{BlurTile, BlurTileKey, BLUR_TILES};
+use super::super::cache::{blur_margin, BlurTile, BlurTileKey, BLUR_TILES};
 use super::TextRun;
 
 impl super::super::SoftwareBackend {
     /// Blurred-text pass: rasterize shadow + outline + fill into a padded temp
-    /// pixmap (or reuse a cached one), box-blur it, and composite at `baseline_y`.
-    pub(super) fn draw_blurred_text(&mut self, data: &TextData, run: &TextRun, radius: f32) {
+    /// pixmap (or reuse a cached one), blur it with `\blur` and `\be`, and
+    /// composite at `baseline_y`.
+    pub(super) fn draw_blurred_text(&mut self, data: &TextData, run: &TextRun) {
+        let radius = run.blur_radius.unwrap_or(0.0);
+        let edge_blur = run.edge_blur;
         let shaped = &run.shaped;
         let text_paint = &run.text_paint;
         let clip_mask = run.clip_mask.as_ref();
@@ -25,16 +30,21 @@ impl super::super::SoftwareBackend {
         let baseline_y = run.baseline_y;
 
         // Create a temporary pixmap for blurred text. The padding must contain
-        // the full Gaussian kernel (~3*sigma) or the soft tail is clipped and
-        // the blurred glyph loses mass at larger radii.
-        let blur_size = (radius * 3.0).ceil() as u32;
+        // the full Gaussian kernel (~3*sigma), the \be spread, the border and
+        // the shadow offset, or they are clipped at the pixmap edge.
+        let blur_size = blur_margin(
+            radius,
+            edge_blur,
+            outline_info.map(|(_, wx, wy)| (wx, wy)),
+            shadow_info.map(|(_, x, y)| (x, y)),
+        );
         let text_width = (shaped.width + blur_size as f32 * 2.0).ceil() as u32;
         let text_height = (shaped.height + blur_size as f32 * 2.0).ceil() as u32;
 
         // The blurred bitmap is a pure function of the glyph outlines, blur
         // radius and baked colours (screen position is applied at composite),
-        // so identical blurred glyphs reuse one bitmap. A positional `\clip`
-        // makes the result position-dependent, so it is not cached.
+        // so identical blurred glyphs reuse one bitmap. Clipped layers are
+        // not cached; their clip is applied when the bitmap is composited.
         let cache_key = clip_mask.is_none().then(|| BlurTileKey {
             text: data.text.clone(),
             font: data.font_family.clone(),
@@ -43,6 +53,7 @@ impl super::super::SoftwareBackend {
             bold: run.bold,
             italic: run.italic,
             blur: radius.to_bits(),
+            edge_blur,
             fill: data.color,
             outline: outline_info.map(|(c, wx, wy)| (wx.to_bits(), wy.to_bits(), c)),
             shadow: shadow_info.map(|(c, x, y)| (c, x.to_bits(), y.to_bits())),
@@ -57,9 +68,9 @@ impl super::super::SoftwareBackend {
         } else if let Some(mut temp_pixmap) = Pixmap::new(text_width, text_height) {
             temp_pixmap.fill(tiny_skia::Color::TRANSPARENT);
 
-            // Draw shadow (if any) then outline then text into the temp
-            // pixmap, so the box blur below softens shadow, outline and fill
-            // together. The shadow goes down first as it sits behind the rest.
+            // Draw shadow (if any) then outline into the temp pixmap, blur
+            // them, and add the fill before or after the blur (see below).
+            // The shadow goes down first as it sits behind the rest.
             //
             // The glyph paths have their origin on the baseline and rise by
             // `ascent` above it, so the baseline must sit `ascent` below the
@@ -131,22 +142,41 @@ impl super::super::SoftwareBackend {
                     }
                 }
             }
-            for path in paths {
-                if let Some(transformed) = path.clone().transform(temp_transform) {
-                    temp_pixmap.fill_path(
-                        &transformed,
-                        text_paint,
-                        tiny_skia::FillRule::Winding,
-                        Transform::identity(),
-                        clip_mask,
-                    );
+            // libass blurs the fill only when there is no border; with a
+            // border, only the border and shadow are softened and the fill is
+            // drawn sharp on top of them.
+            let fill_is_blurred = outline_info.is_none();
+            let draw_fill = |pixmap: &mut Pixmap| {
+                for path in paths {
+                    if let Some(transformed) = path.clone().transform(temp_transform) {
+                        pixmap.fill_path(
+                            &transformed,
+                            text_paint,
+                            tiny_skia::FillRule::Winding,
+                            Transform::identity(),
+                            None,
+                        );
+                    }
                 }
+            };
+            if fill_is_blurred {
+                draw_fill(&mut temp_pixmap);
             }
 
             // `radius` is the screen-pixel \blur (scaled by blur_scale in
             // the pipeline); map it to a Gaussian std-dev via libass's
             // blur_radius_scale = 2/sqrt(ln 256).
             apply_gaussian_blur(&mut temp_pixmap, radius * (2.0 / 256.0_f32.ln().sqrt()));
+            be_blur::blur(
+                temp_pixmap.data_mut(),
+                text_width as usize,
+                text_height as usize,
+                4,
+                edge_blur,
+            );
+            if !fill_is_blurred {
+                draw_fill(&mut temp_pixmap);
+            }
 
             let tile = std::sync::Arc::new(BlurTile {
                 data: std::sync::Arc::new(temp_pixmap.data().to_vec()),
@@ -187,8 +217,11 @@ impl super::super::SoftwareBackend {
                     blend_mode: tiny_skia::BlendMode::SourceOver,
                     ..Default::default()
                 };
+                // The clip mask is frame-sized, so it applies here, to the
+                // whole blurred result (shadow and border too, as in libass),
+                // and not inside the smaller temp pixmap.
                 self.pixmap
-                    .draw_pixmap(0, 0, pixref, &paint, blend_transform, None);
+                    .draw_pixmap(0, 0, pixref, &paint, blend_transform, clip_mask);
             }
         }
     }

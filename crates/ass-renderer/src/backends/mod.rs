@@ -10,6 +10,9 @@ use alloc::{boxed::Box, format, vec::Vec};
 use std::{boxed::Box, vec::Vec};
 
 #[cfg(feature = "software-backend")]
+pub mod be_blur;
+
+#[cfg(feature = "software-backend")]
 pub mod blur;
 
 #[cfg(feature = "software-backend")]

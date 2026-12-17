@@ -74,6 +74,7 @@ impl super::SoftwarePipeline {
                                 tags.formatting.shadow = Some(*depth)
                             }
                             AnimatableTag::Blur(blur) => tags.formatting.blur = Some(*blur),
+                            AnimatableTag::BlurEdges(be) => tags.formatting.blur_edges = Some(*be),
                         }
                     }
                 }
@@ -166,6 +167,11 @@ impl super::SoftwarePipeline {
                             let current = tags.formatting.blur.unwrap_or(0.0);
                             tags.formatting.blur =
                                 Some(interpolate_f32(current, *target_blur, progress));
+                        }
+                        AnimatableTag::BlurEdges(target_be) => {
+                            let current = tags.formatting.blur_edges.unwrap_or(0.0);
+                            tags.formatting.blur_edges =
+                                Some(interpolate_f32(current, *target_be, progress));
                         }
                     }
                 }

@@ -143,8 +143,8 @@ impl super::super::SoftwareBackend {
     /// layer's *entire* output: `\blur` is present and every effect is one the
     /// bitmap captures (outline/shadow) or that the blur branch ignores
     /// (bold/italic/rotation/scale/shear). A clip, opaque box, underline,
-    /// strikethrough, edge blur or karaoke draws beyond the tile, so those layers
-    /// fall through to the full path.
+    /// strikethrough or karaoke draws beyond the tile, so those layers fall
+    /// through to the full path.
     #[cfg(not(feature = "nostd"))]
     pub(in crate::backends::software) fn blur_tile_hit(
         &mut self,
@@ -160,6 +160,7 @@ impl super::super::SoftwareBackend {
             matches!(
                 e,
                 TextEffect::Blur { .. }
+                    | TextEffect::EdgeBlur { .. }
                     | TextEffect::Outline { .. }
                     | TextEffect::Shadow { .. }
                     | TextEffect::Bold
@@ -198,6 +199,17 @@ impl super::super::SoftwareBackend {
             _ => None,
         });
 
+        let edge_blur = data
+            .effects
+            .iter()
+            .find_map(|e| match e {
+                TextEffect::EdgeBlur { radius } => {
+                    Some(crate::pipeline::edge_blur::passes(*radius))
+                }
+                _ => None,
+            })
+            .unwrap_or(0);
+
         let key = super::BlurTileKey {
             text: data.text.clone(),
             font: data.font_family.clone(),
@@ -206,6 +218,7 @@ impl super::super::SoftwareBackend {
             bold,
             italic,
             blur: radius.to_bits(),
+            edge_blur,
             fill: data.color,
             outline: outline_info.map(|(c, wx, wy)| (wx.to_bits(), wy.to_bits(), c)),
             shadow: shadow_info.map(|(c, x, y)| (c, x.to_bits(), y.to_bits())),
@@ -214,7 +227,12 @@ impl super::super::SoftwareBackend {
             return false;
         };
 
-        let blur_size = (radius * 3.0).ceil();
+        let blur_size = super::blur_margin(
+            radius,
+            edge_blur,
+            outline_info.map(|(_, wx, wy)| (wx, wy)),
+            shadow_info.map(|(_, x, y)| (x, y)),
+        ) as f32;
         let x = data.x - blur_size;
         // The tile's baseline sits at `blur_size + ascent` from its top (see the
         // blur branch's temp_transform), so the tile origin lands here.

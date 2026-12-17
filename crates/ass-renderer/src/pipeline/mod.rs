@@ -15,6 +15,7 @@ use std::{string::String, vec::Vec};
 pub mod animation;
 pub mod compositing;
 pub mod drawing;
+pub mod edge_blur;
 pub mod font_loader;
 pub mod shaping;
 pub mod tag_processor;
@@ -203,7 +204,9 @@ pub enum TextEffect {
     },
     /// Blur effect
     Blur { radius: f32 },
-    /// Edge blur effect (only blurs outline/edges)
+    /// Edge blur (`\be`): `radius` is the number of libass box-blur passes
+    /// (a whole number, 1 to 127). Like `\blur`, it softens the border and
+    /// shadow, and the fill only when the text has no border.
     EdgeBlur { radius: f32 },
     /// Karaoke effect. `secondary` is the not-yet-sung (secondary) colour;
     /// the sung colour is the layer's primary `color`.

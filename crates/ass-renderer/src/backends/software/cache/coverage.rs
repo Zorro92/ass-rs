@@ -5,13 +5,17 @@ use tiny_skia::Transform;
 
 use crate::backends::geometry::{merge_transformed, shadow_delta, stroke_outline};
 
-/// Rasterize a layer's fill and outline coverage in local space.
+/// Rasterize a layer's fill and outline coverage in local space, then apply
+/// `edge_blur` `\be` passes the way libass does: the outline is always
+/// blurred, the fill only when there is no outline.
 #[cfg(not(feature = "nostd"))]
 fn rasterize_run_coverage(
     paths: &[tiny_skia::Path],
     local: Transform,
     outline_width: Option<(f32, f32)>,
+    edge_blur: u32,
 ) -> super::CachedCoverage {
+    use crate::backends::be_blur::blur_tile;
     use crate::backends::coverage::{ops::union, CoverageTile};
 
     // Merge the per-glyph paths once; both the fill and the outline derive from
@@ -32,6 +36,12 @@ fn rasterize_run_coverage(
                 None => band,
             })
         });
+    let outline = outline.map(|tile| blur_tile(tile, edge_blur));
+    let fill = if outline.is_none() {
+        fill.map(|tile| blur_tile(tile, edge_blur))
+    } else {
+        fill
+    };
     super::CachedCoverage {
         fill,
         outline,
@@ -42,8 +52,8 @@ fn rasterize_run_coverage(
 impl super::super::SoftwareBackend {
     /// Render a text layer from A8 coverage tiles (shadow, outline, fill) and
     /// return `true`, or `false` when the layer uses an effect this fast path
-    /// does not cover (blur, edge blur, karaoke, clip, opaque box, underline,
-    /// strikethrough) so the caller falls back to the full vector path.
+    /// does not cover (blur, clip, opaque box, underline, strikethrough) so
+    /// the caller falls back to the full vector path.
     ///
     /// `base_transform` already bakes rotation/scale/shear, so the rasterized
     /// coverage depends only on the layer geometry — which is what makes the
@@ -110,8 +120,12 @@ impl super::super::SoftwareBackend {
 
         super::RUN_COVERAGE.with(|cache| {
             if !cache.borrow().contains_key(&key) {
-                let cached =
-                    rasterize_run_coverage(paths, local, outline.map(|(_, wx, wy)| (wx, wy)));
+                let cached = rasterize_run_coverage(
+                    paths,
+                    local,
+                    outline.map(|(_, wx, wy)| (wx, wy)),
+                    key.edge_blur,
+                );
                 let mut map = cache.borrow_mut();
                 // Bound memory: continuously geometry-animated layers produce a
                 // fresh key every frame, so drop the cache when it grows large
