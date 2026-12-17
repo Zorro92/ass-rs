@@ -74,3 +74,14 @@ fn syllables_on_later_lines_continue_the_timing() {
     );
     assert_eq!(second_line(150), 0, "and sung once it starts");
 }
+
+#[test]
+fn every_karaoke_tag_starts_a_syllable() {
+    for tag in ["k", "K", "kf", "ko"] {
+        let text = format!("{{\\bord3\\{tag}100}}ab{{\\{tag}100}}cd");
+        assert!(
+            render(&text, 50) != render(&text, 250),
+            "\\{tag}: the second syllable changes once it is sung"
+        );
+    }
+}
