@@ -141,3 +141,76 @@ fn layout_res_scales_unscaled_borders() {
         "{layout} vs {scaled} ring pixels"
     );
 }
+
+/// Render one line on a 1280×720 frame with the given style border width.
+fn render_bordered(info: &str, outline: u32, text: &str) -> (Vec<u8>, (u32, u32)) {
+    let script_text = format!(
+        "[Script Info]\nScriptType: v4.00+\n{info}\n\n[V4+ Styles]\n{FORMATS}\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{outline},0,5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
+    );
+    let script = Script::parse(&script_text).expect("parse");
+    let mut renderer =
+        Renderer::new(BackendType::Software, RenderContext::new(1280, 720)).expect("renderer");
+    let data = renderer
+        .render_frame(&script, 200)
+        .expect("render")
+        .data()
+        .to_vec();
+    let context = renderer.context();
+    (data, (context.playback_res_x(), context.playback_res_y()))
+}
+
+#[test]
+fn scaled_and_layout_border_scales_match_when_equal() {
+    let scaled = render_bordered(
+        "PlayResX: 640\nPlayResY: 360\nScaledBorderAndShadow: yes",
+        2,
+        "RING",
+    );
+    let layout = render_bordered(
+        "PlayResX: 640\nPlayResY: 360\nScaledBorderAndShadow: no\nLayoutResX: 640\nLayoutResY: 360",
+        2,
+        "RING",
+    );
+    assert!(scaled.0 == layout.0);
+}
+
+#[test]
+fn drawing_blur_and_border_use_the_layout_scale() {
+    let square = "m 0 0 l 100 0 100 100 0 100";
+    let play = "PlayResX: 640\nPlayResY: 360\nScaledBorderAndShadow: no";
+    let layout = format!("{play}\nLayoutResX: 640\nLayoutResY: 360");
+    let draw = |info: &str, tags: &str| {
+        render_bordered(
+            info,
+            0,
+            &format!("{{\\an7\\pos(100,100){tags}\\p1}}{square}"),
+        )
+        .0
+    };
+    assert!(draw(&layout, "\\blur4") == draw(play, "\\blur8"));
+    assert!(draw(&layout, "\\bord6") == draw(play, "\\bord12"));
+    assert!(draw(&layout, "\\bord6") != draw(play, "\\bord6"));
+}
+
+#[test]
+fn wrap_style_header_is_still_read() {
+    let text = "this line is long enough that the default wrap style must break it";
+    let height = |info: &str| {
+        let data = render_bordered(info, 0, text).0;
+        let rows: Vec<usize> = data
+            .chunks_exact(4)
+            .enumerate()
+            .filter(|(_, px)| px[3] > 0)
+            .map(|(i, _)| i / 1280)
+            .collect();
+        rows.iter().max().unwrap_or(&0) - rows.iter().min().unwrap_or(&0)
+    };
+    let play = "PlayResX: 640\nPlayResY: 360";
+    assert!(height(&format!("{play}\nWrapStyle: 2")) * 3 < height(play) * 2);
+}
+
+#[test]
+fn renderer_context_reports_the_defaulted_playres() {
+    assert_eq!(render_bordered("", 0, "x").1, (384, 288));
+    assert_eq!(render_bordered("PlayResX: 1280", 0, "x").1, (1280, 1024));
+}

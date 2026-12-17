@@ -45,6 +45,8 @@ fn integer_headers_parse_like_libass() {
     assert_eq!(parse_int_header("-12"), -12);
     assert_eq!(parse_int_header("&H10"), 16);
     assert_eq!(parse_int_header("0x1f"), 31);
+    assert_eq!(parse_int_header("&H0x1F"), 31);
+    assert_eq!(parse_int_header("-0x1F"), 0);
     assert_eq!(parse_int_header("abc"), 0);
     assert_eq!(parse_int_header("4294967297"), 1);
 }
@@ -54,6 +56,9 @@ fn booleans_parse_like_libass() {
     assert!(parse_bool("yes"));
     assert!(parse_bool(" YESterday"));
     assert!(parse_bool("1"));
+    assert!(parse_bool("+2"));
+    assert!(parse_bool("007"));
+    assert!(!parse_bool("000"));
     assert!(!parse_bool("no"));
     assert!(!parse_bool("0"));
     assert!(!parse_bool("-1"));
@@ -84,6 +89,12 @@ fn missing_headers_take_libass_defaults() {
     assert_eq!(res.layout_res, None);
     assert!(!res.scaled_border_and_shadow);
     assert_eq!(res.layout_or((1920, 1080)), (1920, 1080));
+    let only_y = resolve(&script_text(
+        "ScriptType: v4.00+\nLayoutResY: 720",
+        STYLE_FORMAT,
+        EVENT_FORMAT,
+    ));
+    assert_eq!(only_y.layout_res, None);
 }
 
 #[test]
@@ -104,6 +115,12 @@ fn custom_format_lines_default_to_scaled() {
         "Format: Layer, Start, End, Style, Text",
     ));
     assert!(custom_events.scaled_border_and_shadow);
+    let reordered = resolve(&script_text(
+        "ScriptType: v4.00+",
+        STYLE_FORMAT,
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Text, Effect",
+    ));
+    assert!(reordered.scaled_border_and_shadow);
     let actor_alias = resolve(&script_text(
         "ScriptType: v4.00+",
         STYLE_FORMAT,

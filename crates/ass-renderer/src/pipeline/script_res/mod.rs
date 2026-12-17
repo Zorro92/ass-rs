@@ -116,32 +116,17 @@ pub fn parse_int_header(value: &str) -> i32 {
 }
 
 /// Parse a boolean header value like libass: true for a value starting with
-/// "yes" (any case) or a positive integer.
+/// "yes" (any case) or a positive integer (`strtol` > 0: an optional `+`,
+/// then digits that are not all zero).
 #[must_use]
 pub fn parse_bool(value: &str) -> bool {
     let value = value.trim_start();
     let yes = value
         .get(..3)
         .is_some_and(|p| p.eq_ignore_ascii_case("yes"));
-    yes || leading_int(value) > 0
-}
-
-/// The integer at the start of `value` (`strtol` style, saturating), or 0.
-fn leading_int(value: &str) -> i64 {
-    let (negative, digits) = match value.as_bytes().first() {
-        Some(b'-') => (true, &value[1..]),
-        Some(b'+') => (false, &value[1..]),
-        _ => (false, value),
-    };
-    let magnitude = digits
+    let digits = value.strip_prefix('+').unwrap_or(value);
+    yes || digits
         .chars()
-        .map_while(|c| c.to_digit(10))
-        .fold(0i64, |acc, digit| {
-            acc.saturating_mul(10).saturating_add(i64::from(digit))
-        });
-    if negative {
-        -magnitude
-    } else {
-        magnitude
-    }
+        .take_while(char::is_ascii_digit)
+        .any(|c| c != '0')
 }
