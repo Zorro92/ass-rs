@@ -1,6 +1,7 @@
 //! Text segmentation for handling inline formatting changes
 
 mod apply;
+mod reset;
 mod split;
 
 use apply::process_tag_block;

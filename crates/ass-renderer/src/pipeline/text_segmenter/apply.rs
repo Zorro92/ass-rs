@@ -208,10 +208,7 @@ pub(super) fn process_tag_block(
                     current.formatting.wrap_style = Some(wrap);
                 }
             }
-            // \r resets all inline overrides back to the line's style.
-            "r" => {
-                *current = ProcessedTags::default();
-            }
+            "r" => super::reset::reset_overrides(current, super::reset::style_name(args)),
 
             // Alignment tags
             "a" | "an" => {

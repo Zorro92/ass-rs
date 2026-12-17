@@ -21,6 +21,7 @@ mod colors;
 mod defaults;
 mod effects;
 mod position;
+mod reset_style;
 mod types;
 
 use colors::{resolve_run_colors, split_into_logical_lines};
@@ -29,7 +30,7 @@ use types::{EffectColors, LineLayout, Pen, RunCtx};
 impl super::SoftwarePipeline {
     pub(super) fn process_text_segments(
         &mut self,
-        segments: Vec<TextSegment>,
+        mut segments: Vec<TextSegment>,
         event: &Event,
         style: Option<&OwnedStyle>,
         time_cs: u32,
@@ -43,6 +44,8 @@ impl super::SoftwarePipeline {
 
         // Resolve the style-derived defaults (font/size/colours/formatting) once.
         let defaults = self.resolve_text_defaults(style, scale_y);
+        // `\rName` segments take their unset overrides from the named style.
+        let reset_styles = self.apply_reset_styles(&mut segments);
 
         // Get base position from first segment - we'll adjust per-segment as needed
         let _base_tags = &segments[0].tags;
@@ -166,14 +169,23 @@ impl super::SoftwarePipeline {
             for segment in line_segments {
                 let mut tags = segment.tags.clone();
                 let line_text = &segment.text;
+                let segment_style = tags
+                    .reset
+                    .as_deref()
+                    .and_then(|name| reset_styles.iter().find(|s| s.name == name))
+                    .or(style);
 
                 // Check if this segment is in drawing mode
                 if let Some(drawing_mode) = tags.drawing_mode {
                     if drawing_mode > 0 {
                         // Process drawing commands
-                        if let Ok(drawing_layers) =
-                            self.process_drawing_command(&segment, event, style, time_cs, context)
-                        {
+                        if let Ok(drawing_layers) = self.process_drawing_command(
+                            &segment,
+                            event,
+                            segment_style,
+                            time_cs,
+                            context,
+                        ) {
                             for layer in drawing_layers {
                                 all_layers.push(layer);
                             }
@@ -269,7 +281,7 @@ impl super::SoftwarePipeline {
                     },
                     &run_ctx,
                     &defaults,
-                    style,
+                    segment_style,
                 );
 
                 // Handle karaoke - track per-syllable timing
