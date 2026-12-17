@@ -55,6 +55,10 @@ pub(super) fn extract_tag_name_and_args(part: &str) -> (&str, &str) {
     if part.starts_with("fn") && part.len() > 2 {
         // Special case for \fn tag - everything after "fn" is the font name
         ("fn", &part[2..])
+    } else if let Some(name) = part.strip_prefix('r') {
+        // libass reads any tag starting with `r` as `\r`, with the rest of the
+        // tag (`\rAlt`) naming the style to reset to.
+        ("r", name)
     } else if part.starts_with(|c: char| c.is_ascii_digit()) {
         // Colour/alpha tags (\1c \2c \3c \4c \1a \2a \3a \4a) are a digit plus
         // exactly one letter, with the value following immediately. Take just

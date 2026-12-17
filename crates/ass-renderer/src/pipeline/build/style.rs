@@ -10,8 +10,7 @@ use ass_core::parser::Style;
 /// Owned style for storing in pipeline
 #[derive(Clone)]
 pub(super) struct OwnedStyle {
-    #[allow(dead_code)] // Style identifier - stored for completeness
-    name: String,
+    pub(super) name: String,
     pub(super) fontname: String,
     pub(super) fontsize: String,
     pub(super) primary_colour: String,
@@ -25,8 +24,7 @@ pub(super) struct OwnedStyle {
     pub(super) scale_x: String,
     pub(super) scale_y: String,
     pub(super) spacing: String,
-    #[allow(dead_code)] // Text rotation angle - stored for completeness
-    angle: String,
+    pub(super) angle: String,
     #[allow(dead_code)] // Border rendering style - stored for completeness
     pub(super) border_style: String,
     pub(super) outline: String,

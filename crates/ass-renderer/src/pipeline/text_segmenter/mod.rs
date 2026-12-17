@@ -1,6 +1,7 @@
 //! Text segmentation for handling inline formatting changes
 
 mod apply;
+mod reset;
 mod split;
 
 use apply::process_tag_block;
@@ -62,6 +63,7 @@ pub fn segment_text_with_tags(
     // Build segments based on tag positions
     let mut segments = Vec::new();
     let mut current_tags = super::tag_processor::ProcessedTags::default();
+    let mut karaoke_clock = 0u32;
     let mut last_pos = 0;
     let mut current_text = String::new();
 
@@ -113,7 +115,7 @@ pub fn segment_text_with_tags(
                     current_text.clear();
                 }
 
-                process_tag_block(tag_content, &mut current_tags)?;
+                process_tag_block(tag_content, &mut current_tags, &mut karaoke_clock)?;
                 in_tag = false;
                 last_pos = pos + 1;
             }
