@@ -1,0 +1,194 @@
+//! Marks in fonts without layout tables, ordered and placed as HarfBuzz's
+//! fallback shaping does it: each mark is centred on its letter's advance,
+//! above or below the letter's outline with a gap of 1/16 em, and marks of
+//! the same kind stack. Marks after a ligature go over its last letter.
+
+use ttf_parser::{Face, GlyphId};
+
+use super::arabic_joining::Unit;
+use super::legacy_layout::GlyphUnits;
+
+/// The combining class of marks below their letter.
+const BELOW: u8 = 220;
+
+/// A glyph's outline box in font units: left edge, top, width, and height
+/// (negative, downwards from the top).
+#[derive(Clone, Copy)]
+struct Extents {
+    x: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+}
+
+fn extents(face: &Face<'_>, glyph: u32) -> Option<Extents> {
+    let bbox = face.glyph_bounding_box(GlyphId(u16::try_from(glyph).ok()?))?;
+    Some(Extents {
+        x: i32::from(bbox.x_min),
+        top: i32::from(bbox.y_max),
+        width: i32::from(bbox.x_max) - i32::from(bbox.x_min),
+        height: i32::from(bbox.y_min) - i32::from(bbox.y_max),
+    })
+}
+
+/// Whether a mark of modified combining class `class` goes below its
+/// letter: kasratan, kasra and the below class; every other Arabic mark goes
+/// above.
+fn is_below(class: u8) -> bool {
+    matches!(class, 30 | 33 | BELOW)
+}
+
+/// Sort each run of marks by combining class, keeping the order of marks
+/// of the same class, as Unicode normalization does.
+pub(super) fn order_marks(units: &mut [Unit]) {
+    for run in units.split_mut(|unit| unit.mark.is_none()) {
+        run.sort_by_key(|unit| unit.mark);
+    }
+}
+
+/// Place the marks of `units` (in logical order) in `glyphs`, which match
+/// them one to one; `forward` is false for right-to-left runs.
+pub(super) fn position_marks(
+    face: &Face<'_>,
+    units: &[Unit],
+    glyphs: &mut [GlyphUnits],
+    forward: bool,
+) {
+    let mut base = 0;
+    while base < units.len() {
+        let end = base
+            + 1
+            + units[base + 1..]
+                .iter()
+                .take_while(|unit| unit.mark.is_some())
+                .count();
+        if units[base].mark.is_none() {
+            around_base(face, &units[base..end], &mut glyphs[base..end], forward);
+        }
+        base = end;
+    }
+}
+
+fn around_base(face: &Face<'_>, units: &[Unit], glyphs: &mut [GlyphUnits], forward: bool) {
+    let (base_glyph, _, [_, _, advance, _]) = glyphs[0];
+    let Some(mut base) = extents(face, base_glyph) else {
+        return;
+    };
+    base.x = 0;
+    base.width = advance;
+    let letters = units[0].letters;
+    if letters > 1 {
+        let last = if forward { letters - 1 } else { 0 };
+        base.x += last * base.width / letters;
+        base.width /= letters;
+    }
+    let x_shift = if forward { -advance } else { 0 };
+    let gap = i32::from(face.units_per_em()) / 16;
+    let mut last_below = None;
+    let mut stack = base;
+    for (unit, glyph) in units[1..].iter().zip(&mut glyphs[1..]) {
+        let below = unit.mark.is_some_and(is_below);
+        if last_below != Some(below) {
+            last_below = Some(below);
+            stack = base;
+        }
+        let (x, y) =
+            extents(face, glyph.0).map_or((0, 0), |mark| place(mark, &mut stack, below, gap));
+        glyph.2 = [x + x_shift, y, 0, 0];
+    }
+}
+
+/// The offset of a mark with `mark` extents on `stack`, the box of its
+/// letter and the marks already placed there, which grows by the mark.
+fn place(mark: Extents, stack: &mut Extents, below: bool, gap: i32) -> (i32, i32) {
+    let x = stack.x + (stack.width - mark.width) / 2 - mark.x;
+    let mut y;
+    if below {
+        stack.height -= gap;
+        y = stack.top + stack.height - mark.top;
+        if (gap > 0) == (y > 0) {
+            stack.height -= y;
+            y = 0;
+        }
+        stack.height += mark.height;
+    } else {
+        stack.top += gap;
+        stack.height -= gap;
+        y = stack.top - (mark.top + mark.height);
+        if (gap > 0) != (y > 0) {
+            let correction = -y / 2;
+            stack.top += correction;
+            stack.height -= correction;
+            y += correction;
+        }
+        stack.top -= mark.height;
+        stack.height += mark.height;
+    }
+    (x, y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::arabic_joining::Unit;
+    use super::super::test_font::build_with_boxes;
+    use super::{order_marks, position_marks};
+    use ttf_parser::Face;
+
+    /// Units of one letter each, with these mark classes (0 for a letter).
+    fn units(classes: &[u8]) -> Vec<Unit> {
+        let unit = |&class: &u8| Unit {
+            mark: (class > 0).then_some(class),
+            ..Unit::plain('x', 0)
+        };
+        classes.iter().map(unit).collect()
+    }
+
+    /// Offsets of `glyphs` after placing the marks. Glyph 1 is a 500 by 400
+    /// letter advancing 200; glyph 2 is a 100 by 50 mark at x 10.
+    fn placed(units: &[Unit], glyphs: &[u32], forward: bool) -> Vec<(i32, i32)> {
+        let boxes = [[0; 4], [0, 0, 500, 400], [10, 0, 110, 50]];
+        let font = build_with_boxes(3, &[], &[], None, &boxes);
+        let face = Face::parse(&font, 0).expect("font");
+        let advance = |glyph: u32| if glyph == 1 { 200 } else { 0 };
+        let mut out: Vec<_> = glyphs
+            .iter()
+            .map(|&g| (g, 0, [0, 0, advance(g), 0]))
+            .collect();
+        position_marks(&face, units, &mut out, forward);
+        out.iter().map(|g| (g.2[0], g.2[1])).collect()
+    }
+
+    #[test]
+    fn marks_are_centred_and_stacked_on_their_letter() {
+        let stacked = units(&[0, 27, 31, 33]);
+        let expected = [(0, 0), (40, 462), (40, 574), (40, -112)];
+        assert_eq!(placed(&stacked, &[1, 2, 2, 2], false), expected);
+        let forward = placed(&stacked, &[1, 2, 2, 2], true);
+        assert_eq!(forward[1..], [(-160, 462), (-160, 574), (-160, -112)]);
+        let below = placed(&units(&[0, 220, 30]), &[1, 2, 2], false);
+        assert_eq!(below[1..], [(40, -112), (40, -224)]);
+    }
+
+    #[test]
+    fn marks_after_a_ligature_go_over_its_last_letter() {
+        let mut ligature = units(&[0, 230]);
+        ligature[0].letters = 2;
+        assert_eq!(placed(&ligature, &[1, 2], false)[1], (-10, 462));
+        assert_eq!(placed(&ligature, &[1, 2], true)[1], (-110, 462));
+    }
+
+    #[test]
+    fn marks_without_a_drawn_letter_stay_put() {
+        let marks = units(&[230, 0, 230]);
+        assert_eq!(placed(&marks, &[2, 0, 2], false), [(0, 0); 3]);
+        assert_eq!(placed(&marks[1..], &[1, 0], false), [(0, 0); 2]);
+    }
+
+    #[test]
+    fn runs_of_marks_are_sorted_by_class() {
+        let mut marks = units(&[31, 27, 0, 230, 220, 33, 0]);
+        order_marks(&mut marks);
+        let classes: Vec<_> = marks.iter().map(|unit| unit.mark.unwrap_or(0)).collect();
+        assert_eq!(classes, [27, 31, 0, 33, 220, 230, 0]);
+    }
+}

@@ -6,7 +6,8 @@
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
-use super::arabic_forms::{forms, joining, Joining, FINAL, INITIAL, ISOLATED, MEDIAL};
+use super::arabic_forms::{forms, joining, mark_class, Joining, FINAL, INITIAL, ISOLATED, MEDIAL};
+use super::mark_position::order_marks;
 
 const LAM: char = '\u{0644}';
 /// Alef variants and their lam-alef ligatures, isolated and final.
@@ -17,9 +18,30 @@ const LAM_ALEF: [(char, char, char); 4] = [
     ('\u{0627}', '\u{FEFB}', '\u{FEFC}'),
 ];
 
-/// A character to draw: what to look up, its byte offset in the run, and
-/// whether it is a mark.
-pub(super) type Unit = (char, usize, bool);
+/// A character to draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Unit {
+    /// The character to look up.
+    pub(super) ch: char,
+    /// Its byte offset in the run.
+    pub(super) offset: usize,
+    /// Its modified combining class when it is a mark.
+    pub(super) mark: Option<u8>,
+    /// How many letters it stands for: 2 for a lam-alef ligature.
+    pub(super) letters: i32,
+}
+
+impl Unit {
+    /// The unit for `ch`, a single character at `offset`.
+    pub(super) fn plain(ch: char, offset: usize) -> Self {
+        Self {
+            ch,
+            offset,
+            mark: None,
+            letters: 1,
+        }
+    }
+}
 
 /// The form each character takes from its neighbours, if any.
 fn form_columns(chars: &[(usize, char)]) -> Vec<Option<usize>> {
@@ -69,17 +91,20 @@ pub(super) fn arabic_units(text: &str, has: impl Fn(char) -> bool) -> Vec<Unit> 
                 has(ligature) && shaped(index).is_some() && shaped(index + 1).is_some()
             });
         if let Some(ligature) = ligature {
-            units.push((ligature, offset, false));
+            units.push(Unit {
+                letters: 2,
+                ..Unit::plain(ligature, offset)
+            });
             index += 2;
             continue;
         }
-        units.push((
-            shaped(index).unwrap_or(ch),
-            offset,
-            joining(ch) == Joining::Transparent,
-        ));
+        units.push(Unit {
+            mark: mark_class(ch),
+            ..Unit::plain(shaped(index).unwrap_or(ch), offset)
+        });
         index += 1;
     }
+    order_marks(&mut units);
     units
 }
 
@@ -102,7 +127,7 @@ mod tests {
     fn drawn(text: &str, missing: &[char]) -> String {
         arabic_units(text, |ch| !missing.contains(&ch))
             .into_iter()
-            .map(|(ch, ..)| ch)
+            .map(|unit| unit.ch)
             .collect()
     }
 
@@ -116,14 +141,21 @@ mod tests {
 
     #[test]
     fn marks_are_looked_through_and_flagged() {
-        let units = arabic_units("بَج", |_| true);
+        let units: Vec<_> = arabic_units("بَج", |_| true)
+            .into_iter()
+            .map(|unit| (unit.ch, unit.offset, unit.mark))
+            .collect();
         assert_eq!(
             units,
             [
-                ('\u{FE91}', 0, false),
-                ('\u{064E}', 2, true),
-                ('\u{FE9E}', 4, false)
+                ('\u{FE91}', 0, None),
+                ('\u{064E}', 2, Some(31)),
+                ('\u{FE9E}', 4, None)
             ]
+        );
+        assert_eq!(
+            drawn("مَّبِّ", &[]),
+            "\u{FEE3}\u{0651}\u{064E}\u{FE90}\u{0651}\u{0650}"
         );
     }
 
@@ -137,7 +169,9 @@ mod tests {
 
     #[test]
     fn lam_and_alef_form_a_ligature() {
-        assert_eq!(arabic_units("لا", |_| true), [('\u{FEFB}', 0, false)]);
+        let ligature = arabic_units("لا", |_| true);
+        assert_eq!(ligature.len(), 1);
+        assert_eq!((ligature[0].ch, ligature[0].letters), ('\u{FEFB}', 2));
         assert_eq!(drawn("بلا", &[]), "\u{FE91}\u{FEFC}");
         assert_eq!(drawn("لآ", &[]), "\u{FEF5}");
         assert_eq!(drawn("لب", &[]), "\u{FEDF}\u{FE90}");

@@ -26,11 +26,13 @@ pub(super) enum Joining {
     Transparent,
 }
 
-/// Whether `code` is an Arabic mark.
-fn is_mark(code: u32) -> bool {
+/// HarfBuzz's modified combining class of `ch` when it is an Arabic mark.
+pub(super) fn mark_class(ch: char) -> Option<u8> {
+    let code = u32::from(ch);
     MARKS
-        .chunks_exact(2)
-        .any(|range| (u32::from(range[0])..=u32::from(range[1])).contains(&code))
+        .chunks_exact(3)
+        .find(|range| (u32::from(range[0])..=u32::from(range[1])).contains(&code))
+        .and_then(|range| u8::try_from(range[2]).ok())
 }
 
 /// The [`FORMS`] row of `ch`, if Unicode has one.
@@ -44,7 +46,7 @@ pub(super) fn joining(ch: char) -> Joining {
     if code == TATWEEL || code == ZERO_WIDTH_JOINER {
         return Joining::Causing;
     }
-    if is_mark(code) {
+    if mark_class(ch).is_some() {
         return Joining::Transparent;
     }
     match forms(ch) {
@@ -93,9 +95,15 @@ pub(super) const FORMS: &[u16] = &[
     0xFBAF, 0x0000, 0x0000, 0x06D3, 0xFBB0, 0xFBB1, 0x0000, 0x0000,
 ];
 
-/// Ranges, first and last character, of the nonspacing marks in the Arabic
-/// block, which joining looks through.
+/// Ranges of the nonspacing marks in the Arabic block, which joining looks
+/// through: first and last character, and HarfBuzz's modified combining
+/// class, which puts shadda first.
 pub(super) const MARKS: &[u16] = &[
-    0x0610, 0x061A, 0x064B, 0x065F, 0x0670, 0x0670, 0x06D6, 0x06DC, 0x06DF, 0x06E4, 0x06E7, 0x06E8,
-    0x06EA, 0x06ED,
+    0x0610, 0x0617, 230, 0x0618, 0x0618, 31, 0x0619, 0x0619, 32, 0x061A, 0x061A, 33, 0x064B,
+    0x064B, 28, 0x064C, 0x064C, 29, 0x064D, 0x064D, 30, 0x064E, 0x064E, 31, 0x064F, 0x064F, 32,
+    0x0650, 0x0650, 33, 0x0651, 0x0651, 27, 0x0652, 0x0652, 34, 0x0653, 0x0654, 230, 0x0655,
+    0x0656, 220, 0x0657, 0x065B, 230, 0x065C, 0x065C, 220, 0x065D, 0x065E, 230, 0x065F, 0x065F,
+    220, 0x0670, 0x0670, 35, 0x06D6, 0x06DC, 230, 0x06DF, 0x06E2, 230, 0x06E3, 0x06E3, 220, 0x06E4,
+    0x06E4, 230, 0x06E7, 0x06E8, 230, 0x06EA, 0x06EA, 220, 0x06EB, 0x06EC, 230, 0x06ED, 0x06ED,
+    220,
 ];

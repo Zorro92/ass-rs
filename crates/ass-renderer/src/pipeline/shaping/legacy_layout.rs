@@ -10,6 +10,18 @@ use ttf_parser::{Face, GlyphId};
 
 use super::arabic_joining::{arabic_units, Unit};
 use super::charmap::Charmap;
+use super::mark_position::position_marks;
+
+/// Paired brackets, whose mirror images right-to-left runs draw, as
+/// HarfBuzz does when the font has them.
+const MIRRORED: [(char, char); 6] = [
+    ('(', ')'),
+    ('<', '>'),
+    ('[', ']'),
+    ('{', '}'),
+    ('\u{AB}', '\u{BB}'),
+    ('\u{2039}', '\u{203A}'),
+];
 
 /// A glyph id, its cluster, and its x/y offset and x/y advance in font units.
 pub(super) type GlyphUnits = (u32, u32, [i32; 4]);
@@ -17,40 +29,57 @@ pub(super) type GlyphUnits = (u32, u32, [i32; 4]);
 /// The glyphs of `text` in `face`, whose map is `charmap`: each character
 /// is converted to the map's encoding, as libass does before its glyph
 /// lookup, and letters of legacy Arabic fonts are joined first. Missing
-/// characters get glyph 0; marks take no room. Right-to-left runs come out
-/// in display order.
+/// characters get glyph 0. Marks take no room and are placed on their
+/// letter. Right-to-left runs mirror brackets and come out in display order.
 pub(super) fn legacy_units(
     face: &Face<'_>,
     charmap: Charmap<'_>,
     text: &str,
     direction: Option<Direction>,
 ) -> Vec<GlyphUnits> {
-    let units: Vec<Unit> = if charmap.is_arabic() {
-        arabic_units(text, |ch| {
-            charmap.glyph(face, ch).is_some_and(|glyph| glyph.0 != 0)
-        })
+    let has = |ch: char| charmap.glyph(face, ch).is_some_and(|glyph| glyph.0 != 0);
+    let mut units: Vec<Unit> = if charmap.is_arabic() {
+        arabic_units(text, has)
     } else {
         text.char_indices()
-            .map(|(offset, ch)| (ch, offset, false))
+            .map(|(offset, ch)| Unit::plain(ch, offset))
             .collect()
     };
+    let forward = direction != Some(Direction::RightToLeft);
+    if !forward {
+        for unit in &mut units {
+            if let Some(mirror) = mirrored(unit.ch).filter(|&mirror| has(mirror)) {
+                unit.ch = mirror;
+            }
+        }
+    }
     let mut glyphs: Vec<GlyphUnits> = units
-        .into_iter()
-        .map(|(ch, offset, mark)| {
-            let glyph = charmap.glyph(face, ch).unwrap_or(GlyphId(0));
-            let advance = if mark {
+        .iter()
+        .map(|unit| {
+            let glyph = charmap.glyph(face, unit.ch).unwrap_or(GlyphId(0));
+            let advance = if unit.mark.is_some() {
                 0
             } else {
                 face.glyph_hor_advance(glyph).map_or(0, i32::from)
             };
-            let cluster = u32::try_from(offset).unwrap_or(u32::MAX);
+            let cluster = u32::try_from(unit.offset).unwrap_or(u32::MAX);
             (u32::from(glyph.0), cluster, [0, 0, advance, 0])
         })
         .collect();
-    if direction == Some(Direction::RightToLeft) {
+    position_marks(face, &units, &mut glyphs, forward);
+    if !forward {
         glyphs.reverse();
     }
     glyphs
+}
+
+/// The mirror image of `ch`, which right-to-left runs draw in its place.
+fn mirrored(ch: char) -> Option<char> {
+    MIRRORED.iter().find_map(|&(left, right)| match ch {
+        _ if ch == left => Some(right),
+        _ if ch == right => Some(left),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
@@ -100,5 +129,20 @@ mod tests {
     fn arabic_fonts_fall_back_to_the_plain_letter_or_glyph_zero() {
         assert_eq!(arabic("بج", None, true), [(2, 0, 300), (3, 2, 400)]);
         assert_eq!(arabic("Aد", None, false), [(5, 0, 600), (0, 1, 100)]);
+    }
+
+    #[test]
+    fn right_to_left_runs_mirror_brackets_the_font_has() {
+        let map = [(0x28, 1), (0x29, 2), (0x5B, 3)];
+        let font = build_with_charset(4, &[(3, 2, &map)], &[], None);
+        let face = Face::parse(&font, 0).expect("font");
+        let glyphs = |direction| -> Vec<u32> {
+            legacy_units(&face, Charmap::of(&face), "([«", direction)
+                .into_iter()
+                .map(|(glyph, ..)| glyph)
+                .collect()
+        };
+        assert_eq!(glyphs(None), [1, 3, 0]);
+        assert_eq!(glyphs(Some(Direction::RightToLeft)), [0, 3, 2]);
     }
 }

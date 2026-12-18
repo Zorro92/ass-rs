@@ -16,6 +16,7 @@ mod font_select;
 mod glyph_renderer;
 mod legacy_layout;
 mod legacy_names;
+mod mark_position;
 mod shape;
 mod sized_face;
 #[cfg(test)]
