@@ -171,3 +171,71 @@ fn fallback_glyph_outlines_come_from_their_own_face() {
     assert!(cjk.height() > 15.0 && cjk.width() > 15.0, "{cjk:?}");
     assert!(cjk.left() >= shaped.glyphs[1].x_position - 1.0);
 }
+
+#[test]
+fn cff_fonts_are_used() {
+    let db = shared_system_fonts();
+    let id = find_font_for_char(&db, "Noto Sans CJK JP", false, false, '中').expect("CJK font");
+    assert_eq!(family(&db, id), "Noto Sans CJK JP");
+}
+
+#[test]
+fn fallback_faces_chosen_earlier_are_reused() {
+    let shaped = shape("\u{1F600}\u{1F3AC}", "Liberation Sans");
+    assert_eq!(shaped.glyphs[0].font_id, shaped.glyphs[1].font_id);
+}
+
+#[test]
+fn glyph_outlines_are_cached_per_size() {
+    let db = shared_system_fonts();
+    let mut renderer = GlyphRenderer::new();
+    let mut height = |size| {
+        let shaped = shape_text("H", "Liberation Sans", size, &db).expect("shape");
+        renderer
+            .render_shaped_text(&shaped, &db, 0.0)
+            .expect("paths")[0]
+            .bounds()
+            .height()
+    };
+    let (small, large) = (height(40.0), height(40.2));
+    assert!(
+        (large / small - 40.2 / 40.0).abs() < 1e-4,
+        "{small} {large}"
+    );
+}
+
+/// Horizontal ink extent of glyph `index` of `shaped`, from its own face.
+fn glyph_ink(db: &Database, shaped: &ShapedText, index: usize) -> (f32, f32) {
+    let glyph = &shaped.glyphs[index];
+    db.with_face_data(glyph.font_id, |data, face_index| {
+        let face = ttf_parser::Face::parse(data, face_index).expect("face");
+        let bbox = face
+            .glyph_bounding_box(ttf_parser::GlyphId(glyph.glyph_id as u16))
+            .expect("bbox");
+        let scale = glyph.font_size / f32::from(face.units_per_em());
+        (
+            glyph.x_position + f32::from(bbox.x_min) * scale,
+            glyph.x_position + f32::from(bbox.x_max) * scale,
+        )
+    })
+    .expect("face data")
+}
+
+#[test]
+fn ink_extents_use_each_glyph_face() {
+    let db = shared_system_fonts();
+    let shaped = shape("H中", "Liberation Sans");
+    let (left, _) = glyph_ink(&db, &shaped, 0);
+    let (_, right) = glyph_ink(&db, &shaped, 1);
+    assert!(left > 0.5, "H has a left side bearing");
+    assert!((shaped.ink_min - left).abs() < 1e-3);
+    assert!((shaped.ink_max - right).abs() < 1e-3);
+    assert!(shaped.ink_max < shaped.width);
+}
+
+#[test]
+fn text_without_ink_spans_its_advance() {
+    let shaped = shape("  ", "Liberation Sans");
+    assert!(shaped.width > 1.0);
+    assert_eq!((shaped.ink_min, shaped.ink_max), (0.0, shaped.width));
+}

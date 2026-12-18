@@ -160,5 +160,13 @@ mod tests {
         assert_eq!(style_distance(&regular, true, false), 51);
         assert_eq!(style_distance(&italic, false, false), 4);
         assert_eq!(style_distance(&regular, false, true), 1);
+        assert_eq!(
+            style_distance(&face(550, fontdb::Style::Normal), true, false),
+            42
+        );
+        assert_eq!(
+            style_distance(&face(549, fontdb::Style::Normal), true, false),
+            8
+        );
     }
 }
