@@ -51,7 +51,8 @@ impl<'a> SizedFace<'a> {
     /// Shape `text` as one run, in `direction` when given (else the direction
     /// rustybuzz guesses from the script), and append its glyphs at `cursor`,
     /// advancing it. Clusters are offset by `cluster_offset` so they index the
-    /// whole shaped text.
+    /// whole shaped text. Font units point up and pixels down, so vertical
+    /// offsets and advances change sign.
     pub(super) fn shape_run(
         &self,
         text: &str,
@@ -70,17 +71,17 @@ impl<'a> SizedFace<'a> {
             glyphs.push(ShapedGlyph {
                 glyph_id,
                 x_position: cursor.0 + x_offset as f32 * scale,
-                y_position: cursor.1 + y_offset as f32 * scale,
+                y_position: cursor.1 - y_offset as f32 * scale,
                 x_offset: x_offset as f32 * scale,
-                y_offset: y_offset as f32 * scale,
+                y_offset: -y_offset as f32 * scale,
                 x_advance: x_advance as f32 * scale,
-                y_advance: y_advance as f32 * scale,
+                y_advance: -y_advance as f32 * scale,
                 cluster: cluster.saturating_add(cluster_offset),
                 font_id: self.id,
                 font_size: self.em_size,
             });
             cursor.0 += x_advance as f32 * scale;
-            cursor.1 += y_advance as f32 * scale;
+            cursor.1 -= y_advance as f32 * scale;
         }
     }
 
@@ -127,18 +128,16 @@ pub(super) fn ink_extents(glyphs: &[ShapedGlyph], faces: &[SizedFace<'_>]) -> Op
 #[cfg(test)]
 mod tests {
     use super::super::faces::LoadedFace;
-    use super::super::test_font::build;
+    use super::super::test_font::{build, build_with_boxes, Name};
+    use super::super::ShapedGlyph;
     use super::SizedFace;
     use rustybuzz::Direction;
 
-    /// Glyph ids, clusters, pen positions and advances of `text` shaped with
-    /// a Shift-JIS font whose em is 1000 units, at 10 px.
-    fn legacy(text: &str, direction: Option<Direction>) -> Vec<(u32, u32, f32, f32)> {
-        let font = build(
-            4,
-            &[(3, 2, &[(0x97ED, 2), (0x41, 3)])],
-            &[(1, 0, 1, b"Legacy"), (1, 0, 6, b"Legacy")],
-        );
+    /// Family and PostScript names, which fontdb needs to load a face.
+    const NAMES: &[Name<'_>] = &[(1, 0, 1, b"Legacy"), (1, 0, 6, b"Legacy")];
+
+    /// `text` shaped at 10 px from `font`, whose em is 1000 units.
+    fn shape(font: Vec<u8>, text: &str, direction: Option<Direction>) -> Vec<ShapedGlyph> {
         let mut db = fontdb::Database::new();
         db.load_font_data(font);
         let id = db.faces().next().expect("face").id;
@@ -147,6 +146,14 @@ mod tests {
         let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
         face.shape_run(text, direction, 7, &mut glyphs, &mut cursor);
         assert!((cursor.0 - glyphs.iter().map(|g| g.x_advance).sum::<f32>() - 5.0).abs() < 1e-4);
+        glyphs
+    }
+
+    /// Glyph ids, clusters, pen positions and advances of `text` shaped with
+    /// a Shift-JIS font.
+    fn legacy(text: &str, direction: Option<Direction>) -> Vec<(u32, u32, f32, f32)> {
+        let font = build(4, &[(3, 2, &[(0x97ED, 2), (0x41, 3)])], NAMES);
+        let glyphs = shape(font, text, direction);
         glyphs
             .iter()
             .map(|g| (g.glyph_id, g.cluster, g.x_position, g.x_advance))
@@ -165,5 +172,17 @@ mod tests {
     fn right_to_left_legacy_runs_are_reversed() {
         let glyphs = legacy("麗A", Some(Direction::RightToLeft));
         assert_eq!(glyphs, [(3, 10, 5.0, 4.0), (2, 7, 9.0, 3.0)]);
+    }
+
+    #[test]
+    fn marks_raised_in_font_units_go_up_on_screen() {
+        let map = [(0xF149, 1), (0xF150, 2), (0xF1C4, 3)];
+        let boxes = [[0; 4], [0, 0, 200, 400], [0, 0, 300, 400], [10, 0, 110, 50]];
+        let font = build_with_boxes(4, &[(3, 0, &map)], NAMES, Some(178), &boxes);
+        let glyphs = shape(font, "بَج", None);
+        let fatha = &glyphs[1];
+        assert_eq!(fatha.glyph_id, 3);
+        assert!((fatha.y_position + 4.62).abs() < 1e-4);
+        assert!((fatha.y_offset + 4.62).abs() < 1e-4);
     }
 }
