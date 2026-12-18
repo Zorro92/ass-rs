@@ -1,0 +1,114 @@
+//! Minimal TrueType fonts built in memory for unit tests of character maps,
+//! names and simple layout.
+
+/// A character map: platform id, encoding id, and `(code, glyph)` pairs.
+pub(super) type Cmap<'a> = (u16, u16, &'a [(u16, u16)]);
+/// A name record: platform id, encoding id, name id and raw bytes.
+pub(super) type Name<'a> = (u16, u16, u16, &'a [u8]);
+
+/// Build a font with `glyphs` empty glyphs whose advances are 100, 200, …,
+/// and the given format-4 character maps and name records.
+pub(super) fn build(glyphs: u16, cmaps: &[Cmap<'_>], names: &[Name<'_>]) -> Vec<u8> {
+    let mut head = vec![0u8; 54];
+    head[..4].copy_from_slice(&[0, 1, 0, 0]);
+    head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+    head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+    let mut hhea = vec![0u8; 36];
+    hhea[..4].copy_from_slice(&[0, 1, 0, 0]);
+    hhea[4..6].copy_from_slice(&800i16.to_be_bytes());
+    hhea[6..8].copy_from_slice(&(-200i16).to_be_bytes());
+    hhea[34..36].copy_from_slice(&glyphs.to_be_bytes());
+    let mut maxp = vec![0, 0, 0x50, 0];
+    maxp.extend(glyphs.to_be_bytes());
+    let hmtx: Vec<u8> = (1..=glyphs)
+        .flat_map(|g| [(g * 100).to_be_bytes(), [0, 0]].concat())
+        .collect();
+    let loca = vec![0u8; 2 * (usize::from(glyphs) + 1)];
+    let tables = [
+        (*b"cmap", cmap(cmaps)),
+        (*b"glyf", vec![0u8; 4]),
+        (*b"head", head),
+        (*b"hhea", hhea),
+        (*b"hmtx", hmtx),
+        (*b"loca", loca),
+        (*b"maxp", maxp),
+        (*b"name", name(names)),
+    ];
+    let mut font = vec![0, 1, 0, 0];
+    font.extend(u16::try_from(tables.len()).unwrap_or(0).to_be_bytes());
+    font.extend([0u8; 6]);
+    let mut offset = 12 + 16 * tables.len();
+    let mut data = Vec::new();
+    for (tag, table) in &tables {
+        font.extend(tag);
+        font.extend([0u8; 4]);
+        font.extend(u32::try_from(offset).unwrap_or(0).to_be_bytes());
+        font.extend(u32::try_from(table.len()).unwrap_or(0).to_be_bytes());
+        data.extend(table);
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        offset = 12 + 16 * tables.len() + data.len();
+    }
+    font.extend(data);
+    font
+}
+
+fn cmap(cmaps: &[Cmap<'_>]) -> Vec<u8> {
+    let mut header = vec![0, 0];
+    header.extend(u16::try_from(cmaps.len()).unwrap_or(0).to_be_bytes());
+    let mut body = Vec::new();
+    for &(platform, encoding, pairs) in cmaps {
+        header.extend(platform.to_be_bytes());
+        header.extend(encoding.to_be_bytes());
+        let offset = 4 + 8 * cmaps.len() + body.len();
+        header.extend(u32::try_from(offset).unwrap_or(0).to_be_bytes());
+        body.extend(format4(pairs));
+    }
+    header.extend(body);
+    header
+}
+
+/// A format-4 subtable with one segment per mapped code, sorted by code.
+fn format4(pairs: &[(u16, u16)]) -> Vec<u8> {
+    let mut pairs = pairs.to_vec();
+    pairs.sort_unstable();
+    pairs.push((0xFFFF, 0));
+    let segments = u16::try_from(pairs.len()).unwrap_or(0);
+    let mut table = vec![0, 4];
+    table.extend((16 + 8 * segments).to_be_bytes());
+    table.extend([0, 0]);
+    table.extend((segments * 2).to_be_bytes());
+    table.extend([0u8; 6]);
+    table.extend(pairs.iter().flat_map(|(code, _)| code.to_be_bytes()));
+    table.extend([0, 0]);
+    table.extend(pairs.iter().flat_map(|(code, _)| code.to_be_bytes()));
+    let deltas = pairs.iter().map(|&(code, glyph)| {
+        if code == 0xFFFF {
+            1
+        } else {
+            glyph.wrapping_sub(code)
+        }
+    });
+    table.extend(deltas.flat_map(u16::to_be_bytes));
+    table.extend(pairs.iter().flat_map(|_| [0, 0]));
+    table
+}
+
+fn name(names: &[Name<'_>]) -> Vec<u8> {
+    let count = u16::try_from(names.len()).unwrap_or(0);
+    let mut table = vec![0, 0];
+    table.extend(count.to_be_bytes());
+    table.extend((6 + 12 * count).to_be_bytes());
+    let mut strings: Vec<u8> = Vec::new();
+    for &(platform, encoding, id, bytes) in names {
+        for field in [platform, encoding, 0, id] {
+            table.extend(field.to_be_bytes());
+        }
+        table.extend(u16::try_from(bytes.len()).unwrap_or(0).to_be_bytes());
+        table.extend(u16::try_from(strings.len()).unwrap_or(0).to_be_bytes());
+        strings.extend(bytes);
+    }
+    table.extend(strings);
+    table
+}

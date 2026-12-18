@@ -9,6 +9,7 @@ use crate::utils::RenderError;
 use fontdb::Database as FontDatabase;
 use rustybuzz::Direction;
 
+use super::charmap::Charmap;
 use super::face_runs::face_runs;
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char, has_glyph};
@@ -98,10 +99,11 @@ pub fn shape_text_with_style(
     )?;
     let runs = {
         let face = primary.ttf()?;
+        let charmap = Charmap::of(&face);
         face_runs(
             text,
             primary.id,
-            |ch| face.glyph_index(ch).is_some(),
+            |ch| charmap.glyph(&face, ch).is_some(),
             |id, ch| has_glyph(font_database, id, Some(ch)),
             |ch| find_font_for_char(font_database, font_family, bold, italic, ch),
         )

@@ -2,14 +2,19 @@
 
 mod aliases;
 mod bidi;
+mod charmap;
+mod encodings;
 mod face_runs;
 mod faces;
 mod fallback;
 mod font_metrics;
 mod font_select;
 mod glyph_renderer;
+mod legacy_names;
 mod shape;
 mod sized_face;
+#[cfg(test)]
+mod test_font;
 
 pub use font_metrics::FontMetrics;
 pub use font_select::{find_font, find_font_for_char};
