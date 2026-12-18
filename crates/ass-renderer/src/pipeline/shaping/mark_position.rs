@@ -77,11 +77,9 @@ fn around_base(face: &Face<'_>, units: &[Unit], glyphs: &mut [GlyphUnits], forwa
     base.x = 0;
     base.width = advance;
     let letters = units[0].letters;
-    if letters > 1 {
-        let last = if forward { letters - 1 } else { 0 };
-        base.x += last * base.width / letters;
-        base.width /= letters;
-    }
+    let last = if forward { letters - 1 } else { 0 };
+    base.x += last * base.width / letters;
+    base.width /= letters;
     let x_shift = if forward { -advance } else { 0 };
     let gap = i32::from(face.units_per_em()) / 16;
     let mut last_below = None;
@@ -99,32 +97,23 @@ fn around_base(face: &Face<'_>, units: &[Unit], glyphs: &mut [GlyphUnits], forwa
 }
 
 /// The offset of a mark with `mark` extents on `stack`, the box of its
-/// letter and the marks already placed there, which grows by the mark.
+/// letter and the marks already placed there, which grows by the mark. No
+/// mark moves towards its letter; one drawn above its place moves halfway.
 fn place(mark: Extents, stack: &mut Extents, below: bool, gap: i32) -> (i32, i32) {
     let x = stack.x + (stack.width - mark.width) / 2 - mark.x;
-    let mut y;
     if below {
         stack.height -= gap;
-        y = stack.top + stack.height - mark.top;
-        if (gap > 0) == (y > 0) {
-            stack.height -= y;
-            y = 0;
-        }
-        stack.height += mark.height;
+        let y = stack.top + stack.height - mark.top;
+        let lift = y.max(0);
+        stack.height += mark.height - lift;
+        (x, y - lift)
     } else {
         stack.top += gap;
-        stack.height -= gap;
-        y = stack.top - (mark.top + mark.height);
-        if (gap > 0) != (y > 0) {
-            let correction = -y / 2;
-            stack.top += correction;
-            stack.height -= correction;
-            y += correction;
-        }
-        stack.top -= mark.height;
-        stack.height += mark.height;
+        let y = stack.top - (mark.top + mark.height);
+        let correction = (-y / 2).max(0);
+        stack.top += correction - mark.height;
+        (x, y + correction)
     }
-    (x, y)
 }
 
 #[cfg(test)]
@@ -144,10 +133,17 @@ mod tests {
     }
 
     /// Offsets of `glyphs` after placing the marks. Glyph 1 is a 500 by 400
-    /// letter advancing 200; glyph 2 is a 100 by 50 mark at x 10.
+    /// letter advancing 200; glyphs 2, 3 and 4 are 100 by 50 marks at x 10,
+    /// drawn on the baseline, high above it and below it.
     fn placed(units: &[Unit], glyphs: &[u32], forward: bool) -> Vec<(i32, i32)> {
-        let boxes = [[0; 4], [0, 0, 500, 400], [10, 0, 110, 50]];
-        let font = build_with_boxes(3, &[], &[], None, &boxes);
+        let boxes = [
+            [0; 4],
+            [0, 0, 500, 400],
+            [10, 0, 110, 50],
+            [10, 700, 110, 750],
+            [10, -300, 110, -250],
+        ];
+        let font = build_with_boxes(5, &[], &[], None, &boxes);
         let face = Face::parse(&font, 0).expect("font");
         let advance = |glyph: u32| if glyph == 1 { 200 } else { 0 };
         let mut out: Vec<_> = glyphs
@@ -167,6 +163,14 @@ mod tests {
         assert_eq!(forward[1..], [(-160, 462), (-160, 574), (-160, -112)]);
         let below = placed(&units(&[0, 220, 30]), &[1, 2, 2], false);
         assert_eq!(below[1..], [(40, -112), (40, -224)]);
+    }
+
+    #[test]
+    fn marks_drawn_away_from_their_place_move_only_away_from_the_letter() {
+        let high = placed(&units(&[0, 27, 31, 33]), &[1, 3, 3, 3], false);
+        assert_eq!(high[1..], [(40, -119), (40, -4), (40, -812)]);
+        let low = placed(&units(&[0, 220, 220, 27]), &[1, 4, 4, 4], false);
+        assert_eq!(low[1..], [(40, 0), (40, -112), (40, 762)]);
     }
 
     #[test]

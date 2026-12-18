@@ -50,7 +50,7 @@ pub(super) fn joining(ch: char) -> Joining {
         return Joining::Transparent;
     }
     match forms(ch) {
-        Some(row) if row[INITIAL] != 0 || row[MEDIAL] != 0 => Joining::Dual,
+        Some(row) if row[INITIAL] != 0 => Joining::Dual,
         Some(row) if row[FINAL] != 0 => Joining::Right,
         _ => Joining::None,
     }

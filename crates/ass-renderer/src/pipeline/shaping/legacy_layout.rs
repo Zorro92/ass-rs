@@ -137,12 +137,12 @@ mod tests {
         let font = build_with_charset(4, &[(3, 2, &map)], &[], None);
         let face = Face::parse(&font, 0).expect("font");
         let glyphs = |direction| -> Vec<u32> {
-            legacy_units(&face, Charmap::of(&face), "([«", direction)
+            legacy_units(&face, Charmap::of(&face), "([«)", direction)
                 .into_iter()
                 .map(|(glyph, ..)| glyph)
                 .collect()
         };
-        assert_eq!(glyphs(None), [1, 3, 0]);
-        assert_eq!(glyphs(Some(Direction::RightToLeft)), [0, 3, 2]);
+        assert_eq!(glyphs(None), [1, 3, 0, 2]);
+        assert_eq!(glyphs(Some(Direction::RightToLeft)), [1, 0, 3, 2]);
     }
 }
