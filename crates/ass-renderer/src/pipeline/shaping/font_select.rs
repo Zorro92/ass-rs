@@ -68,6 +68,7 @@ fn find_face(
 
 /// The best face for the first of `names` that has one, as libass's
 /// `find_font`: a family member scored by style, or an exact PostScript name.
+/// Families named only in legacy-encoded name records match too.
 fn select(
     db: &FontDatabase,
     names: &[&str],
@@ -82,6 +83,7 @@ fn select(
                 .families
                 .iter()
                 .any(|(f, _)| f.eq_ignore_ascii_case(name))
+                || super::legacy_names::has_legacy_name(db, face, name)
             {
                 style_distance(face, bold, italic)
             } else if face.post_script_name.eq_ignore_ascii_case(name) {
@@ -125,7 +127,7 @@ pub(super) fn has_glyph(db: &FontDatabase, id: FontId, ch: Option<char>) -> bool
         ttf_parser::Face::parse(data, index).is_ok_and(|face| {
             let tables = face.tables();
             let outlines = tables.glyf.is_some() || tables.cff.is_some() || tables.cff2.is_some();
-            outlines && ch.is_none_or(|ch| face.glyph_index(ch).is_some())
+            outlines && ch.is_none_or(|ch| super::charmap::glyph_index(&face, ch).is_some())
         })
     })
     .unwrap_or(false)

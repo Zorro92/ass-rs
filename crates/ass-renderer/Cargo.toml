@@ -20,6 +20,7 @@ ass-core = { path = "../ass-core", version = "0.1.2" }
 # Text shaping and rendering
 rustybuzz = "0.11"
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
+encoding_rs = { version = "0.8.35", optional = true }
 tiny-skia = "0.11"
 fontdb = "0.16"
 ttf-parser = "0.20"
@@ -58,11 +59,11 @@ pretty_assertions = "1.4"
 env_logger = "0.11"
 
 [features]
-default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde"]
+default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings"]
 
 # Main feature sets
 minimal = ["nostd", "analysis-integration"]
-full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde"]
+full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings"]
 
 # Core features
 analysis-integration = ["ass-core/analysis"]
@@ -93,6 +94,10 @@ nostd = ["ass-core/nostd"]
 # compare the software backend against libass. Requires libass to be installed;
 # excluded from default/full so normal builds never need the native library.
 libass-compare = []
+
+# Fonts whose only Windows character map uses a legacy East Asian encoding
+# (Shift-JIS, GBK, Big5, Wansung), as libass reads them.
+legacy-encodings = ["dep:encoding_rs"]
 
 # Unicode wrapping support
 unicode-wrap = ["ass-core/unicode-wrap"]
