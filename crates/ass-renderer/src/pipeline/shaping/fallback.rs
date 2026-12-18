@@ -5,7 +5,7 @@
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
 
-use fontdb::Database as FontDatabase;
+use fontdb::{Database as FontDatabase, ID};
 
 /// Families tried first, in order: general sans fonts, then CJK, then symbol
 /// and emoji fonts with outlines.
@@ -37,10 +37,18 @@ const PREFERRED: &[&str] = &[
 ];
 
 /// The first family with an outline glyph for `ch` (any outline font when
-/// `ch` is `None`): the preferred families in order, then other sans-serif
-/// families, then the rest, each group in name order.
+/// `ch` is `None`), in [`fallback_order`].
 pub(super) fn system_family(db: &FontDatabase, ch: Option<char>) -> Option<String> {
-    let mut others: Vec<(bool, &str, fontdb::ID)> = db
+    fallback_order(db)
+        .into_iter()
+        .find(|(_, id)| super::font_select::has_glyph(db, *id, ch))
+        .map(|(family, _)| String::from(family))
+}
+
+/// Faces in the order fallback tries them: the preferred families in order,
+/// then other sans-serif families, then the rest, each group in name order.
+fn fallback_order(db: &FontDatabase) -> Vec<(&str, ID)> {
+    let mut others: Vec<(bool, &str, ID)> = db
         .faces()
         .filter_map(|face| Some((face.families.first()?.0.as_str(), face.id)))
         .filter(|(family, _)| !PREFERRED.iter().any(|p| p.eq_ignore_ascii_case(family)))
@@ -58,6 +66,45 @@ pub(super) fn system_family(db: &FontDatabase, ch: Option<char>) -> Option<Strin
     });
     preferred
         .chain(others.into_iter().map(|(_, family, id)| (family, id)))
-        .find(|(_, id)| super::font_select::has_glyph(db, *id, ch))
-        .map(|(family, _)| String::from(family))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fallback_order;
+
+    #[test]
+    fn preferred_then_sans_then_the_rest() {
+        let mut db = fontdb::Database::new();
+        for name in [
+            "Zeta Serif",
+            "Beta",
+            "Alpha Sans",
+            "DejaVu Sans",
+            "noto sans",
+        ] {
+            db.push_face_info(fontdb::FaceInfo {
+                id: fontdb::ID::dummy(),
+                source: fontdb::Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
+                index: 0,
+                families: vec![(name.to_string(), fontdb::Language::English_UnitedStates)],
+                post_script_name: name.to_string(),
+                style: fontdb::Style::Normal,
+                weight: fontdb::Weight::NORMAL,
+                stretch: fontdb::Stretch::Normal,
+                monospaced: false,
+            });
+        }
+        let order: Vec<&str> = fallback_order(&db).into_iter().map(|(f, _)| f).collect();
+        assert_eq!(
+            order,
+            [
+                "noto sans",
+                "DejaVu Sans",
+                "Alpha Sans",
+                "Beta",
+                "Zeta Serif"
+            ]
+        );
+    }
 }
