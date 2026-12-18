@@ -6,10 +6,10 @@ use alloc::vec::Vec;
 use crate::utils::RenderError;
 use fontdb::ID as FontId;
 use rustybuzz::{Direction, UnicodeBuffer};
-use ttf_parser::GlyphId;
 
 use super::charmap::Charmap;
 use super::faces::LoadedFace;
+use super::legacy_layout::{legacy_units, GlyphUnits};
 use super::{FontMetrics, ShapedGlyph};
 
 /// A face parsed for shaping and scaled so its ascender-to-descender box is
@@ -62,7 +62,7 @@ impl<'a> SizedFace<'a> {
     ) {
         let scale = self.scale;
         let units = if self.charmap.is_legacy() {
-            self.legacy_run(text, direction)
+            legacy_units(&self.ttf, self.charmap, text, direction)
         } else {
             self.harfbuzz_run(text, direction)
         };
@@ -102,29 +102,7 @@ impl<'a> SizedFace<'a> {
             })
             .collect()
     }
-
-    /// One glyph per character with its advance width, for maps rustybuzz
-    /// cannot read: each character is converted to the map's encoding, as
-    /// libass does before its glyph lookup. Missing characters get glyph 0.
-    fn legacy_run(&self, text: &str, direction: Option<Direction>) -> Vec<GlyphUnits> {
-        let mut units: Vec<GlyphUnits> = text
-            .char_indices()
-            .map(|(offset, ch)| {
-                let glyph = self.charmap.glyph(&self.ttf, ch).unwrap_or(GlyphId(0));
-                let advance = self.ttf.glyph_hor_advance(glyph).map_or(0, i32::from);
-                let cluster = u32::try_from(offset).unwrap_or(u32::MAX);
-                (u32::from(glyph.0), cluster, [0, 0, advance, 0])
-            })
-            .collect();
-        if direction == Some(Direction::RightToLeft) {
-            units.reverse();
-        }
-        units
-    }
 }
-
-/// A glyph id, its cluster, and its x/y offset and x/y advance in font units.
-type GlyphUnits = (u32, u32, [i32; 4]);
 
 /// Ink extents: the union of each glyph's outline bbox placed at its pen
 /// position, or `None` when no glyph has ink. libass wraps on ink width

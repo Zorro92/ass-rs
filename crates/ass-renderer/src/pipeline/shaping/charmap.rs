@@ -1,10 +1,12 @@
 //! Character maps chosen the way libass chooses them: a Windows Unicode map
 //! when the font has one, else its first Windows map of any kind, which may
-//! be a symbol map or a map in a legacy East Asian encoding.
+//! be a symbol map, a symbol map of a legacy Arabic font, or a map in a
+//! legacy East Asian encoding.
 
 use ttf_parser::cmap::Subtable;
 use ttf_parser::{Face, GlyphId, PlatformId};
 
+use super::arabic_charset::ArabicCharset;
 use super::encodings::legacy_code;
 
 const WINDOWS_SYMBOL: u16 = 0;
@@ -19,6 +21,9 @@ pub(super) enum Charmap<'a> {
     /// A Windows symbol map: a character's own code, or for codes up to
     /// `0xFF` the same code in the `0xF000` page, as rustybuzz reads it.
     Symbol(Subtable<'a>),
+    /// The symbol map of a legacy Arabic font, read through libass's tables,
+    /// which rustybuzz cannot do.
+    Arabic(Subtable<'a>, ArabicCharset),
     /// A Windows map in a legacy encoding, which rustybuzz cannot read.
     Legacy(Subtable<'a>),
 }
@@ -43,7 +48,8 @@ impl<'a> Charmap<'a> {
             return Self::Unicode;
         }
         match windows().next() {
-            Some(table) if table.encoding_id == WINDOWS_SYMBOL => Self::Symbol(table),
+            Some(table) if table.encoding_id == WINDOWS_SYMBOL => ArabicCharset::of(face)
+                .map_or(Self::Symbol(table), |charset| Self::Arabic(table, charset)),
             Some(table) => Self::Legacy(table),
             None => Self::Unicode,
         }
@@ -51,7 +57,13 @@ impl<'a> Charmap<'a> {
 
     /// Whether glyphs must be looked up here rather than by rustybuzz.
     pub(super) fn is_legacy(self) -> bool {
-        matches!(self, Self::Legacy(_))
+        matches!(self, Self::Legacy(_) | Self::Arabic(..))
+    }
+
+    /// Whether this is the map of a legacy Arabic font, whose letters must
+    /// be joined before their glyphs are looked up.
+    pub(super) fn is_arabic(self) -> bool {
+        matches!(self, Self::Arabic(..))
     }
 
     /// The glyph for `ch` in `face`, whose map this is.
@@ -62,6 +74,7 @@ impl<'a> Charmap<'a> {
             Self::Symbol(table) => table
                 .glyph_index(code)
                 .or_else(|| (code <= 0xFF).then(|| table.glyph_index(0xF000 + code))?),
+            Self::Arabic(table, charset) => table.glyph_index(charset.code(ch)),
             Self::Legacy(table) => table.glyph_index(legacy_code(table.encoding_id, ch)?),
         }
     }
@@ -74,7 +87,7 @@ pub(super) fn glyph_index(face: &Face<'_>, ch: char) -> Option<GlyphId> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_font::build;
+    use super::super::test_font::{build, build_with_charset};
     use super::Charmap;
     use ttf_parser::{Face, GlyphId};
 
@@ -125,5 +138,19 @@ mod tests {
         assert!(!is_legacy(&font));
         assert_eq!(glyph(&font, 'A'), None);
         assert!(!is_legacy(&build(2, &[], &[])));
+    }
+
+    #[test]
+    fn legacy_arabic_symbol_maps_use_the_charset_tables() {
+        let map = [(0xF151, 1), (0x41, 2), (0xF042, 3)];
+        let font = build_with_charset(4, &[(3, 0, &map)], &[], Some(178));
+        let face = Face::parse(&font, 0).expect("font");
+        assert!(Charmap::of(&face).is_arabic() && Charmap::of(&face).is_legacy());
+        assert_eq!(glyph(&font, 'ج'), Some(1));
+        assert_eq!(glyph(&font, 'A'), Some(2));
+        assert_eq!(glyph(&font, 'B'), None);
+        let plain = build_with_charset(4, &[(3, 0, &map)], &[], Some(0));
+        assert!(!Charmap::of(&Face::parse(&plain, 0).expect("font")).is_arabic());
+        assert_eq!(glyph(&plain, 'B'), Some(3));
     }
 }

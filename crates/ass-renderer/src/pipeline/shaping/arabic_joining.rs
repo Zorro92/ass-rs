@@ -1,0 +1,154 @@
+//! Arabic joining for fonts without layout tables, as HarfBuzz's fallback
+//! shaping does it: each letter takes the presentation form its neighbours
+//! call for, and lam followed by alef becomes one ligature, wherever the
+//! font has a glyph for the result.
+
+#[cfg(feature = "nostd")]
+use alloc::vec::Vec;
+
+use super::arabic_forms::{forms, joining, Joining, FINAL, INITIAL, ISOLATED, MEDIAL};
+
+const LAM: char = '\u{0644}';
+/// Alef variants and their lam-alef ligatures, isolated and final.
+const LAM_ALEF: [(char, char, char); 4] = [
+    ('\u{0622}', '\u{FEF5}', '\u{FEF6}'),
+    ('\u{0623}', '\u{FEF7}', '\u{FEF8}'),
+    ('\u{0625}', '\u{FEF9}', '\u{FEFA}'),
+    ('\u{0627}', '\u{FEFB}', '\u{FEFC}'),
+];
+
+/// A character to draw: what to look up, its byte offset in the run, and
+/// whether it is a mark.
+pub(super) type Unit = (char, usize, bool);
+
+/// The form each character takes from its neighbours, if any.
+fn form_columns(chars: &[(usize, char)]) -> Vec<Option<usize>> {
+    let mut columns = vec![None; chars.len()];
+    let mut previous: Option<(usize, Joining)> = None;
+    for (index, &(_, ch)) in chars.iter().enumerate() {
+        let kind = joining(ch);
+        match kind {
+            Joining::Transparent => continue,
+            Joining::None => {}
+            _ => match previous {
+                Some((before, Joining::Dual | Joining::Causing)) => {
+                    columns[index] = Some(FINAL);
+                    columns[before] = match columns[before] {
+                        Some(ISOLATED) => Some(INITIAL),
+                        Some(FINAL) => Some(MEDIAL),
+                        other => other,
+                    };
+                }
+                _ => columns[index] = Some(ISOLATED),
+            },
+        }
+        previous = Some((index, kind));
+    }
+    columns
+}
+
+/// The units of `text`, a run in logical order, where `has` says whether
+/// the font has a glyph for a character.
+pub(super) fn arabic_units(text: &str, has: impl Fn(char) -> bool) -> Vec<Unit> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let columns = form_columns(&chars);
+    let shaped = |index: usize| {
+        let (_, ch) = chars[index];
+        columns[index]
+            .and_then(|column| forms(ch)?.get(column).copied())
+            .and_then(|form| char::from_u32(u32::from(form)))
+            .filter(|&form| has(form))
+    };
+    let mut units = Vec::with_capacity(chars.len());
+    let mut index = 0;
+    while let Some(&(offset, ch)) = chars.get(index) {
+        let ligature = (ch == LAM)
+            .then(|| lam_alef(&chars, &columns, index))
+            .flatten()
+            .filter(|&ligature| {
+                has(ligature) && shaped(index).is_some() && shaped(index + 1).is_some()
+            });
+        if let Some(ligature) = ligature {
+            units.push((ligature, offset, false));
+            index += 2;
+            continue;
+        }
+        units.push((
+            shaped(index).unwrap_or(ch),
+            offset,
+            joining(ch) == Joining::Transparent,
+        ));
+        index += 1;
+    }
+    units
+}
+
+/// The lam-alef ligature for the lam at `index`, when an alef in final form
+/// follows it.
+fn lam_alef(chars: &[(usize, char)], columns: &[Option<usize>], index: usize) -> Option<char> {
+    let &(_, next) = chars.get(index + 1)?;
+    let &(_, isolated, final_form) = LAM_ALEF.iter().find(|(alef, ..)| *alef == next)?;
+    match columns[index] {
+        Some(INITIAL) => Some(isolated),
+        Some(MEDIAL) => Some(final_form),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::arabic_units;
+
+    fn drawn(text: &str, missing: &[char]) -> String {
+        arabic_units(text, |ch| !missing.contains(&ch))
+            .into_iter()
+            .map(|(ch, ..)| ch)
+            .collect()
+    }
+
+    #[test]
+    fn letters_take_the_forms_their_neighbours_call_for() {
+        assert_eq!(drawn("ج", &[]), "\u{FE9D}");
+        assert_eq!(drawn("بجد", &[]), "\u{FE91}\u{FEA0}\u{FEAA}");
+        assert_eq!(drawn("داب", &[]), "\u{FEA9}\u{FE8D}\u{FE8F}");
+        assert_eq!(drawn("A ب", &[]), "A \u{FE8F}");
+    }
+
+    #[test]
+    fn marks_are_looked_through_and_flagged() {
+        let units = arabic_units("بَج", |_| true);
+        assert_eq!(
+            units,
+            [
+                ('\u{FE91}', 0, false),
+                ('\u{064E}', 2, true),
+                ('\u{FE9E}', 4, false)
+            ]
+        );
+    }
+
+    #[test]
+    fn joiners_and_non_joiners_steer_joining() {
+        assert_eq!(drawn("بـ", &[]), "\u{FE91}\u{0640}");
+        assert_eq!(drawn("ب\u{200D}", &[]), "\u{FE91}\u{200D}");
+        assert_eq!(drawn("ب\u{200C}ب", &[]), "\u{FE8F}\u{200C}\u{FE8F}");
+        assert_eq!(drawn("ءب", &[]), "\u{0621}\u{FE8F}");
+    }
+
+    #[test]
+    fn lam_and_alef_form_a_ligature() {
+        assert_eq!(arabic_units("لا", |_| true), [('\u{FEFB}', 0, false)]);
+        assert_eq!(drawn("بلا", &[]), "\u{FE91}\u{FEFC}");
+        assert_eq!(drawn("لآ", &[]), "\u{FEF5}");
+        assert_eq!(drawn("لب", &[]), "\u{FEDF}\u{FE90}");
+        assert_eq!(drawn("ل", &[]), "\u{FEDD}");
+    }
+
+    #[test]
+    fn missing_glyphs_keep_the_plain_letter() {
+        assert_eq!(drawn("ج", &['\u{FE9D}']), "ج");
+        assert_eq!(drawn("لا", &['\u{FEFB}']), "\u{FEDF}\u{FE8E}");
+        assert_eq!(drawn("لا", &['\u{FEDF}']), "\u{0644}\u{FE8E}");
+        assert_eq!(drawn("لا", &['\u{FE8E}']), "\u{FEDF}\u{0627}");
+    }
+}
