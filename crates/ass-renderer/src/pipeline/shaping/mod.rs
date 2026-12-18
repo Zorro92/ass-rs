@@ -1,13 +1,18 @@
 //! Text shaping module using rustybuzz
 
+mod aliases;
 mod bidi;
+mod face_runs;
+mod faces;
+mod fallback;
 mod font_metrics;
 mod font_select;
 mod glyph_renderer;
 mod shape;
+mod sized_face;
 
 pub use font_metrics::FontMetrics;
-pub use font_select::find_font_for_text;
+pub use font_select::{find_font, find_font_for_char};
 pub use glyph_renderer::GlyphRenderer;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
 
@@ -35,6 +40,11 @@ pub struct ShapedGlyph {
     pub y_advance: f32,
     /// Cluster index in original text
     pub cluster: u32,
+    /// Font face the glyph comes from; differs from the run's requested font
+    /// when the character falls back to another font.
+    pub font_id: fontdb::ID,
+    /// Em size in pixels of the glyph's face.
+    pub font_size: f32,
 }
 
 /// Shaped text result
@@ -48,8 +58,9 @@ pub struct ShapedText {
     pub height: f32,
     /// Baseline position
     pub baseline: f32,
-    /// Em size in pixels the glyphs were scaled to. It differs from the requested
+    /// Em size in pixels of the requested font. It differs from the requested
     /// ASS font size, which sets the ascender-to-descender height instead.
+    /// Glyphs from fallback fonts carry their own em size.
     pub font_size: f32,
     /// Font ascent (for underline/strikeout positioning)
     pub ascent: f32,

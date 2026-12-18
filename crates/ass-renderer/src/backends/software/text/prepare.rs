@@ -24,7 +24,7 @@ impl super::super::SoftwareBackend {
         &mut self,
         data: &TextData,
     ) -> Result<Option<TextRun>, RenderError> {
-        use crate::pipeline::shaping::{find_font_for_text, shape_text_cached};
+        use crate::pipeline::shaping::shape_text_cached;
 
         // Extract bold/italic from effects
         let bold = data
@@ -160,21 +160,11 @@ impl super::super::SoftwareBackend {
             return Ok(None);
         }
 
-        // Cache miss (or an effect the coverage path does not handle): resolve the
-        // font and build the glyph paths now.
-        let font_id = find_font_for_text(
-            &self.font_database,
-            &data.font_family,
-            bold,
-            italic,
-            &data.text,
-        )?;
-        let paths = self.glyph_renderer.render_shaped_text(
-            &shaped,
-            font_id,
-            &self.font_database,
-            data.spacing,
-        )?;
+        // Cache miss (or an effect the coverage path does not handle): build the
+        // glyph paths now.
+        let paths =
+            self.glyph_renderer
+                .render_shaped_text(&shaped, &self.font_database, data.spacing)?;
 
         // For \frx/\fry, project the positioned glyph paths through the perspective
         // transform once and switch to an identity base transform, so the vector

@@ -1,16 +1,19 @@
 //! Core text shaping into glyphs using rustybuzz.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::ToString, vec::Vec};
-#[cfg(not(feature = "nostd"))]
-use std::{string::ToString, vec::Vec};
+use alloc::{string::ToString, vec, vec::Vec};
+
+use core::ops::Range;
 
 use crate::utils::RenderError;
 use fontdb::Database as FontDatabase;
-use rustybuzz::{Direction, Face, UnicodeBuffer};
+use rustybuzz::Direction;
 
-use super::font_select::find_font_for_text;
-use super::{FontMetrics, ShapedGlyph, ShapedText};
+use super::face_runs::face_runs;
+use super::faces::LoadedFace;
+use super::font_select::{find_font, find_font_for_char, has_glyph};
+use super::sized_face::{ink_extents, SizedFace};
+use super::ShapedText;
 
 /// Shape text into glyphs
 pub fn shape_text(
@@ -76,39 +79,11 @@ pub fn shape_text_cached(
     }
 }
 
-/// Read a font file once and cache its bytes (per thread), so repeated shaping of
-/// the same font does not re-read it from disk on every call.
-#[cfg(not(feature = "nostd"))]
-fn cached_font_file(
-    path: &std::path::Path,
-) -> Result<std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>, RenderError> {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-    use std::path::PathBuf;
-    use std::sync::Arc;
-
-    thread_local! {
-        static CACHE: RefCell<HashMap<PathBuf, Arc<Vec<u8>>>> = RefCell::new(HashMap::new());
-    }
-
-    CACHE.with(|cache| {
-        // Clone-and-drop the borrow before any borrow_mut below.
-        let cached = cache.borrow().get(path).cloned();
-        let data = if let Some(data) = cached {
-            data
-        } else {
-            let bytes = std::fs::read(path)
-                .map_err(|e| RenderError::FontError(format!("Failed to read font file: {e}")))?;
-            let data = Arc::new(bytes);
-            cache.borrow_mut().insert(path.to_path_buf(), data.clone());
-            data
-        };
-        let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = data;
-        Ok(shared)
-    })
-}
-
-/// Shape text with style options
+/// Shape text with style options.
+///
+/// Each character is drawn from the first font that has it, as libass picks
+/// fonts: the requested family, then the default family, then a system
+/// fallback font. Runs of one face are shaped together, in bidi display order.
 pub fn shape_text_with_style(
     text: &str,
     font_family: &str,
@@ -117,104 +92,74 @@ pub fn shape_text_with_style(
     italic: bool,
     font_database: &FontDatabase,
 ) -> Result<ShapedText, RenderError> {
-    // Find best matching font, taking the input text into account for coverage (CJK/Hangul, etc.)
-    let font_id = find_font_for_text(font_database, font_family, bold, italic, text)?;
-
-    // Get font data using face_source
-    let (source, index) = font_database
-        .face_source(font_id)
-        .ok_or_else(|| RenderError::FontError("Failed to load font data".to_string()))?;
-
-    // Extract data based on source type. File sources are read from disk once and
-    // cached (per thread) — re-reading the font file on every shape call was the
-    // dominant per-frame cost.
-    let font_data = match source {
-        fontdb::Source::Binary(data) | fontdb::Source::SharedFile(_, data) => data,
-        fontdb::Source::File(path) => {
-            #[cfg(not(feature = "nostd"))]
-            {
-                cached_font_file(&path)?
-            }
-            #[cfg(feature = "nostd")]
-            {
-                let _ = path;
-                return Err(RenderError::FontError(
-                    "File reading not supported in no_std mode".into(),
-                ));
-            }
-        }
+    let primary = LoadedFace::load(
+        font_database,
+        find_font(font_database, font_family, bold, italic)?,
+    )?;
+    let runs = {
+        let face = primary.ttf()?;
+        face_runs(
+            text,
+            primary.id,
+            |ch| face.glyph_index(ch).is_some(),
+            |id, ch| has_glyph(font_database, id, Some(ch)),
+            |ch| find_font_for_char(font_database, font_family, bold, italic, ch),
+        )
     };
+    let mut loaded = vec![primary];
+    for run in &runs {
+        if !loaded.iter().any(|face| face.id == run.face) {
+            loaded.push(LoadedFace::load(font_database, run.face)?);
+        }
+    }
+    let faces = loaded
+        .iter()
+        .map(|face| SizedFace::new(face, font_size))
+        .collect::<Result<Vec<_>, _>>()?;
 
-    // Create rustybuzz face
-    let rb_face = Face::from_slice(font_data.as_ref().as_ref(), index)
-        .ok_or_else(|| RenderError::FontError("Failed to create font face".to_string()))?;
-
-    // Parse with ttf-parser for OS/2 table access
-    let ttf_face = ttf_parser::Face::parse(font_data.as_ref().as_ref(), index)
-        .map_err(|_| RenderError::FontError("Failed to parse font for metrics".to_string()))?;
-
-    // Get font metrics with VSFilter compatibility
-    let metrics = FontMetrics::from_face(&ttf_face);
-
-    let em_size = metrics.em_size(font_size);
-    let scale = em_size / metrics.units_per_em;
     let mut glyphs = Vec::new();
     let mut cursor = (0.0, 0.0);
-    match super::bidi::visual_runs(text) {
-        None => shape_run(&rb_face, text, None, 0, scale, &mut glyphs, &mut cursor),
-        Some(runs) => {
-            for run in runs {
-                let direction = if run.rtl {
-                    Direction::RightToLeft
-                } else {
-                    Direction::LeftToRight
-                };
-                let offset = u32::try_from(run.range.start).unwrap_or(u32::MAX);
-                shape_run(
-                    &rb_face,
-                    &text[run.range],
-                    Some(direction),
-                    offset,
-                    scale,
-                    &mut glyphs,
-                    &mut cursor,
-                );
-            }
+    for (range, direction) in directional_runs(text) {
+        let mut pieces: Vec<_> = runs
+            .iter()
+            .filter_map(|run| {
+                let start = run.range.start.max(range.start);
+                let end = run.range.end.min(range.end);
+                (start < end).then_some((start..end, run.face))
+            })
+            .collect();
+        if direction == Some(Direction::RightToLeft) {
+            pieces.reverse();
+        }
+        for (piece, id) in pieces {
+            let face = faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
+            let offset = u32::try_from(piece.start).unwrap_or(u32::MAX);
+            face.shape_run(&text[piece], direction, offset, &mut glyphs, &mut cursor);
         }
     }
-    let cursor_x = cursor.0;
+    let width = cursor.0;
 
-    // Calculate metrics using VSFilter-compatible values. `height` is the font's
-    // ascent+descent box (Windows metrics) used for vertical centering, matching
-    // libass; the line-to-line ADVANCE is computed separately in the pipeline.
-    let baseline = metrics.baseline(font_size);
-    let ascent = metrics.ascender * scale;
-    let descent = metrics.descender * scale;
-    let height = ascent - descent;
-
-    // Ink extents: the union of each glyph's outline bbox placed at its pen
-    // position. libass wraps on ink width (x_max - x_min), which is narrower than
-    // the advance sum by the leading/trailing side bearings — enough to flip a
-    // borderline line's break count.
-    let (mut ink_min, mut ink_max) = (f32::INFINITY, f32::NEG_INFINITY);
-    for glyph in &glyphs {
-        if let Some(bbox) = ttf_face.glyph_bounding_box(ttf_parser::GlyphId(glyph.glyph_id as u16))
-        {
-            ink_min = ink_min.min(glyph.x_position + f32::from(bbox.x_min) * scale);
-            ink_max = ink_max.max(glyph.x_position + f32::from(bbox.x_max) * scale);
-        }
-    }
-    if ink_min > ink_max {
-        // No inked glyphs (e.g. all spaces): fall back to the advance box.
-        ink_min = 0.0;
-        ink_max = cursor_x;
-    }
+    // `height` is the ascent+descent box (Windows metrics) of the faces used,
+    // matching libass, which takes each line's ascent and descent from the
+    // faces of its glyphs; the line-to-line advance is computed in the pipeline.
+    let used = || {
+        faces
+            .iter()
+            .filter(|face| runs.is_empty() || runs.iter().any(|run| run.face == face.id))
+    };
+    let ascent = used()
+        .map(|face| face.ascent)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let descent = used()
+        .map(|face| face.descent)
+        .fold(f32::INFINITY, f32::min);
+    let (ink_min, ink_max) = ink_extents(&glyphs, &faces).unwrap_or((0.0, width));
 
     Ok(ShapedText {
-        width: cursor_x,
-        height,
-        baseline,
-        font_size: em_size,
+        width,
+        height: ascent - descent,
+        baseline: ascent,
+        font_size: faces[0].em_size,
         glyphs,
         ascent,
         descent,
@@ -223,37 +168,22 @@ pub fn shape_text_with_style(
     })
 }
 
-/// Shape `text` as one run, in `direction` when given (else the direction
-/// rustybuzz guesses from the script), and append its glyphs at `cursor`,
-/// advancing it. Clusters are offset by `cluster_offset` so they index the
-/// whole shaped text.
-fn shape_run(
-    face: &Face<'_>,
-    text: &str,
-    direction: Option<Direction>,
-    cluster_offset: u32,
-    scale: f32,
-    glyphs: &mut Vec<ShapedGlyph>,
-    cursor: &mut (f32, f32),
-) {
-    let mut buffer = UnicodeBuffer::new();
-    buffer.push_str(text);
-    if let Some(direction) = direction {
-        buffer.set_direction(direction);
-    }
-    let output = rustybuzz::shape(face, &[], buffer);
-    for (info, pos) in output.glyph_infos().iter().zip(output.glyph_positions()) {
-        glyphs.push(ShapedGlyph {
-            glyph_id: info.glyph_id,
-            x_position: cursor.0 + pos.x_offset as f32 * scale,
-            y_position: cursor.1 + pos.y_offset as f32 * scale,
-            x_offset: pos.x_offset as f32 * scale,
-            y_offset: pos.y_offset as f32 * scale,
-            x_advance: pos.x_advance as f32 * scale,
-            y_advance: pos.y_advance as f32 * scale,
-            cluster: info.cluster.saturating_add(cluster_offset),
-        });
-        cursor.0 += pos.x_advance as f32 * scale;
-        cursor.1 += pos.y_advance as f32 * scale;
-    }
+/// The text's directional runs in display order: one run in the guessed
+/// direction for text without right-to-left characters, else the bidi runs.
+fn directional_runs(text: &str) -> Vec<(Range<usize>, Option<Direction>)> {
+    super::bidi::visual_runs(text).map_or_else(
+        || vec![(0..text.len(), None)],
+        |runs| {
+            runs.into_iter()
+                .map(|run| {
+                    let direction = if run.rtl {
+                        Direction::RightToLeft
+                    } else {
+                        Direction::LeftToRight
+                    };
+                    (run.range, Some(direction))
+                })
+                .collect()
+        },
+    )
 }
