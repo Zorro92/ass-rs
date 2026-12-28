@@ -1,5 +1,6 @@
 //! Tag processing for events using ass-core's tag parsing
 
+mod alpha;
 mod parse;
 mod types;
 
@@ -113,7 +114,7 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
         }
         "alpha" => {
             if let Some(alpha) = parse_alpha(tag.args()) {
-                processed.colors.alpha = Some(alpha);
+                processed.colors.set_alpha(alpha);
             }
         }
         "1a" => {

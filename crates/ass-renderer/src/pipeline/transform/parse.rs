@@ -6,6 +6,7 @@ use alloc::{string::String, vec::Vec};
 use std::{string::String, vec::Vec};
 
 use super::AnimatableTag;
+use crate::pipeline::tag_processor::parse_alpha;
 
 /// Apply acceleration curve to linear progress
 ///
@@ -110,7 +111,11 @@ fn create_animatable_tag(name: &str, args: &str) -> Option<AnimatableTag> {
         "2c" => parse_color_arg(args).map(AnimatableTag::SecondaryColor),
         "3c" => parse_color_arg(args).map(AnimatableTag::OutlineColor),
         "4c" => parse_color_arg(args).map(AnimatableTag::ShadowColor),
-        "alpha" => parse_alpha_arg(args).map(AnimatableTag::Alpha),
+        "alpha" => parse_alpha(args).map(AnimatableTag::Alpha),
+        "1a" => parse_alpha(args).map(AnimatableTag::PrimaryAlpha),
+        "2a" => parse_alpha(args).map(AnimatableTag::SecondaryAlpha),
+        "3a" => parse_alpha(args).map(AnimatableTag::OutlineAlpha),
+        "4a" => parse_alpha(args).map(AnimatableTag::ShadowAlpha),
         "bord" => args.parse::<f32>().ok().map(AnimatableTag::BorderWidth),
         "shad" => args.parse::<f32>().ok().map(AnimatableTag::ShadowDepth),
         "blur" => args.parse::<f32>().ok().map(AnimatableTag::Blur),
@@ -121,13 +126,4 @@ fn create_animatable_tag(name: &str, args: &str) -> Option<AnimatableTag> {
 
 fn parse_color_arg(args: &str) -> Option<[u8; 4]> {
     ass_core::utils::parse_bgr_color(args).ok()
-}
-
-fn parse_alpha_arg(args: &str) -> Option<u8> {
-    let hex = args.trim_start_matches("&H").trim_start_matches("&h");
-    // ASS uses inverted alpha: 0 = opaque, 255 = transparent
-    // We need to invert it to match standard RGBA: 255 = opaque, 0 = transparent
-    u8::from_str_radix(hex, 16)
-        .ok()
-        .map(|ass_alpha| 255 - ass_alpha)
 }

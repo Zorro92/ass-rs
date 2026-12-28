@@ -47,8 +47,16 @@ pub enum AnimatableTag {
     OutlineColor([u8; 4]),
     /// Shadow color
     ShadowColor([u8; 4]),
-    /// Alpha
+    /// Alpha of all four colours (`\alpha`)
     Alpha(u8),
+    /// Primary colour alpha (`\1a`)
+    PrimaryAlpha(u8),
+    /// Secondary colour alpha (`\2a`)
+    SecondaryAlpha(u8),
+    /// Outline colour alpha (`\3a`)
+    OutlineAlpha(u8),
+    /// Shadow colour alpha (`\4a`)
+    ShadowAlpha(u8),
     /// Border width
     BorderWidth(f32),
     /// Shadow depth
@@ -180,7 +188,10 @@ pub fn interpolate_color(from: [u8; 4], to: [u8; 4], progress: f32) -> [u8; 4] {
     ]
 }
 
-/// Interpolate alpha value
+/// Interpolate an alpha (255 opaque) as libass does: in ASS alpha (255
+/// transparent), rounded towards zero.
 pub fn interpolate_alpha(from: u8, to: u8, progress: f32) -> u8 {
-    (from as f32 + (to as f32 - from as f32) * progress) as u8
+    let (from, to) = (f64::from(255 - from), f64::from(255 - to));
+    let progress = f64::from(progress);
+    255 - ((1.0 - progress) * from + progress * to) as u8
 }

@@ -2,7 +2,7 @@
 
 use crate::pipeline::{
     tag_processor::ProcessedTags,
-    transform::{interpolate_alpha, interpolate_color, interpolate_f32, AnimatableTag},
+    transform::{interpolate_color, interpolate_f32, AnimatableTag},
 };
 
 impl super::SoftwarePipeline {
@@ -17,6 +17,12 @@ impl super::SoftwarePipeline {
         default_font_size: f32,
     ) {
         // Event duration in milliseconds: a \t with no explicit end animates over it.
+        let alpha_defaults = [
+            default_colors.0[3],
+            default_colors.1[3],
+            default_colors.2[3],
+            default_colors.3[3],
+        ];
         let full_duration_ms = event_end_cs
             .saturating_sub(event_start_cs)
             .saturating_mul(10);
@@ -66,7 +72,13 @@ impl super::SoftwarePipeline {
                                 tags.colors.outline = Some(*color)
                             }
                             AnimatableTag::ShadowColor(color) => tags.colors.shadow = Some(*color),
-                            AnimatableTag::Alpha(alpha) => tags.colors.alpha = Some(*alpha),
+                            alpha @ (AnimatableTag::Alpha(_)
+                            | AnimatableTag::PrimaryAlpha(_)
+                            | AnimatableTag::SecondaryAlpha(_)
+                            | AnimatableTag::OutlineAlpha(_)
+                            | AnimatableTag::ShadowAlpha(_)) => {
+                                tags.colors.animate_alpha(alpha, 1.0, alpha_defaults)
+                            }
                             AnimatableTag::BorderWidth(width) => {
                                 tags.formatting.border = Some(*width)
                             }
@@ -148,10 +160,12 @@ impl super::SoftwarePipeline {
                             tags.colors.shadow =
                                 Some(interpolate_color(current, *target_color, progress));
                         }
-                        AnimatableTag::Alpha(target_alpha) => {
-                            let current = tags.colors.alpha.unwrap_or(0);
-                            tags.colors.alpha =
-                                Some(interpolate_alpha(current, *target_alpha, progress));
+                        alpha @ (AnimatableTag::Alpha(_)
+                        | AnimatableTag::PrimaryAlpha(_)
+                        | AnimatableTag::SecondaryAlpha(_)
+                        | AnimatableTag::OutlineAlpha(_)
+                        | AnimatableTag::ShadowAlpha(_)) => {
+                            tags.colors.animate_alpha(alpha, progress, alpha_defaults)
                         }
                         AnimatableTag::BorderWidth(target_width) => {
                             let current = tags.formatting.border.unwrap_or(0.0);

@@ -55,9 +55,7 @@ pub struct ColorOverrides {
     pub outline: Option<[u8; 4]>,
     /// Shadow color override
     pub shadow: Option<[u8; 4]>,
-    /// General alpha override
-    pub alpha: Option<u8>,
-    /// Primary color alpha override (\1a)
+    /// Primary color alpha override (`\1a`, or `\alpha` when it came later)
     pub alpha1: Option<u8>,
     /// Secondary color alpha override (\2a)
     pub alpha2: Option<u8>,

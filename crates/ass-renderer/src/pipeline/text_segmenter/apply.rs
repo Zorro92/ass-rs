@@ -57,7 +57,7 @@ pub(super) fn process_tag_block(
             }
             "alpha" => {
                 if let Some(alpha) = parse_alpha(args) {
-                    current.colors.alpha = Some(alpha);
+                    current.colors.set_alpha(alpha);
                 }
             }
             "1a" => {

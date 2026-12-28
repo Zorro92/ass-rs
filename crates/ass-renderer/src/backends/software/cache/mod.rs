@@ -59,6 +59,10 @@ pub(super) struct BlurTileKey {
     pub(super) fill: [u8; 4],
     pub(super) outline: Option<(u32, u32, [u8; 4])>,
     pub(super) shadow: Option<([u8; 4], u32, u32)>,
+    /// Whether the border and the shadow keep the area under the fill.
+    pub(super) under_fill: (bool, bool),
+    /// Karaoke `(progress bits, style, secondary colour)`, baked into the fill.
+    pub(super) karaoke: Option<(u32, u8, [u8; 4])>,
 }
 
 /// Margin in pixels on each side of the text box in a blurred-text tile: room

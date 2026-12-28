@@ -46,9 +46,7 @@ impl super::super::SoftwarePipeline {
         colors.secondary.get_or_insert(defaults.secondary_color);
         colors.outline.get_or_insert(defaults.outline_color);
         colors.shadow.get_or_insert(defaults.back_color);
-        if colors.alpha1.is_none() && colors.alpha.is_none() {
-            colors.alpha1 = Some(defaults.primary_color[3]);
-        }
+        colors.alpha1.get_or_insert(defaults.primary_color[3]);
         colors.alpha2.get_or_insert(defaults.secondary_color[3]);
         colors.alpha3.get_or_insert(defaults.outline_color[3]);
         colors.alpha4.get_or_insert(defaults.back_color[3]);

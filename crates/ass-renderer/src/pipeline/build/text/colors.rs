@@ -98,7 +98,7 @@ pub(super) fn resolve_run_colors(
     shadow_color[3] = default_back_color[3];
 
     // Apply individual alpha overrides (ASS alpha is inverted: 00=opaque, FF=transparent)
-    if let Some(alpha) = tags.colors.alpha1.or(tags.colors.alpha) {
+    if let Some(alpha) = tags.colors.alpha1 {
         // Alpha is already inverted in parse_alpha (255 = opaque, 0 = transparent)
         color[3] = alpha;
     }
@@ -111,11 +111,7 @@ pub(super) fn resolve_run_colors(
         shadow_color[3] = alpha;
     }
 
-    let secondary_alpha = tags
-        .colors
-        .alpha2
-        .or(tags.colors.alpha)
-        .unwrap_or(defaults.secondary_color[3]);
+    let secondary_alpha = tags.colors.alpha2.unwrap_or(defaults.secondary_color[3]);
     let fill_opaque = color[3] == 255 && secondary_alpha == 255;
     let shadow_under_fill = color[3] != 0
         || tags

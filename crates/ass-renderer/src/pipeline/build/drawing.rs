@@ -56,7 +56,7 @@ impl super::SoftwarePipeline {
             // primary colour). parse_alpha already inverted ASS alpha to RGBA
             // (255 = opaque). Without this, layered glow drawings (each with a
             // decreasing `\alpha`) all draw opaque and accumulate far too much ink.
-            if let Some(alpha) = tags.colors.alpha1.or(tags.colors.alpha) {
+            if let Some(alpha) = tags.colors.alpha1 {
                 color[3] = alpha;
             }
 
@@ -180,7 +180,7 @@ impl super::SoftwarePipeline {
                         .unwrap_or([0, 0, 0, 255])
                 });
                 oc[3] = style.map_or(255, |s| Self::parse_ass_color(&s.outline_colour)[3]);
-                if let Some(a) = tags.colors.alpha3.or(tags.colors.alpha) {
+                if let Some(a) = tags.colors.alpha3 {
                     oc[3] = a;
                 }
                 StrokeInfo {
