@@ -61,7 +61,7 @@ pub(crate) fn gaussian_blur_channels(
     channels: usize,
     sigma: f32,
 ) {
-    if sigma <= 0.0 || channels == 0 {
+    if sigma <= 0.0 {
         return;
     }
     let r2 = f64::from(sigma) * f64::from(sigma);
@@ -145,6 +145,8 @@ mod tests {
     fn non_positive_sigma_leaves_the_buffer_alone() {
         let mut mask = vec![0, 255, 0, 0];
         gaussian_blur_channels(&mut mask, 2, 2, 1, 0.0);
+        assert_eq!(mask, [0, 255, 0, 0]);
+        gaussian_blur_channels(&mut mask, 2, 2, 1, -2.0);
         assert_eq!(mask, [0, 255, 0, 0]);
         let mut pixmap = Pixmap::new(1, 1).expect("pixmap");
         pixmap.data_mut().copy_from_slice(&[200, 100, 50, 3]);
