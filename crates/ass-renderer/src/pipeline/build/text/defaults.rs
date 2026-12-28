@@ -17,11 +17,11 @@ impl super::super::SoftwarePipeline {
         let default_font_size_base = style
             .map(|s| s.fontsize.parse::<f32>().unwrap_or(48.0))
             .unwrap_or(48.0);
-        // In ASS format: -1 = true (bold/italic), 0 = false
-        let default_bold = style.map(|s| s.bold == "-1").unwrap_or(false);
-        let default_italic = style.map(|s| s.italic == "-1").unwrap_or(false);
-        let default_underline = style.map(|s| s.underline == "-1").unwrap_or(false);
-        let default_strikeout = style.map(|s| s.strikeout == "-1").unwrap_or(false);
+        let flag = |field: fn(&OwnedStyle) -> &str| style.is_some_and(|s| style_flag(field(s)));
+        let default_bold = flag(|s| &s.bold);
+        let default_italic = flag(|s| &s.italic);
+        let default_underline = flag(|s| &s.underline);
+        let default_strikeout = flag(|s| &s.strikeout);
 
         // Parse style colors
         let default_primary_color = style
@@ -77,4 +77,10 @@ impl super::super::SoftwarePipeline {
             alignment: default_alignment,
         }
     }
+}
+
+/// A style's Bold, Italic, Underline or StrikeOut field as libass reads it:
+/// an integer header value that is on when non-zero (`-1` and `1` alike).
+fn style_flag(value: &str) -> bool {
+    crate::pipeline::script_res::parse_int_header(value.trim()) != 0
 }
