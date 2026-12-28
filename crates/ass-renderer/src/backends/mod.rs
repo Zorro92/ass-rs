@@ -16,6 +16,9 @@ pub mod be_blur;
 pub mod blur;
 
 #[cfg(feature = "software-backend")]
+pub mod cascade_blur;
+
+#[cfg(feature = "software-backend")]
 pub mod coverage;
 
 #[cfg(feature = "software-backend")]
