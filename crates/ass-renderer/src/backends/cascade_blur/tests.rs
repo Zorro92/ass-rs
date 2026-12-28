@@ -98,6 +98,26 @@ fn tiny_or_empty_blurs_leave_the_bitmap_alone() {
 }
 
 #[test]
+fn malformed_bitmaps_come_back_unchanged() {
+    for (width, height, len) in [(0, 3, 0), (3, 0, 0), (4, 4, 8)] {
+        let source = vec![255; len];
+        let blurred = gaussian_blur(&source, width, height, 4.0, 4.0);
+        assert_eq!((blurred.width, blurred.height), (width, height));
+        assert_eq!((blurred.left, blurred.top), (0, 0));
+        assert_eq!(blurred.data, source);
+    }
+}
+
+#[test]
+fn a_blur_in_one_direction_still_runs() {
+    let mut dot = vec![0u8; 9];
+    dot[4] = 255;
+    let blurred = gaussian_blur(&dot, 3, 3, 0.0, 4.0);
+    assert!(blurred.height > 3);
+    assert!(blurred.data.iter().filter(|&&v| v > 0).count() > 1);
+}
+
+#[test]
 fn in_place_blur_keeps_the_source_window() {
     let mut mask = vec![0u8; 21 * 21];
     mask[10 * 21 + 10] = 255;
