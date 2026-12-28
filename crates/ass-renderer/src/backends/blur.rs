@@ -148,9 +148,34 @@ mod tests {
     }
 
     #[test]
+    fn coverage_blur_uses_a_normalised_gaussian_kernel() {
+        let mut row = vec![0, 0, 0, 255, 0, 0, 0];
+        gaussian_blur_channels(&mut row, 7, 1, 1, 1.0);
+        assert_eq!(row, [1, 14, 62, 102, 62, 14, 1]);
+    }
+
+    #[test]
+    fn rgba_blur_keeps_the_colour_of_a_translucent_area() {
+        let mut pixmap = Pixmap::new(5, 5).expect("pixmap");
+        for px in pixmap.data_mut().chunks_exact_mut(4) {
+            px.copy_from_slice(&[200, 100, 50, 128]);
+        }
+        apply_gaussian_blur(&mut pixmap, 1.0);
+        for px in pixmap.data().chunks_exact(4) {
+            for (got, want) in px.iter().zip([200u8, 100, 50, 128]) {
+                assert!(got.abs_diff(want) <= 1, "{px:?}");
+            }
+        }
+    }
+
+    #[test]
     fn non_positive_sigma_leaves_the_buffer_alone() {
         let mut mask = vec![0, 255, 0, 0];
         gaussian_blur_channels(&mut mask, 2, 2, 1, 0.0);
         assert_eq!(mask, [0, 255, 0, 0]);
+        let mut pixmap = Pixmap::new(1, 1).expect("pixmap");
+        pixmap.data_mut().copy_from_slice(&[200, 100, 50, 3]);
+        apply_gaussian_blur(&mut pixmap, 0.0);
+        assert_eq!(pixmap.data(), [200, 100, 50, 3]);
     }
 }

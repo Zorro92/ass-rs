@@ -93,3 +93,30 @@ fn transparent_fill_cuts_blurred_shadow_too() {
         assert_eq!(pixel(&shadowed, i)[3], 0, "shadow under the fill");
     }
 }
+
+#[test]
+fn transparent_fill_without_border_casts_no_blurred_shadow() {
+    let frame = render(r"\blur2\1a&HFF&", 0, 4, 500);
+    assert!(frame.chunks_exact(4).all(|px| px[3] == 0));
+    let opaque = render(r"\blur2", 0, 4, 500);
+    assert!(opaque.chunks_exact(4).any(|px| px[0] == 0 && px[2] > 100));
+}
+
+/// Distance in pixels, along the frame's middle row, from where the text's
+/// left edge first reaches 2% alpha to where it reaches 50%.
+fn left_edge_spread(frame: &[u8]) -> usize {
+    let row = (H / 2) as usize * W as usize * 4;
+    let alphas: Vec<u8> = frame[row..row + W as usize * 4]
+        .chunks_exact(4)
+        .map(|px| px[3])
+        .collect();
+    let first = |min: u8| alphas.iter().position(|&a| a >= min).expect("text on row");
+    first(128) - first(5)
+}
+
+#[test]
+fn blur_spreads_edges_by_the_libass_radius_scale() {
+    assert!(left_edge_spread(&render("", 0, 0, 500)) <= 1);
+    let spread = left_edge_spread(&render(r"\blur4", 0, 0, 500));
+    assert!((6..=7).contains(&spread), "2%-50% spread {spread}");
+}
