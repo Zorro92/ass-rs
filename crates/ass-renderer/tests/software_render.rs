@@ -240,14 +240,13 @@ fn drawing_blur_spreads_and_dims() {
 
 #[test]
 fn blur_conserves_mass_premultiplied() {
-    // Blurring must preserve total coverage-weighted brightness, like libass.
-    // Blurring straight-alpha RGBA drags glow edges toward black and loses ~35%
-    // of the mass; a premultiplied blur conserves it. Compare composited-over-
-    // black luminance of a sharp vs a heavily blurred white box drawing.
+    // Blurring must preserve total coverage-weighted brightness, like libass:
+    // neither dim the glow (a straight-alpha blur loses ~35% of the mass) nor
+    // brighten it (premultiplying twice leaves full colour at every alpha).
+    // Frames hold premultiplied RGBA, so the red channel of a white box over
+    // transparent is its brightness.
     fn premult_mass(data: &[u8]) -> u64 {
-        data.chunks_exact(4)
-            .map(|px| u64::from(u32::from(px[0]) * u32::from(px[3]) / 255))
-            .sum()
+        data.chunks_exact(4).map(|px| u64::from(px[0])).sum()
     }
     let shape = "m 0 0 l 80 0 80 80 0 80";
     let (_, _, sharp) = render(&format!("{{\\an7\\pos(300,200)\\p1}}{shape}"));
@@ -255,9 +254,10 @@ fn blur_conserves_mass_premultiplied() {
     let m_sharp = premult_mass(&sharp);
     let m_blur = premult_mass(&blurred);
     assert!(m_sharp > 0, "sharp box should render");
+    let ratio = m_blur as f64 / m_sharp as f64;
     assert!(
-        m_blur as f64 >= m_sharp as f64 * 0.85,
-        "blur lost mass: blurred {m_blur} vs sharp {m_sharp} (straight-alpha blur bug)"
+        (0.85..=1.05).contains(&ratio),
+        "blur changed the mass: blurred {m_blur} vs sharp {m_sharp}"
     );
 }
 

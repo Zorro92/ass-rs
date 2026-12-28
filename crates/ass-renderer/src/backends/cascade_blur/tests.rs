@@ -1,0 +1,131 @@
+//! The cascade blur against libass 0.17.5's own `ass_gaussian_blur` (C
+//! engine): the expected sizes, offsets and FNV-1a hashes below come from
+//! running libass's `ass_blur.c` and `c/c_blur.c` on the same images.
+
+use super::{gaussian_blur, gaussian_blur_in_place, Blurred};
+
+/// The test images: xorshift32 noise with about a third of the pixels empty.
+fn image(width: usize, height: usize, mut seed: u32) -> Vec<u8> {
+    (0..width * height)
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            if seed % 3 == 0 {
+                0
+            } else {
+                seed.to_le_bytes()[1]
+            }
+        })
+        .collect()
+}
+
+fn fnv1a(data: &[u8]) -> u64 {
+    data.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+#[test]
+fn a_dot_spreads_exactly_like_libass() {
+    let blurred = gaussian_blur(&[255], 1, 1, 1.0, 1.0);
+    #[rustfmt::skip]
+    let expected = vec![
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 1, 0, 0, 0, 0,
+        0, 0, 0, 3, 5, 3, 0, 0, 0,
+        0, 0, 4, 15, 25, 15, 4, 0, 0,
+        0, 1, 5, 25, 40, 25, 5, 1, 0,
+        0, 0, 4, 15, 25, 15, 4, 0, 0,
+        0, 0, 0, 3, 5, 3, 0, 0, 0,
+        0, 0, 0, 0, 1, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    assert_eq!(
+        blurred,
+        Blurred {
+            width: 9,
+            height: 9,
+            left: -4,
+            top: -4,
+            data: expected,
+        }
+    );
+}
+
+#[test]
+fn noise_blurs_exactly_like_libass_at_every_level() {
+    type Case = (usize, usize, u32, f64, f64, (i32, i32, usize, usize), u64);
+    #[rustfmt::skip]
+    let cases: [Case; 14] = [
+        (13, 9, 0x2545_f491, 0.2, 0.2, (-4, -4, 21, 17), 0x119c_bfe8_33fd_8af6),
+        (13, 9, 0x2545_f491, 0.7, 0.7, (-4, -4, 21, 17), 0x45f9_9294_9c87_3ffd),
+        (13, 9, 0x2545_f491, 2.0, 2.0, (-5, -5, 23, 19), 0x301b_056c_ee0b_a522),
+        (13, 9, 0x2545_f491, 9.0, 9.0, (-12, -12, 38, 34), 0x3875_c7f6_78cb_0bdd),
+        (13, 9, 0x2545_f491, 40.0, 40.0, (-28, -28, 72, 68), 0x9379_6ad8_c80d_dfd8),
+        (13, 9, 0x2545_f491, 300.0, 300.0, (-76, -76, 172, 164), 0x6c03_cd7e_4e7f_1020),
+        (13, 9, 0x2545_f491, 3.0, 50.0, (-6, -32, 25, 76), 0xbac6_9d56_8175_452e),
+        (40, 23, 0x0123_4567, 0.2, 0.2, (-4, -4, 48, 31), 0x3d14_15c0_c9b1_2790),
+        (40, 23, 0x0123_4567, 0.7, 0.7, (-4, -4, 48, 31), 0xf472_c934_3d2e_9bab),
+        (40, 23, 0x0123_4567, 2.0, 2.0, (-5, -5, 50, 33), 0xefe6_26a8_8915_db82),
+        (40, 23, 0x0123_4567, 9.0, 9.0, (-12, -12, 64, 48), 0xf98f_73da_d172_c8b1),
+        (40, 23, 0x0123_4567, 40.0, 40.0, (-28, -28, 96, 80), 0x96eb_5719_9dba_e445),
+        (40, 23, 0x0123_4567, 300.0, 300.0, (-76, -76, 196, 180), 0xbc5c_dd8e_bd7e_1034),
+        (40, 23, 0x0123_4567, 3.0, 50.0, (-6, -32, 52, 88), 0x4e9a_4003_1c24_842c),
+    ];
+    for (width, height, seed, r2x, r2y, (left, top, w, h), hash) in cases {
+        let blurred = gaussian_blur(&image(width, height, seed), width, height, r2x, r2y);
+        assert_eq!(
+            (blurred.left, blurred.top, blurred.width, blurred.height),
+            (left, top, w, h),
+            "{width}x{height} r2 {r2x}/{r2y}"
+        );
+        assert_eq!(
+            fnv1a(&blurred.data),
+            hash,
+            "{width}x{height} r2 {r2x}/{r2y}"
+        );
+    }
+}
+
+#[test]
+fn tiny_or_empty_blurs_leave_the_bitmap_alone() {
+    let source = image(5, 4, 7);
+    let unchanged = gaussian_blur(&source, 5, 4, 0.001, 0.0);
+    assert_eq!((unchanged.left, unchanged.top, unchanged.width), (0, 0, 5));
+    assert_eq!(unchanged.data, source);
+    assert_eq!(gaussian_blur(&[], 0, 0, 4.0, 4.0).data, Vec::<u8>::new());
+}
+
+#[test]
+fn malformed_bitmaps_come_back_unchanged() {
+    for (width, height, len) in [(0, 3, 0), (3, 0, 0), (4, 4, 8)] {
+        let source = vec![255; len];
+        let blurred = gaussian_blur(&source, width, height, 4.0, 4.0);
+        assert_eq!((blurred.width, blurred.height), (width, height));
+        assert_eq!((blurred.left, blurred.top), (0, 0));
+        assert_eq!(blurred.data, source);
+    }
+}
+
+#[test]
+fn a_blur_in_one_direction_still_runs() {
+    let mut dot = vec![0u8; 9];
+    dot[4] = 255;
+    let blurred = gaussian_blur(&dot, 3, 3, 0.0, 4.0);
+    assert!(blurred.height > 3);
+    assert!(blurred.data.iter().filter(|&&v| v > 0).count() > 1);
+}
+
+#[test]
+fn in_place_blur_keeps_the_source_window() {
+    let mut mask = vec![0u8; 21 * 21];
+    mask[10 * 21 + 10] = 255;
+    let full = gaussian_blur(&mask, 21, 21, 1.0, 1.0);
+    gaussian_blur_in_place(&mut mask, 21, 21, 1.0);
+    for y in 0..21 {
+        let start = (y + 4) * full.width + 4;
+        assert_eq!(mask[y * 21..(y + 1) * 21], full.data[start..start + 21]);
+    }
+    assert_eq!(mask[10 * 21 + 10], 40);
+}
