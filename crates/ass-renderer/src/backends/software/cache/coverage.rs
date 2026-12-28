@@ -72,8 +72,14 @@ impl super::super::SoftwareBackend {
         base_transform: Transform,
         baseline_y: f32,
     ) -> bool {
-        let Some((key, outline, shadow, local, fill_color, karaoke_sweep)) =
-            super::coverage_key(data, base_transform, baseline_y)
+        let Some(super::run_key::CoverageRun {
+            key,
+            outline,
+            shadow,
+            local,
+            fill_color,
+            karaoke_sweep,
+        }) = super::run_key::coverage_key(data, base_transform, baseline_y)
         else {
             return false;
         };
@@ -112,8 +118,14 @@ impl super::super::SoftwareBackend {
         base_transform: Transform,
         baseline_y: f32,
     ) -> bool {
-        let Some((key, outline, shadow, local, fill_color, karaoke_sweep)) =
-            super::coverage_key(data, base_transform, baseline_y)
+        let Some(super::run_key::CoverageRun {
+            key,
+            outline,
+            shadow,
+            local,
+            fill_color,
+            karaoke_sweep,
+        }) = super::run_key::coverage_key(data, base_transform, baseline_y)
         else {
             return false;
         };

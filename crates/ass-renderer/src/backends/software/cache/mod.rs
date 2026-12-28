@@ -17,27 +17,9 @@ use tiny_skia::Transform;
 
 mod coverage;
 mod emit;
+mod run_key;
 
-/// Cache key for a text layer's coverage tiles: everything that determines the
-/// rasterized *geometry* (glyph shapes + the position-independent transform +
-/// outline width + shadow offset), but NOT colour, alpha or screen position —
-/// those are applied when the cached tiles are composited, so a layer whose
-/// geometry is unchanged between frames (e.g. `\move`, `\fad`, colour `\t`,
-/// karaoke colour) reuses its tiles instead of re-rasterizing.
-#[cfg(not(feature = "nostd"))]
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct RunCoverageKey {
-    text: String,
-    font: String,
-    size: u32,
-    spacing: u32,
-    bold: bool,
-    italic: bool,
-    outline: Option<(u32, u32)>,
-    shadow: Option<(u32, u32)>,
-    edge_blur: u32,
-    transform: [u32; 6],
-}
+use run_key::RunCoverageKey;
 
 /// Margin in pixels on each side of the text box in a blurred-text tile: room
 /// for the Gaussian tail (three standard deviations), the `\be` padding, the
@@ -124,98 +106,4 @@ std::thread_local! {
     /// that region instead of the whole (4K) frame.
     pub(super) static DIRTY_BBOX: std::cell::RefCell<Option<(i32, i32, i32, i32)>> =
         const { std::cell::RefCell::new(None) };
-}
-
-/// Build the coverage cache key (and extract the outline/shadow paints and the
-/// position-independent transform) for a text layer, or `None` if the layer uses
-/// an effect the coverage path does not handle (blur, clip, opaque box,
-/// underline, strikethrough) and must take the full vector path.
-#[cfg(not(feature = "nostd"))]
-#[allow(clippy::type_complexity)]
-fn coverage_key(
-    data: &crate::pipeline::TextData,
-    base_transform: Transform,
-    baseline_y: f32,
-) -> Option<(
-    RunCoverageKey,
-    Option<([u8; 4], f32, f32)>,
-    Option<([u8; 4], f32, f32)>,
-    Transform,
-    [u8; 4],
-    Option<(f32, [u8; 4])>,
-)> {
-    use crate::pipeline::TextEffect;
-
-    let mut outline: Option<([u8; 4], f32, f32)> = None;
-    let mut shadow: Option<([u8; 4], f32, f32)> = None;
-    let mut bold = false;
-    let mut italic = false;
-    // The fill colour is normally the primary colour. Karaoke leaves the glyph
-    // GEOMETRY unchanged, so it stays cacheable: binary `\k` just flips the whole
-    // syllable's fill colour (primary once sung, else secondary), and swept
-    // `\K`/`\kf` is `karaoke_sweep = (progress, secondary)` — applied at composite
-    // as a secondary base plus a primary fill cropped to the sweep boundary.
-    let mut fill_color = data.color;
-    let mut karaoke_sweep: Option<(f32, [u8; 4])> = None;
-    let mut edge_blur = 0;
-    for effect in &data.effects {
-        match effect {
-            TextEffect::Outline {
-                color,
-                width_x,
-                width_y,
-            } => outline = Some((*color, *width_x, *width_y)),
-            TextEffect::Shadow {
-                color,
-                x_offset,
-                y_offset,
-            } => shadow = Some((*color, *x_offset, *y_offset)),
-            TextEffect::Bold => bold = true,
-            TextEffect::Italic => italic = true,
-            TextEffect::EdgeBlur { radius } => {
-                edge_blur = crate::pipeline::edge_blur::passes(*radius);
-            }
-            TextEffect::Rotation { .. } | TextEffect::Scale { .. } | TextEffect::Shear { .. } => {}
-            TextEffect::Karaoke {
-                progress,
-                style,
-                secondary,
-            } => {
-                if *style == 0 {
-                    fill_color = if *progress > 0.0 {
-                        data.color
-                    } else {
-                        *secondary
-                    };
-                } else {
-                    karaoke_sweep = Some((*progress, *secondary));
-                }
-            }
-            _ => return None,
-        }
-    }
-
-    // Strip the screen translation so the coverage depends only on geometry and
-    // can be reused at any screen position / colour.
-    let local = base_transform.post_translate(-data.x, -baseline_y);
-    let key = RunCoverageKey {
-        text: data.text.clone(),
-        font: data.font_family.clone(),
-        size: data.font_size.to_bits(),
-        spacing: data.spacing.to_bits(),
-        bold,
-        italic,
-        outline: outline.map(|(_, wx, wy)| (wx.to_bits(), wy.to_bits())),
-        shadow: shadow.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
-        edge_blur,
-        transform: [
-            local.sx.to_bits(),
-            local.kx.to_bits(),
-            local.ky.to_bits(),
-            local.sy.to_bits(),
-            local.tx.to_bits(),
-            local.ty.to_bits(),
-        ],
-    };
-    Some((key, outline, shadow, local, fill_color, karaoke_sweep))
 }
