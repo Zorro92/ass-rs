@@ -18,7 +18,7 @@ use tiny_skia::Pixmap;
 /// centre with a soft falloff. Applied to glyph-sized temp pixmaps, so the
 /// per-tap cost stays small.
 pub(crate) fn apply_gaussian_blur(pixmap: &mut Pixmap, sigma: f32) {
-    if sigma <= 0.0 || (sigma * 3.0).ceil() < 1.0 || pixmap.width() == 0 || pixmap.height() == 0 {
+    if sigma <= 0.0 {
         return;
     }
     let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
