@@ -15,38 +15,15 @@ use super::cascade_blur::gaussian_blur_in_place;
 /// frame/PlayRes ratio `s` becomes `sigma = b * s * 2/sqrt(ln 256)` (libass
 /// `blur_radius_scale`, ass_render.c:2539, where `restore_blur` returns the
 /// variance), so `\blur4` at a 1:1 render is sigma ~= 3.4px; `\be` edge
-/// softening uses a gentler factor. A flat box blur would lower the peak and
-/// wash the glyph centre out at larger radii; the Gaussian keeps a bright
-/// centre with a soft falloff. Callers leave an empty margin for the spread.
+/// softening uses a gentler factor. Callers leave an empty margin for the
+/// spread.
+///
+/// The pixmap holds premultiplied colour, so each channel is blurred as it
+/// is: a one-colour shape comes out as that colour times its blurred
+/// coverage, as libass colours its blurred bitmap.
 pub(crate) fn apply_gaussian_blur(pixmap: &mut Pixmap, sigma: f32) {
-    if sigma <= 0.0 {
-        return;
-    }
     let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
-    let data = pixmap.data_mut();
-
-    // Blur in premultiplied space. Blurring straight-alpha RGBA mixes each colour
-    // channel independently of coverage, so a white-on-transparent edge averages
-    // toward black as alpha falls — narrowing and dimming the glow (a `\blur20`
-    // box kept only ~65% of libass's mass). libass blurs coverage, so premultiply
-    // (colour *= alpha) before the passes and un-premultiply after.
-    for px in data.chunks_exact_mut(4) {
-        let a = u32::from(px[3]);
-        px[0] = ((u32::from(px[0]) * a + 127) / 255) as u8;
-        px[1] = ((u32::from(px[1]) * a + 127) / 255) as u8;
-        px[2] = ((u32::from(px[2]) * a + 127) / 255) as u8;
-    }
-
-    gaussian_blur_channels(data, width, height, 4, sigma);
-
-    // Un-premultiply (colour /= alpha) back to straight-alpha RGBA; a fully
-    // transparent pixel (alpha 0) has no colour to restore.
-    for px in data.chunks_exact_mut(4) {
-        let a = u32::from(px[3]);
-        for c in &mut px[0..3] {
-            *c = (u32::from(*c) * 255).checked_div(a).unwrap_or(0).min(255) as u8;
-        }
-    }
+    gaussian_blur_channels(pixmap.data_mut(), width, height, 4, sigma);
 }
 
 /// Apply a Gaussian blur of standard deviation `sigma` to a `width * height`
@@ -126,7 +103,7 @@ mod tests {
     fn rgba_blur_keeps_the_colour_of_a_translucent_area() {
         let mut pixmap = Pixmap::new(5, 5).expect("pixmap");
         for px in pixmap.data_mut().chunks_exact_mut(4) {
-            px.copy_from_slice(&[200, 100, 50, 128]);
+            px.copy_from_slice(&[100, 50, 25, 128]);
         }
         apply_gaussian_blur(&mut pixmap, 1.0);
         let center = &pixmap.data()[48..52];
@@ -134,11 +111,28 @@ mod tests {
             center[3] > 64 && center[3] < 128,
             "edges fade in: {center:?}"
         );
-        for px in pixmap.data().chunks_exact(4).filter(|px| px[3] >= 32) {
-            for (got, want) in px[..3].iter().zip([200u8, 100, 50]) {
-                assert!(got.abs_diff(want) <= 4, "{px:?}");
+        for px in pixmap.data().chunks_exact(4).filter(|px| px[3] >= 64) {
+            let alpha = u32::from(px[3]);
+            for (&got, want) in px[..3].iter().zip([200u32, 100, 50]) {
+                let straight = u32::from(got) * 255 / alpha;
+                assert!(straight.abs_diff(want) <= 6, "{px:?}");
             }
         }
+    }
+
+    #[test]
+    fn blurred_drawing_stays_premultiplied() {
+        let mut pixmap = Pixmap::new(20, 20).expect("pixmap");
+        let square = tiny_skia::Rect::from_xywh(7.0, 7.0, 6.0, 6.0).expect("rect");
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(255, 255, 255, 255);
+        pixmap.fill_rect(square, &paint, tiny_skia::Transform::identity(), None);
+        apply_gaussian_blur(&mut pixmap, 2.0);
+        for px in pixmap.data().chunks_exact(4) {
+            assert!(px[..3].iter().all(|&c| c <= px[3]), "{px:?}");
+        }
+        let edge = &pixmap.data()[4 * (10 * 20 + 3)..4 * (10 * 20 + 4)];
+        assert!(edge[3] > 0 && edge[3] < 128, "the glow fades out: {edge:?}");
     }
 
     #[test]
@@ -149,8 +143,8 @@ mod tests {
         gaussian_blur_channels(&mut mask, 2, 2, 1, -2.0);
         assert_eq!(mask, [0, 255, 0, 0]);
         let mut pixmap = Pixmap::new(1, 1).expect("pixmap");
-        pixmap.data_mut().copy_from_slice(&[200, 100, 50, 3]);
+        pixmap.data_mut().copy_from_slice(&[2, 1, 0, 3]);
         apply_gaussian_blur(&mut pixmap, 0.0);
-        assert_eq!(pixmap.data(), [200, 100, 50, 3]);
+        assert_eq!(pixmap.data(), [2, 1, 0, 3]);
     }
 }
