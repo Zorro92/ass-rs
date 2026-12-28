@@ -3,14 +3,14 @@
 //! ones, paint them in the run's colours and composite the tile at the
 //! baseline.
 
-use std::sync::Arc;
+use std::rc::Rc;
 
 use crate::pipeline::TextData;
 
 use super::super::cache::blur_margin;
 use super::blur_cache::{cached_masks, store_masks, BlurMaskKey};
 use super::blur_layers::{render_blurred_masks, BlurMasks, BlurredTileSpec};
-use super::blur_paint::{paint_blurred, BlurEffects};
+use super::blur_paint::{painted, BlurEffects};
 use super::TextRun;
 
 impl super::super::SoftwareBackend {
@@ -27,14 +27,14 @@ impl super::super::SoftwareBackend {
         let Some(masks) = blurred_masks(data, run, &effects) else {
             return;
         };
-        let Some(pixmap) = paint_blurred(&masks, &effects.colours(data.color)) else {
+        let Some(tile) = painted(&masks, effects.colours(data.color)) else {
             return;
         };
         let origin = (
             data.x + masks.offset.0 as f32,
             run.baseline_y + masks.offset.1 as f32,
         );
-        self.draw_blurred_pixmap(&pixmap, origin, run.clip_mask.as_ref());
+        self.draw_blurred_tile(&tile, origin, run.clip_mask.as_ref());
     }
 }
 
@@ -45,7 +45,7 @@ impl super::super::SoftwareBackend {
 /// colours and screen position; a clip is applied when the painted tile is
 /// composited. `\frx`/`\fry` runs are not cached: the key does not describe
 /// their projection.
-fn blurred_masks(data: &TextData, run: &TextRun, effects: &BlurEffects) -> Option<Arc<BlurMasks>> {
+fn blurred_masks(data: &TextData, run: &TextRun, effects: &BlurEffects) -> Option<Rc<BlurMasks>> {
     let local = run.base_transform.post_translate(-data.x, -run.baseline_y);
     let key = (!has_3d_rotation(data))
         .then(|| BlurMaskKey::new(data, (run.bold, run.italic), effects, local));
@@ -64,9 +64,9 @@ fn blurred_masks(data: &TextData, run: &TextRun, effects: &BlurEffects) -> Optio
         margin,
         local,
     };
-    let masks = Arc::new(render_blurred_masks(run, &spec)?);
+    let masks = Rc::new(render_blurred_masks(run, &spec)?);
     if let Some(key) = key {
-        store_masks(key, Arc::clone(&masks));
+        store_masks(key, Rc::clone(&masks));
     }
     Some(masks)
 }

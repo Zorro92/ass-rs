@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use tiny_skia::Transform;
@@ -13,7 +14,7 @@ use crate::pipeline::{TextData, TextEffect};
 
 use super::super::cache::transform_key;
 use super::blur_layers::BlurMasks;
-use super::blur_paint::{paint_blurred, BlurEffects};
+use super::blur_paint::{painted, BlurEffects, PaintedTile};
 
 /// Masks kept before the cache is dropped wholesale, to bound its memory.
 const MAX_ENTRIES: usize = 512;
@@ -65,17 +66,17 @@ impl BlurMaskKey {
 }
 
 std::thread_local! {
-    static BLUR_MASKS: RefCell<HashMap<BlurMaskKey, Arc<BlurMasks>>> =
+    static BLUR_MASKS: RefCell<HashMap<BlurMaskKey, Rc<BlurMasks>>> =
         RefCell::new(HashMap::new());
 }
 
 /// The cached masks for `key`, if any.
-pub(super) fn cached_masks(key: &BlurMaskKey) -> Option<Arc<BlurMasks>> {
+pub(super) fn cached_masks(key: &BlurMaskKey) -> Option<Rc<BlurMasks>> {
     BLUR_MASKS.with(|cache| cache.borrow().get(key).cloned())
 }
 
 /// Keep `masks` for `key`, dropping the whole cache first when it is full.
-pub(super) fn store_masks(key: BlurMaskKey, masks: Arc<BlurMasks>) {
+pub(super) fn store_masks(key: BlurMaskKey, masks: Rc<BlurMasks>) {
     BLUR_MASKS.with(|cache| {
         let mut map = cache.borrow_mut();
         if map.len() >= MAX_ENTRIES {
@@ -126,27 +127,27 @@ impl super::super::SoftwareBackend {
         let Some(masks) = cached_masks(&BlurMaskKey::new(data, style, &effects, local)) else {
             return false;
         };
-        let Some(pixmap) = paint_blurred(&masks, &effects.colours(data.color)) else {
+        let Some(tile) = painted(&masks, effects.colours(data.color)) else {
             return true;
         };
         let x = data.x + masks.offset.0 as f32;
         let y = baseline_y + masks.offset.1 as f32;
-        let emitting = super::super::cache::EMIT_SINK.with(|sink| sink.borrow().is_some());
-        if emitting {
-            let bitmap = crate::backends::coverage::RenderBitmap::Rgba {
-                width: pixmap.width(),
-                height: pixmap.height(),
-                pixels: Arc::new(pixmap.take()),
+        let emitted = super::super::cache::EMIT_SINK.with(|sink| {
+            let mut sink = sink.borrow_mut();
+            let Some(list) = sink.as_mut() else {
+                return false;
+            };
+            list.push(crate::backends::coverage::RenderBitmap::Rgba {
+                width: tile.width,
+                height: tile.height,
+                pixels: Arc::clone(&tile.data),
                 x: x.round() as i32,
                 y: y.round() as i32,
-            };
-            super::super::cache::EMIT_SINK.with(|sink| {
-                if let Some(list) = sink.borrow_mut().as_mut() {
-                    list.push(bitmap);
-                }
             });
-        } else {
-            self.draw_blurred_pixmap(&pixmap, (x, y), None);
+            true
+        });
+        if !emitted {
+            self.draw_blurred_tile(&tile, (x, y), None);
         }
         true
     }
@@ -154,23 +155,22 @@ impl super::super::SoftwareBackend {
     /// SourceOver-blend a painted blurred tile into the frame at `origin`,
     /// clipped by the frame-sized `clip` mask (which covers the shadow and
     /// border too, as in libass).
-    pub(super) fn draw_blurred_pixmap(
+    pub(super) fn draw_blurred_tile(
         &mut self,
-        pixmap: &tiny_skia::Pixmap,
+        tile: &PaintedTile,
         (x, y): (f32, f32),
         clip: Option<&tiny_skia::Mask>,
     ) {
+        let Some(pixmap) =
+            tiny_skia::PixmapRef::from_bytes(tile.data.as_slice(), tile.width, tile.height)
+        else {
+            return;
+        };
         let paint = tiny_skia::PixmapPaint {
             blend_mode: tiny_skia::BlendMode::SourceOver,
             ..Default::default()
         };
-        self.pixmap.draw_pixmap(
-            0,
-            0,
-            pixmap.as_ref(),
-            &paint,
-            Transform::from_translate(x, y),
-            clip,
-        );
+        self.pixmap
+            .draw_pixmap(0, 0, pixmap, &paint, Transform::from_translate(x, y), clip);
     }
 }

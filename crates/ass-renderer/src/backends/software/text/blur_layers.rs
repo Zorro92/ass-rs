@@ -4,20 +4,21 @@
 //! libass cuts it ([`BlurMasks`], which hold no colour and so can be cached);
 //! only then are they coloured and stacked (shadow, border, fill).
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
-use tiny_skia::{FillRule, Mask, Path, Rect, Transform};
+use tiny_skia::{FillRule, Mask, Path, Transform};
 
 use crate::backends::be_blur;
 use crate::backends::blur::gaussian_blur_channels;
 use crate::backends::coverage::{ops, CoverageTile};
-use crate::backends::geometry::stroke_outline;
+use crate::backends::geometry::{paths_bounds, stroke_outline};
 
 use super::blur_karaoke::SweepSpan;
+use super::blur_paint::{BlurColours, PaintedTile};
 use super::TextRun;
 
-/// What a blurred tile's masks are built from, besides the run's own glyphs
-/// and effects.
+/// What a blurred tile's masks are built from, besides the run's glyphs.
 pub(super) struct BlurredTileSpec {
     /// Keep the border under the fill (an opaque, non-fading fill).
     pub(super) border_under_fill: bool,
@@ -36,7 +37,7 @@ pub(super) struct BlurredTileSpec {
 pub(super) struct BlurMasks {
     /// The shadow, already moved by the shadow offset.
     pub(super) shadow: Option<CoverageTile>,
-    /// The border (the whole bordered glyph, cut unless it stays under the fill).
+    /// The border: the bordered glyph, cut unless it stays under the fill.
     pub(super) outline: Option<CoverageTile>,
     /// The fill: sharp under a border, softened without one.
     pub(super) fill: CoverageTile,
@@ -45,6 +46,8 @@ pub(super) struct BlurMasks {
     /// Offset of the tile's top-left pixel from the run's anchor (its pen start
     /// on the baseline).
     pub(super) offset: (i32, i32),
+    /// The last painting of these masks and its colours.
+    pub(super) painted: RefCell<Option<(BlurColours, Arc<PaintedTile>)>>,
 }
 
 /// Rasterizes the coverage layers of one tile from the run's glyphs.
@@ -108,19 +111,6 @@ fn cut_unless(keep: bool, border: CoverageTile, fill: &CoverageTile) -> Coverage
         return border;
     }
     ops::cut_fill(&(border, 0, 0), &(fill.clone(), 0, 0)).0
-}
-
-/// The smallest rectangle holding every path, or `None` without paths.
-fn paths_bounds(paths: &[Path]) -> Option<Rect> {
-    paths.iter().map(Path::bounds).reduce(|a, b| {
-        Rect::from_ltrb(
-            a.left().min(b.left()),
-            a.top().min(b.top()),
-            a.right().max(b.right()),
-            a.bottom().max(b.bottom()),
-        )
-        .unwrap_or(a)
-    })
 }
 
 /// Build the uncoloured layers of a blurred text run.
@@ -195,5 +185,6 @@ pub(super) fn render_blurred_masks(run: &TextRun, spec: &BlurredTileSpec) -> Opt
         fill,
         span,
         offset,
+        painted: RefCell::new(None),
     })
 }

@@ -1,6 +1,9 @@
 //! Painting a blurred-text tile: the cached, uncoloured layers
 //! ([`BlurMasks`]) are coloured with the run's current colours and stacked
 //! (shadow, border, fill), so a fade or colour change reuses the blurred masks.
+//! The last painting is kept with the masks for frames whose colours stay put.
+
+use std::sync::Arc;
 
 use tiny_skia::Pixmap;
 
@@ -11,6 +14,7 @@ use super::blur_karaoke::karaoke_fill_layers;
 use super::blur_layers::BlurMasks;
 
 /// The colours a blurred tile is painted with.
+#[derive(Clone, Copy, PartialEq)]
 pub(super) struct BlurColours {
     /// Straight RGBA fill colour.
     pub(super) fill: [u8; 4],
@@ -86,10 +90,36 @@ impl BlurEffects {
     }
 }
 
+/// A painted blurred tile: premultiplied RGBA, shared so a bitmap list can
+/// hold it without a copy.
+pub(super) struct PaintedTile {
+    pub(super) data: Arc<Vec<u8>>,
+    pub(super) width: u32,
+    pub(super) height: u32,
+}
+
+/// The masks painted with `colours`, reusing the masks' last painting when
+/// its colours are the same.
+pub(super) fn painted(masks: &BlurMasks, colours: BlurColours) -> Option<Arc<PaintedTile>> {
+    if let Some((last, tile)) = &*masks.painted.borrow() {
+        if *last == colours {
+            return Some(Arc::clone(tile));
+        }
+    }
+    let pixmap = paint_blurred(masks, &colours)?;
+    let tile = Arc::new(PaintedTile {
+        width: pixmap.width(),
+        height: pixmap.height(),
+        data: Arc::new(pixmap.take()),
+    });
+    *masks.painted.borrow_mut() = Some((colours, Arc::clone(&tile)));
+    Some(tile)
+}
+
 /// Colour and stack the masks (shadow, border, fill) into a premultiplied RGBA
 /// tile. Karaoke colours the fill last, after any blur (see
 /// [`karaoke_fill_layers`]).
-pub(super) fn paint_blurred(masks: &BlurMasks, colours: &BlurColours) -> Option<Pixmap> {
+fn paint_blurred(masks: &BlurMasks, colours: &BlurColours) -> Option<Pixmap> {
     let (width, height) = (masks.fill.width, masks.fill.height);
     let mut pixmap = Pixmap::new(width, height)?;
     let layered = [
