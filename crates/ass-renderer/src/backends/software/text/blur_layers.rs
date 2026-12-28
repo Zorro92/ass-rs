@@ -12,6 +12,7 @@ use crate::backends::blur::gaussian_blur_channels;
 use crate::backends::coverage::{composite, ops, CoverageTile};
 use crate::backends::geometry::stroke_outline;
 
+use super::blur_karaoke::{karaoke_fill_layers, SweepSpan};
 use super::TextRun;
 
 /// What a blurred tile is built from, besides the run's own glyphs and effects.
@@ -97,7 +98,8 @@ fn cut_unless(keep: bool, border: CoverageTile, fill: &CoverageTile) -> Coverage
 /// `border_under_fill`, and out of a bordered shadow unless
 /// `shadow_under_fill`; a borderless run casts no shadow without
 /// `shadow_under_fill`. These are libass's `FILTER_FILL_IN_BORDER` and
-/// `FILTER_FILL_IN_SHADOW` rules.
+/// `FILTER_FILL_IN_SHADOW` rules. Karaoke colours the fill last, after any
+/// blur (see [`karaoke_fill_layers`]).
 pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Option<Pixmap> {
     let (width, height) = spec.size;
     let raster = LayerRaster {
@@ -137,10 +139,20 @@ pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Opti
         None => None,
     };
 
+    let ink_left = run
+        .paths
+        .iter()
+        .map(|path| path.bounds().left())
+        .fold(f32::INFINITY, f32::min);
+    let span = SweepSpan {
+        left: margin + ink_left,
+        width: run.shaped.width,
+    };
+    let fills = karaoke_fill_layers(fill, spec.fill, run.karaoke_info, span);
+
     let mut pixmap = Pixmap::new(width, height)?;
-    let layers = [shadow, outline, Some((fill, spec.fill))];
-    for (tile, color) in layers.iter().flatten() {
-        composite(pixmap.data_mut(), width, height, tile, 0, 0, *color);
+    for (tile, color) in [shadow, outline].into_iter().flatten().chain(fills) {
+        composite(pixmap.data_mut(), width, height, &tile, 0, 0, color);
     }
     Some(pixmap)
 }

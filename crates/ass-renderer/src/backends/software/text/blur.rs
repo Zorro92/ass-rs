@@ -52,6 +52,9 @@ impl super::super::SoftwareBackend {
             outline: outline_info.map(|(c, wx, wy)| (wx.to_bits(), wy.to_bits(), c)),
             shadow: shadow_info.map(|(c, x, y)| (c, x.to_bits(), y.to_bits())),
             under_fill: (data.border_under_fill, data.shadow_under_fill),
+            karaoke: run
+                .karaoke_info
+                .map(|(progress, style, secondary)| (progress.to_bits(), style, secondary)),
         });
 
         let cached = cache_key

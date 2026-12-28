@@ -223,6 +223,7 @@ impl super::super::SoftwareBackend {
             outline: outline_info.map(|(c, wx, wy)| (wx.to_bits(), wy.to_bits(), c)),
             shadow: shadow_info.map(|(c, x, y)| (c, x.to_bits(), y.to_bits())),
             under_fill: (data.border_under_fill, data.shadow_under_fill),
+            karaoke: None,
         };
         let Some(tile) = super::BLUR_TILES.with(|c| c.borrow().get(&key).cloned()) else {
             return false;
