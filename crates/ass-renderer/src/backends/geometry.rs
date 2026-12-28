@@ -112,3 +112,16 @@ pub(crate) fn shadow_delta(local: Transform, sx: f32, sy: f32) -> (i32, i32) {
         (sx * local.ky + sy * local.sy).round() as i32,
     )
 }
+
+/// The smallest rectangle holding every path, or `None` without paths.
+pub(crate) fn paths_bounds(paths: &[tiny_skia::Path]) -> Option<tiny_skia::Rect> {
+    paths.iter().map(tiny_skia::Path::bounds).reduce(|a, b| {
+        tiny_skia::Rect::from_ltrb(
+            a.left().min(b.left()),
+            a.top().min(b.top()),
+            a.right().max(b.right()),
+            a.bottom().max(b.bottom()),
+        )
+        .unwrap_or(a)
+    })
+}

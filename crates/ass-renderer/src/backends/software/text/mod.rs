@@ -16,8 +16,10 @@ use crate::pipeline::TextData;
 use crate::utils::RenderError;
 
 mod blur;
+mod blur_cache;
 mod blur_karaoke;
 mod blur_layers;
+mod blur_paint;
 mod decorations;
 mod fills;
 mod prepare;

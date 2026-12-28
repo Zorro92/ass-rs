@@ -13,6 +13,8 @@ use tiny_skia::Pixmap;
 
 mod cache;
 mod dirty;
+#[cfg(not(feature = "nostd"))]
+mod drawing_cache;
 mod text;
 mod vector;
 #[cfg(not(feature = "nostd"))]
