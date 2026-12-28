@@ -106,20 +106,40 @@ fn crop_coverage_columns(
 }
 
 /// Composite cached coverage tiles (shadow, then outline, then fill) onto the
-/// premultiplied buffer at the rounded screen anchor — emits the layer's bitmaps
-/// and blends them in order.
+/// premultiplied `frame`-sized buffer at the run's rounded screen anchor:
+/// emits the layer's bitmaps in the current colours, crops them to the
+/// layer's rectangular clip like libass, and blends them in order.
 #[cfg(not(feature = "nostd"))]
 pub(super) fn composite_cached(
     dst: &mut [u8],
     (pixmap_w, pixmap_h): (u32, u32),
     cached: &super::CachedCoverage,
-    anchor: (i32, i32),
-    colors: super::super::LayerColors,
-    under_fill: super::super::UnderFill,
-    karaoke_sweep: Option<(f32, [u8; 4])>,
+    run: &super::run_key::CoverageRun,
+    data: &crate::pipeline::TextData,
+    baseline_y: f32,
 ) {
-    use crate::backends::coverage::composite_bitmap;
-    let bitmaps = emit_cached(cached, anchor, colors, under_fill, karaoke_sweep);
+    use crate::backends::coverage::{clip::clip_bitmap, composite_bitmap};
+    use crate::backends::geometry::shadow_delta;
+    let shadow = run
+        .shadow
+        .map(|(color, sx, sy)| (color, shadow_delta(run.local, sx, sy)));
+    let mut bitmaps = emit_cached(
+        cached,
+        (data.x.round() as i32, baseline_y.round() as i32),
+        (
+            run.outline.map(|(color, _, _)| color),
+            shadow,
+            run.fill_color,
+        ),
+        (data.border_under_fill, data.shadow_under_fill),
+        run.karaoke_sweep,
+    );
+    if let Some(clip) = run.clip {
+        bitmaps = bitmaps
+            .into_iter()
+            .flat_map(|bitmap| clip_bitmap(bitmap, &clip, (pixmap_w, pixmap_h)))
+            .collect();
+    }
     super::EMIT_SINK.with(|sink| {
         let mut sink = sink.borrow_mut();
         if let Some(sink) = sink.as_mut() {

@@ -19,6 +19,7 @@ use tiny_skia::{Path, PathSegment};
 use crate::backends::raster::Rasterizer;
 
 mod blend;
+pub(crate) mod clip;
 mod composite;
 pub(crate) mod ops;
 

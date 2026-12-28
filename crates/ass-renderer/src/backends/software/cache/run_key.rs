@@ -3,6 +3,8 @@
 
 use tiny_skia::Transform;
 
+use crate::backends::coverage::clip::ClipRect;
+
 /// Cache key for a text layer's coverage tiles: everything that determines the
 /// rasterized *geometry* (glyph shapes + the position-independent transform +
 /// outline width + shadow offset), but NOT colour, alpha or screen position —
@@ -39,12 +41,14 @@ pub(super) struct CoverageRun {
     pub(super) fill_color: [u8; 4],
     /// Swept karaoke `(progress, secondary colour)`.
     pub(super) karaoke_sweep: Option<(f32, [u8; 4])>,
+    /// Rectangular `\clip`/`\iclip`, applied to the composited tiles.
+    pub(super) clip: Option<ClipRect>,
 }
 
 /// Build the coverage cache key (and extract the outline/shadow paints and the
 /// position-independent transform) for a text layer, or `None` if the layer uses
-/// an effect the coverage path does not handle (blur, clip, opaque box,
-/// underline, strikethrough) and must take the full vector path.
+/// an effect the coverage path does not handle (blur, opaque box, underline,
+/// strikethrough) and must take the full vector path.
 #[cfg(not(feature = "nostd"))]
 pub(super) fn coverage_key(
     data: &crate::pipeline::TextData,
@@ -65,6 +69,7 @@ pub(super) fn coverage_key(
     let mut fill_color = data.color;
     let mut karaoke_sweep: Option<(f32, [u8; 4])> = None;
     let mut edge_blur = 0;
+    let mut clip = None;
     for effect in &data.effects {
         match effect {
             TextEffect::Outline {
@@ -97,6 +102,15 @@ pub(super) fn coverage_key(
                 } else {
                     karaoke_sweep = Some((*progress, *secondary));
                 }
+            }
+            TextEffect::Clip {
+                x1,
+                y1,
+                x2,
+                y2,
+                inverse,
+            } => {
+                clip = clip.or(Some(ClipRect::from_corners(*x1, *y1, *x2, *y2, *inverse)));
             }
             _ => return None,
         }
@@ -131,5 +145,6 @@ pub(super) fn coverage_key(
         local,
         fill_color,
         karaoke_sweep,
+        clip,
     })
 }

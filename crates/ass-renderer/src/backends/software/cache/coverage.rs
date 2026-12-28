@@ -3,7 +3,7 @@
 
 use tiny_skia::Transform;
 
-use crate::backends::geometry::{merge_transformed, shadow_delta, stroke_outline};
+use crate::backends::geometry::{merge_transformed, stroke_outline};
 
 /// Rasterize a layer's fill and outline coverage in local space, then apply
 /// `edge_blur` `\be` passes the way libass does: the outline is always
@@ -52,7 +52,7 @@ fn rasterize_run_coverage(
 impl super::super::SoftwareBackend {
     /// Render a text layer from A8 coverage tiles (shadow, outline, fill) and
     /// return `true`, or `false` when the layer uses an effect this fast path
-    /// does not cover (blur, clip, opaque box, underline, strikethrough) so
+    /// does not cover (blur, opaque box, underline, strikethrough) so
     /// the caller falls back to the full vector path.
     ///
     /// `base_transform` already bakes rotation/scale/shear, so the rasterized
@@ -72,37 +72,17 @@ impl super::super::SoftwareBackend {
         base_transform: Transform,
         baseline_y: f32,
     ) -> bool {
-        let Some(super::run_key::CoverageRun {
-            key,
-            outline,
-            shadow,
-            local,
-            fill_color,
-            karaoke_sweep,
-        }) = super::run_key::coverage_key(data, base_transform, baseline_y)
-        else {
+        let Some(run) = super::run_key::coverage_key(data, base_transform, baseline_y) else {
             return false;
         };
-        let shadow_paint = shadow.map(|(c, sx, sy)| (c, shadow_delta(local, sx, sy)));
-        let anchor_x = data.x.round() as i32;
-        let anchor_y = baseline_y.round() as i32;
-        let pixmap_w = self.pixmap.width();
-        let pixmap_h = self.pixmap.height();
+        let frame = (self.pixmap.width(), self.pixmap.height());
         let dst = self.pixmap.data_mut();
         super::RUN_COVERAGE.with(|cache| {
             let map = cache.borrow();
-            let Some(cached) = map.get(&key) else {
+            let Some(cached) = map.get(&run.key) else {
                 return false;
             };
-            super::emit::composite_cached(
-                dst,
-                (pixmap_w, pixmap_h),
-                cached,
-                (anchor_x, anchor_y),
-                (outline.map(|(c, _, _)| c), shadow_paint, fill_color),
-                (data.border_under_fill, data.shadow_under_fill),
-                karaoke_sweep,
-            );
+            super::emit::composite_cached(dst, frame, cached, &run, data, baseline_y);
             true
         })
     }
@@ -118,25 +98,17 @@ impl super::super::SoftwareBackend {
         base_transform: Transform,
         baseline_y: f32,
     ) -> bool {
-        let Some(super::run_key::CoverageRun {
-            key,
-            outline,
-            shadow,
-            local,
-            fill_color,
-            karaoke_sweep,
-        }) = super::run_key::coverage_key(data, base_transform, baseline_y)
-        else {
+        let Some(run) = super::run_key::coverage_key(data, base_transform, baseline_y) else {
             return false;
         };
 
         super::RUN_COVERAGE.with(|cache| {
-            if !cache.borrow().contains_key(&key) {
+            if !cache.borrow().contains_key(&run.key) {
                 let cached = rasterize_run_coverage(
                     paths,
-                    local,
-                    outline.map(|(_, wx, wy)| (wx, wy)),
-                    key.edge_blur,
+                    run.local,
+                    run.outline.map(|(_, wx, wy)| (wx, wy)),
+                    run.key.edge_blur,
                 );
                 let mut map = cache.borrow_mut();
                 // Bound memory: continuously geometry-animated layers produce a
@@ -145,28 +117,15 @@ impl super::super::SoftwareBackend {
                 if map.len() >= 256 {
                     map.clear();
                 }
-                map.insert(key.clone(), cached);
+                map.insert(run.key.clone(), cached);
             }
         });
 
-        let shadow_paint = shadow.map(|(c, sx, sy)| (c, shadow_delta(local, sx, sy)));
-        let anchor_x = data.x.round() as i32;
-        let anchor_y = baseline_y.round() as i32;
-        let pixmap_w = self.pixmap.width();
-        let pixmap_h = self.pixmap.height();
+        let frame = (self.pixmap.width(), self.pixmap.height());
         let dst = self.pixmap.data_mut();
         super::RUN_COVERAGE.with(|cache| {
-            let map = cache.borrow();
-            if let Some(cached) = map.get(&key) {
-                super::emit::composite_cached(
-                    dst,
-                    (pixmap_w, pixmap_h),
-                    cached,
-                    (anchor_x, anchor_y),
-                    (outline.map(|(c, _, _)| c), shadow_paint, fill_color),
-                    (data.border_under_fill, data.shadow_under_fill),
-                    karaoke_sweep,
-                );
+            if let Some(cached) = cache.borrow().get(&run.key) {
+                super::emit::composite_cached(dst, frame, cached, &run, data, baseline_y);
             }
         });
         true
