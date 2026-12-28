@@ -1,4 +1,4 @@
-//! A rectangular `\clip` crops text with hard, whole-pixel edges, as libass
+//! A rectangular `\clip` crops text and drawings with hard, whole-pixel edges, as libass
 //! crops its bitmaps: inside the rectangle the pixels are exactly the
 //! unclipped ones, outside they are empty (and the reverse for `\iclip`).
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
@@ -11,8 +11,12 @@ const W: usize = 640;
 const H: usize = 360;
 
 fn render(tags: &str) -> Vec<u8> {
+    render_line(tags, "Clipped")
+}
+
+fn render_line(tags: &str, body: &str) -> Vec<u8> {
     let text = format!(
-        "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,80,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,2,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{{\\pos(320,180){tags}}}Clipped\n"
+        "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,80,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,2,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{{\\pos(320,180){tags}}}{body}\n"
     );
     let script = Script::parse(&text).expect("parse");
     let mut renderer =
@@ -63,4 +67,12 @@ fn an_inverse_clip_keeps_exactly_the_pixels_outside_it() {
     let full = render("");
     let clipped = render(r"\iclip(250,160,390,200)");
     assert_cropped(&full, &clipped, |at| !inside(at, (250, 160, 390, 200)));
+}
+
+#[test]
+fn a_clip_crops_a_drawing_the_same_way() {
+    let shape = r"m 0 0 b 80 -40 160 40 240 0 l 240 90 b 160 130 80 50 0 90";
+    let full = render_line(r"\p1", shape);
+    let clipped = render_line(r"\clip(250.6,160,330,195.5)\p1", shape);
+    assert_cropped(&full, &clipped, |at| inside(at, (251, 160, 330, 196)));
 }

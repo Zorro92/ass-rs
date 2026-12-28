@@ -66,6 +66,11 @@ impl super::SoftwareBackend {
             (b.bottom() + margin).ceil() as i32,
         ));
 
+        #[cfg(not(feature = "nostd"))]
+        if self.draw_cached_drawing(data, path) {
+            return Ok(());
+        }
+
         let clip_mask = self.vector_clip_mask(data.clip);
 
         let mut paint = tiny_skia::Paint::default();
