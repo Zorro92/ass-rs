@@ -40,18 +40,33 @@ fn expand(p1: i16, z0: i16, n1: i16) -> (i16, i16) {
     )
 }
 
-/// One output of the main filter: `center` plus the weighted differences of
-/// its neighbours `at(-t)` and `at(t)` for `t` in `1..=param.len()`.
-fn main_tap(center: i16, param: &[i16], at: impl Fn(usize) -> (i16, i16)) -> i16 {
-    let mut acc: i32 = 0x8000;
+/// One row of the main filter: `center` plus, for each tap `t`, the weight
+/// `param[t - 1]` times the differences of `side(t)` (the rows `t` before and
+/// after) from it, rounded like libass. Written as whole-row loops so they
+/// vectorize; the sum of the two products equals libass's two-step sum.
+fn main_row<'a>(
+    center: &[i16],
+    param: &[i16],
+    acc: &mut Vec<i32>,
+    side: impl Fn(usize) -> (&'a [i16], &'a [i16]),
+    out: &mut Vec<i16>,
+) {
+    acc.clear();
+    acc.resize(center.len(), 0x8000);
     for (t, &weight) in (1..).zip(param) {
         let weight = i32::from(weight);
-        let (left, right) = at(t);
-        acc = acc
-            .wrapping_add(i32::from(left.wrapping_sub(center)).wrapping_mul(weight))
-            .wrapping_add(i32::from(right.wrapping_sub(center)).wrapping_mul(weight));
+        let (before, after) = side(t);
+        for (((sum, &c), &b), &a) in acc.iter_mut().zip(center).zip(before).zip(after) {
+            let diff = i32::from(b.wrapping_sub(c)) + i32::from(a.wrapping_sub(c));
+            *sum = sum.wrapping_add(diff.wrapping_mul(weight));
+        }
     }
-    center.wrapping_add((acc >> 16) as i16)
+    out.extend(
+        center
+            .iter()
+            .zip(acc.iter())
+            .map(|(&c, &sum)| c.wrapping_add((sum >> 16) as i16)),
+    );
 }
 
 /// Zeros kept on each side of a row, enough for every horizontal filter.
@@ -140,22 +155,34 @@ pub(super) fn expand_vert(src: &Plane) -> Plane {
 
 pub(super) fn blur_horz(src: &Plane, param: &[i16]) -> Plane {
     let n = param.len();
-    map_rows(src, src.width + 2 * n, |row, x| {
-        let c = PAD + x - n;
-        main_tap(row[c], param, |t| (row[c - t], row[c + t]))
-    })
+    let width = src.width + 2 * n;
+    let mut padded = vec![0; src.width + 2 * PAD];
+    let mut acc = Vec::with_capacity(width);
+    let mut data = Vec::with_capacity(width * src.height);
+    for row in src.data.chunks_exact(src.width.max(1)).take(src.height) {
+        padded[PAD..PAD + src.width].copy_from_slice(row);
+        let start = PAD - n;
+        let line = |offset: usize| &padded[offset..offset + width];
+        main_row(
+            line(start),
+            param,
+            &mut acc,
+            |t| (line(start - t), line(start + t)),
+            &mut data,
+        );
+    }
+    plane(width, src.height, data)
 }
 
 pub(super) fn blur_vert(src: &Plane, param: &[i16]) -> Plane {
     let n = param.len();
     let zero = vec![0; src.width];
     let height = src.height + 2 * n;
+    let mut acc = Vec::with_capacity(src.width);
     let mut data = Vec::with_capacity(src.width * height);
     for y in 0..height {
         let r: [&[i16]; 17] = rows(src, &zero, y as isize - 2 * n as isize);
-        data.extend(
-            (0..src.width).map(|x| main_tap(r[n][x], param, |t| (r[n - t][x], r[n + t][x]))),
-        );
+        main_row(r[n], param, &mut acc, |t| (r[n - t], r[n + t]), &mut data);
     }
     plane(src.width, height, data)
 }
