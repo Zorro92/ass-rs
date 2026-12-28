@@ -88,7 +88,7 @@ impl super::super::SoftwareBackend {
             let Some(cached) = map.get(&key) else {
                 return false;
             };
-            super::blur_tile::composite_cached(
+            super::emit::composite_cached(
                 dst,
                 (pixmap_w, pixmap_h),
                 cached,
@@ -146,7 +146,7 @@ impl super::super::SoftwareBackend {
         super::RUN_COVERAGE.with(|cache| {
             let map = cache.borrow();
             if let Some(cached) = map.get(&key) {
-                super::blur_tile::composite_cached(
+                super::emit::composite_cached(
                     dst,
                     (pixmap_w, pixmap_h),
                     cached,

@@ -150,13 +150,11 @@ impl super::super::SoftwareBackend {
             return Ok(None);
         }
 
-        // Fast path for blurred text whose bitmap is already cached: composite it
-        // and skip the font lookup + glyph-path build entirely. On a blur-cache hit
-        // those paths are unused (the blur branch just composites the cached tile),
-        // so this is bit-identical — it just avoids the per-call font parse and
-        // outline build, the dominant cost of the recurring blurred credit glyphs.
+        // Fast path for blurred text whose masks are already cached: paint and
+        // composite them, skipping the font lookup and glyph-path build, which
+        // the blur pass would not use on a hit either.
         #[cfg(not(feature = "nostd"))]
-        if rot3d.is_none() && self.blur_tile_hit(data, (bold, italic), base_transform, baseline_y) {
+        if rot3d.is_none() && self.blur_mask_hit(data, (bold, italic), base_transform, baseline_y) {
             return Ok(None);
         }
 

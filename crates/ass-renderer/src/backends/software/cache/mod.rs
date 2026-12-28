@@ -1,22 +1,22 @@
-//! Coverage- and blur-tile caches for the software backend.
+//! Coverage-tile cache for the software backend.
 //!
-//! A text layer's rasterized geometry (glyph coverage, outline coverage) and its
-//! pre-composited blurred bitmap are position- and (for coverage) colour-
-//! independent, so they are cached per-thread and reused across frames. This is
+//! A text layer's rasterized geometry (glyph coverage, outline coverage) is
+//! position- and colour-independent, so it is cached per-thread and reused
+//! across frames (blurred text keeps its own mask cache, in `text::blur_cache`). This is
 //! what makes geometry-static animated layers (`\move`, `\fad`, colour `\t`,
 //! karaoke colour) nearly free: the per-frame work collapses to a composite. The
 //! `EMIT_SINK`/`DIRTY_BBOX` thread-locals carry the bitmap-list render mode so the
 //! cached tiles can be emitted as positioned bitmaps instead of blended.
 
 #[cfg(feature = "nostd")]
-use alloc::{sync::Arc, vec::Vec};
+use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
-use std::{sync::Arc, vec::Vec};
+use std::vec::Vec;
 
 use tiny_skia::Transform;
 
-mod blur_tile;
 mod coverage;
+mod emit;
 
 /// Cache key for a text layer's coverage tiles: everything that determines the
 /// rasterized *geometry* (glyph shapes + the position-independent transform +
@@ -37,34 +37,6 @@ struct RunCoverageKey {
     shadow: Option<(u32, u32)>,
     edge_blur: u32,
     transform: [u32; 6],
-}
-
-/// Cache key for a blurred text layer's pre-composited bitmap. The `\blur` branch
-/// rasterizes shadow + outline + fill into a temp pixmap and box-blurs it; that
-/// result depends only on the glyph outlines, the blur radius and the baked
-/// colours — NOT screen position (applied at composite). So the recurring letters
-/// of blurred credit text reuse one rasterized+blurred bitmap, as libass does.
-/// Colours are part of the key because they are baked into the bitmap.
-#[cfg(not(feature = "nostd"))]
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub(super) struct BlurTileKey {
-    pub(super) text: String,
-    pub(super) font: String,
-    pub(super) size: u32,
-    pub(super) spacing: u32,
-    pub(super) bold: bool,
-    pub(super) italic: bool,
-    pub(super) blur: u32,
-    pub(super) edge_blur: u32,
-    pub(super) fill: [u8; 4],
-    pub(super) outline: Option<(u32, u32, [u8; 4])>,
-    pub(super) shadow: Option<([u8; 4], u32, u32)>,
-    /// Whether the border and the shadow keep the area under the fill.
-    pub(super) under_fill: (bool, bool),
-    /// Karaoke `(progress bits, style, secondary colour)`, baked into the fill.
-    pub(super) karaoke: Option<(u32, u8, [u8; 4])>,
-    /// The glyphs' local scale, rotation and shear (see [`transform_key`]).
-    pub(super) transform: [u32; 6],
 }
 
 /// Margin in pixels on each side of the text box in a blurred-text tile: room
@@ -95,18 +67,6 @@ pub(super) fn transform_key(transform: Transform) -> [u32; 6] {
         transform.ty,
     ]
     .map(f32::to_bits)
-}
-
-/// A cached blurred-text bitmap: premultiplied RGBA. The pixels live in an `Arc`
-/// so a cache hit can emit them as a [`RenderBitmap::Rgba`] with a cheap clone.
-#[cfg(not(feature = "nostd"))]
-pub(super) struct BlurTile {
-    pub(super) data: Arc<Vec<u8>>,
-    pub(super) width: u32,
-    pub(super) height: u32,
-    /// Offset of the top-left pixel from the run's anchor (its pen start on
-    /// the baseline).
-    pub(super) offset: (i32, i32),
 }
 
 /// Rasterized coverage tiles for one text layer, in position-independent local
@@ -151,11 +111,6 @@ impl CachedCoverage {
 #[cfg(not(feature = "nostd"))]
 std::thread_local! {
     static RUN_COVERAGE: std::cell::RefCell<std::collections::HashMap<RunCoverageKey, CachedCoverage>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-
-    /// Per-thread cache of blurred text bitmaps (see [`BlurTileKey`]), persistent
-    /// across frames so recurring blurred glyphs are rasterized+blurred once.
-    pub(super) static BLUR_TILES: std::cell::RefCell<std::collections::HashMap<BlurTileKey, std::sync::Arc<BlurTile>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
 
     /// When `Some`, coverage-path layers append their bitmaps here instead of

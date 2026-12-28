@@ -1,24 +1,24 @@
 //! Layered rasterization of a blurred-text tile, as libass builds it: the
 //! fill, the bordered glyph and the shadow are rasterized as separate coverage
-//! masks, softened with `\blur` and `\be`, have the fill cut out where libass
-//! cuts it, and are only then coloured and stacked (shadow, border, fill).
+//! masks, softened with `\blur` and `\be`, and have the fill cut out where
+//! libass cuts it ([`BlurMasks`], which hold no colour and so can be cached);
+//! only then are they coloured and stacked (shadow, border, fill).
 
 use std::sync::Arc;
 
-use tiny_skia::{FillRule, Mask, Path, Pixmap, Rect, Transform};
+use tiny_skia::{FillRule, Mask, Path, Rect, Transform};
 
 use crate::backends::be_blur;
 use crate::backends::blur::gaussian_blur_channels;
-use crate::backends::coverage::{composite, ops, CoverageTile};
+use crate::backends::coverage::{ops, CoverageTile};
 use crate::backends::geometry::stroke_outline;
 
-use super::blur_karaoke::{karaoke_fill_layers, SweepSpan};
+use super::blur_karaoke::SweepSpan;
 use super::TextRun;
 
-/// What a blurred tile is built from, besides the run's own glyphs and effects.
+/// What a blurred tile's masks are built from, besides the run's own glyphs
+/// and effects.
 pub(super) struct BlurredTileSpec {
-    /// Straight RGBA fill colour.
-    pub(super) fill: [u8; 4],
     /// Keep the border under the fill (an opaque, non-fading fill).
     pub(super) border_under_fill: bool,
     /// Keep the shadow under the fill (a fill that is not fully transparent).
@@ -31,9 +31,19 @@ pub(super) struct BlurredTileSpec {
     pub(super) local: Transform,
 }
 
-/// A blurred tile and the offset of its top-left pixel from the run's anchor.
-pub(super) struct BlurredTile {
-    pub(super) pixmap: Pixmap,
+/// The uncoloured layers of a blurred tile: each a tile-sized coverage mask,
+/// already softened and cut, plus where the tile sits.
+pub(super) struct BlurMasks {
+    /// The shadow, already moved by the shadow offset.
+    pub(super) shadow: Option<CoverageTile>,
+    /// The border (the whole bordered glyph, cut unless it stays under the fill).
+    pub(super) outline: Option<CoverageTile>,
+    /// The fill: sharp under a border, softened without one.
+    pub(super) fill: CoverageTile,
+    /// Where a karaoke sweep runs across the fill.
+    pub(super) span: SweepSpan,
+    /// Offset of the tile's top-left pixel from the run's anchor (its pen start
+    /// on the baseline).
     pub(super) offset: (i32, i32),
 }
 
@@ -113,7 +123,7 @@ fn paths_bounds(paths: &[Path]) -> Option<Rect> {
     })
 }
 
-/// Build the premultiplied RGBA tile of a blurred text run.
+/// Build the uncoloured layers of a blurred text run.
 ///
 /// The glyphs are scaled, rotated and sheared with `spec.local` before they
 /// are stroked, blurred and offset by the shadow, so the border keeps its
@@ -124,9 +134,8 @@ fn paths_bounds(paths: &[Path]) -> Option<Rect> {
 /// `border_under_fill`, and out of a bordered shadow unless
 /// `shadow_under_fill`; a borderless run casts no shadow without
 /// `shadow_under_fill`. These are libass's `FILTER_FILL_IN_BORDER` and
-/// `FILTER_FILL_IN_SHADOW` rules. Karaoke colours the fill last, after any
-/// blur (see [`karaoke_fill_layers`]).
-pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Option<BlurredTile> {
+/// `FILTER_FILL_IN_SHADOW` rules.
+pub(super) fn render_blurred_masks(run: &TextRun, spec: &BlurredTileSpec) -> Option<BlurMasks> {
     let paths: Vec<Path> = run
         .paths
         .iter()
@@ -153,39 +162,38 @@ pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Opti
     } else {
         raster.softened(origin, None)?
     };
-    let shadow = run.shadow_info.and_then(|(color, sx, sy)| {
+    let shadow = run.shadow_info.and_then(|(_, sx, sy)| {
         let shifted = origin.post_translate(sx, sy);
-        let tile = match border {
+        match border {
             Some(_) => {
                 let shadow = raster.softened(shifted, border)?;
-                cut_unless(spec.shadow_under_fill, shadow, &raster.sharp(shifted)?)
+                Some(cut_unless(
+                    spec.shadow_under_fill,
+                    shadow,
+                    &raster.sharp(shifted)?,
+                ))
             }
-            None if spec.shadow_under_fill => raster.softened(shifted, None)?,
-            None => return None,
-        };
-        Some((tile, color))
+            None if spec.shadow_under_fill => raster.softened(shifted, None),
+            None => None,
+        }
     });
-    let outline = match run.outline_info {
-        Some((color, _, _)) => Some((
-            cut_unless(
-                spec.border_under_fill,
-                raster.softened(origin, border)?,
-                &fill,
-            ),
-            color,
+    let outline = match border {
+        Some(_) => Some(cut_unless(
+            spec.border_under_fill,
+            raster.softened(origin, border)?,
+            &fill,
         )),
         None => None,
     };
-
     let span = SweepSpan {
         left: bounds.left() - offset.0 as f32,
         width: run.shaped.width * spec.local.sx.hypot(spec.local.ky),
     };
-    let fills = karaoke_fill_layers(fill, spec.fill, run.karaoke_info, span);
-
-    let mut pixmap = Pixmap::new(width, height)?;
-    for (tile, color) in [shadow, outline].into_iter().flatten().chain(fills) {
-        composite(pixmap.data_mut(), width, height, &tile, 0, 0, color);
-    }
-    Some(BlurredTile { pixmap, offset })
+    Some(BlurMasks {
+        shadow,
+        outline,
+        fill,
+        span,
+        offset,
+    })
 }
