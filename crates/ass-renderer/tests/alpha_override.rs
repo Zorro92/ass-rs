@@ -84,3 +84,25 @@ fn transformed_alpha_starts_from_each_current_alpha() {
         [255, 128, 255]
     );
 }
+
+#[test]
+fn event_tags_read_alpha_into_every_colour() {
+    use ass_renderer::pipeline::tag_processor::process_event_tags;
+    let (tags, _) = process_event_tags(r"{\1a&HFF&\alpha&H80&}x", None).expect("tags");
+    let colors = tags.colors;
+    let alphas = [colors.alpha1, colors.alpha2, colors.alpha3, colors.alpha4];
+    assert_eq!(alphas, [Some(127); 4]);
+}
+
+#[test]
+fn transforms_read_colour_alphas_and_colours() {
+    use ass_renderer::pipeline::transform::{AnimatableTag, TransformAnimation};
+    let animation = TransformAnimation::parse(r"(\2a&H80&\4c&HFF0000&)").expect("transform");
+    assert!(matches!(
+        animation.target_tags.as_slice(),
+        [
+            AnimatableTag::SecondaryAlpha(127),
+            AnimatableTag::ShadowColor([0, 0, 255, _])
+        ]
+    ));
+}
