@@ -33,19 +33,18 @@ pub(super) fn unpack(src: &[u8], width: usize, height: usize) -> Plane {
 
 /// Back to 8-bit coverage with libass's 2x2 ordered dither (`stripe_pack`).
 pub(super) fn pack(src: &Plane) -> Vec<u8> {
-    src.data
-        .iter()
-        .enumerate()
-        .map(|(i, &v)| {
-            let (x, y) = (i % src.width, i / src.width);
-            let dither = match (y % 2, x % 2) {
-                (0, 0) => 8,
-                (0, _) => 40,
-                (_, 0) => 56,
-                _ => 24,
-            };
+    let dither_row = |left: i32, right: i32| -> Vec<i32> {
+        (0..src.width)
+            .map(|x| if x % 2 == 0 { left } else { right })
+            .collect()
+    };
+    let dither = [dither_row(8, 40), dither_row(56, 24)];
+    let mut out = Vec::with_capacity(src.data.len());
+    for (y, row) in src.data.chunks_exact(src.width.max(1)).enumerate() {
+        out.extend(row.iter().zip(&dither[y % 2]).map(|(&v, &dither)| {
             let v = i32::from(v);
             (((v - (v >> 8) + dither) as u16) >> 6) as u8
-        })
-        .collect()
+        }));
+    }
+    out
 }
