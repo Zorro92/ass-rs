@@ -6,13 +6,16 @@
 //! direction, splits it into runs of one embedding level, shapes each run in
 //! its own direction and reorders the runs for display. Numbers inside
 //! right-to-left text therefore keep their left-to-right order, and
-//! right-to-left words inside left-to-right text are reversed in place. The
-//! style runs themselves stay in logical order, so this module only works on
-//! the text of one run.
+//! right-to-left words inside left-to-right text are reversed in place.
+//! libass pairs brackets only when a player turns on its incompatible
+//! extensions, so brackets here resolve like any other neutral character.
+//! The style runs themselves stay in logical order, so this module only works
+//! on the text of one run.
 
 use core::ops::Range;
 
-use unicode_bidi::{BidiInfo, Level};
+use unicode_bidi::data_source::BidiMatchedOpeningBracket;
+use unicode_bidi::{BidiClass, BidiDataSource, BidiInfo, HardcodedBidiData, Level};
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
@@ -28,11 +31,24 @@ pub(super) struct DirectionalRun {
     pub(super) rtl: bool,
 }
 
+/// Unicode's bidi classes, without bracket pairs.
+struct UnpairedBrackets;
+
+impl BidiDataSource for UnpairedBrackets {
+    fn bidi_class(&self, c: char) -> BidiClass {
+        HardcodedBidiData.bidi_class(c)
+    }
+
+    fn bidi_matched_opening_bracket(&self, _: char) -> Option<BidiMatchedOpeningBracket> {
+        None
+    }
+}
+
 /// Split `text` into directional runs in display order (left to right on
 /// screen), resolving it with a left-to-right base direction. Returns `None`
 /// when the text has no right-to-left part, so it can be shaped as one run.
 pub(super) fn visual_runs(text: &str) -> Option<Vec<DirectionalRun>> {
-    let info = BidiInfo::new(text, Some(Level::ltr()));
+    let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, Some(Level::ltr()));
     if !info.has_rtl() {
         return None;
     }
@@ -87,6 +103,15 @@ mod tests {
             pieces("שלום world"),
             vec![("שלום", true), (" world", false)],
             "a line that starts right to left still lays out left to right"
+        );
+    }
+
+    #[test]
+    fn brackets_resolve_without_pairing() {
+        assert_eq!(
+            pieces("ب (ج)"),
+            vec![("ب (ج", true), (")", false)],
+            "the closing bracket takes the base direction at the end of the line"
         );
     }
 }

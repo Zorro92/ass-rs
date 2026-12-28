@@ -9,6 +9,29 @@ pub(super) type Name<'a> = (u16, u16, u16, &'a [u8]);
 /// Build a font with `glyphs` empty glyphs whose advances are 100, 200, …,
 /// and the given format-4 character maps and name records.
 pub(super) fn build(glyphs: u16, cmaps: &[Cmap<'_>], names: &[Name<'_>]) -> Vec<u8> {
+    build_with_charset(glyphs, cmaps, names, None)
+}
+
+/// Like [`build`], with an OS/2 table whose `fsSelection` high byte is
+/// `charset` when one is given.
+pub(super) fn build_with_charset(
+    glyphs: u16,
+    cmaps: &[Cmap<'_>],
+    names: &[Name<'_>],
+    charset: Option<u8>,
+) -> Vec<u8> {
+    build_with_boxes(glyphs, cmaps, names, charset, &[])
+}
+
+/// Like [`build_with_charset`], where glyph `i` is a rectangle with corners
+/// `boxes[i]` (`x_min, y_min, x_max, y_max`) when that box is not empty.
+pub(super) fn build_with_boxes(
+    glyphs: u16,
+    cmaps: &[Cmap<'_>],
+    names: &[Name<'_>],
+    charset: Option<u8>,
+    boxes: &[[i16; 4]],
+) -> Vec<u8> {
     let mut head = vec![0u8; 54];
     head[..4].copy_from_slice(&[0, 1, 0, 0]);
     head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
@@ -23,10 +46,13 @@ pub(super) fn build(glyphs: u16, cmaps: &[Cmap<'_>], names: &[Name<'_>]) -> Vec<
     let hmtx: Vec<u8> = (1..=glyphs)
         .flat_map(|g| [(g * 100).to_be_bytes(), [0, 0]].concat())
         .collect();
-    let loca = vec![0u8; 2 * (usize::from(glyphs) + 1)];
-    let tables = [
+    let (glyf, loca) = outlines(glyphs, boxes);
+    let mut os2 = vec![0u8; 78];
+    os2[62] = charset.unwrap_or(0);
+    let mut tables = vec![
+        (*b"OS/2", os2),
         (*b"cmap", cmap(cmaps)),
-        (*b"glyf", vec![0u8; 4]),
+        (*b"glyf", glyf),
         (*b"head", head),
         (*b"hhea", hhea),
         (*b"hmtx", hmtx),
@@ -34,6 +60,9 @@ pub(super) fn build(glyphs: u16, cmaps: &[Cmap<'_>], names: &[Name<'_>]) -> Vec<
         (*b"maxp", maxp),
         (*b"name", name(names)),
     ];
+    if charset.is_none() {
+        tables.remove(0);
+    }
     let mut font = vec![0, 1, 0, 0];
     font.extend(u16::try_from(tables.len()).unwrap_or(0).to_be_bytes());
     font.extend([0u8; 6]);
@@ -52,6 +81,26 @@ pub(super) fn build(glyphs: u16, cmaps: &[Cmap<'_>], names: &[Name<'_>]) -> Vec<
     }
     font.extend(data);
     font
+}
+
+/// `glyf` and short `loca` tables with one rectangle per non-empty box.
+fn outlines(glyphs: u16, boxes: &[[i16; 4]]) -> (Vec<u8>, Vec<u8>) {
+    let mut glyf: Vec<u8> = Vec::new();
+    let mut loca: Vec<u8> = Vec::new();
+    for glyph in 0..usize::from(glyphs) {
+        loca.extend(u16::try_from(glyf.len() / 2).unwrap_or(0).to_be_bytes());
+        let Some(&[x0, y0, x1, y1]) = boxes.get(glyph).filter(|b| b[2] > b[0]) else {
+            continue;
+        };
+        let words = [1, x0, y0, x1, y1, 3, 0];
+        glyf.extend(words.iter().flat_map(|word| word.to_be_bytes()));
+        glyf.extend([1u8; 4]);
+        let deltas = [x0, x1 - x0, 0, x0 - x1, y0, 0, y1 - y0, 0];
+        glyf.extend(deltas.iter().flat_map(|delta| delta.to_be_bytes()));
+    }
+    loca.extend(u16::try_from(glyf.len() / 2).unwrap_or(0).to_be_bytes());
+    glyf.resize(glyf.len().max(4), 0);
+    (glyf, loca)
 }
 
 fn cmap(cmaps: &[Cmap<'_>]) -> Vec<u8> {

@@ -1,6 +1,10 @@
 //! Text shaping module using rustybuzz
 
 mod aliases;
+mod arabic_charset;
+mod arabic_forms;
+mod arabic_joining;
+mod arabic_pua;
 mod bidi;
 mod charmap;
 mod encodings;
@@ -10,7 +14,9 @@ mod fallback;
 mod font_metrics;
 mod font_select;
 mod glyph_renderer;
+mod legacy_layout;
 mod legacy_names;
+mod mark_position;
 mod shape;
 mod sized_face;
 #[cfg(test)]
