@@ -8,13 +8,13 @@
 
 mod coeff;
 mod filters;
+mod plane;
 #[cfg(test)]
 mod tests;
 
 use coeff::find_best_method;
-use filters::{
-    blur_horz, blur_vert, expand_horz, expand_vert, pack, shrink_horz, shrink_vert, unpack,
-};
+use filters::{blur_horz, blur_vert, expand_horz, expand_vert, shrink_horz, shrink_vert};
+use plane::{pack, unpack};
 
 /// A blurred A8 bitmap, larger than its source by the blur's spread.
 #[derive(Debug, PartialEq, Eq)]
