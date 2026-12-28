@@ -7,8 +7,8 @@ use tiny_skia::Transform;
 use crate::pipeline::TextData;
 
 #[cfg(not(feature = "nostd"))]
-use super::super::cache::{blur_margin, BlurTile, BlurTileKey, BLUR_TILES};
-use super::blur_layers::{render_blurred_tile, BlurredTileSpec};
+use super::super::cache::{blur_margin, transform_key, BlurTile, BlurTileKey, BLUR_TILES};
+use super::blur_layers::{render_blurred_tile, BlurredTile, BlurredTileSpec};
 use super::TextRun;
 
 impl super::super::SoftwareBackend {
@@ -17,29 +17,30 @@ impl super::super::SoftwareBackend {
     pub(super) fn draw_blurred_text(&mut self, data: &TextData, run: &TextRun) {
         let radius = run.blur_radius.unwrap_or(0.0);
         let edge_blur = run.edge_blur;
-        let shaped = &run.shaped;
         let clip_mask = run.clip_mask.as_ref();
         let outline_info = run.outline_info;
         let shadow_info = run.shadow_info;
         let baseline_y = run.baseline_y;
 
-        // Create a temporary pixmap for blurred text. The padding must contain
-        // the full Gaussian kernel (~3*sigma), the \be spread, the border and
-        // the shadow offset, or they are clipped at the pixmap edge.
+        // The tile's margin must contain the full Gaussian kernel (~3*sigma),
+        // the \be spread, the border and the shadow offset, or they are
+        // clipped at the tile edge.
         let blur_size = blur_margin(
             radius,
             edge_blur,
             outline_info.map(|(_, wx, wy)| (wx, wy)),
             shadow_info.map(|(_, x, y)| (x, y)),
         );
-        let text_width = (shaped.width + blur_size as f32 * 2.0).ceil() as u32;
-        let text_height = (shaped.height + blur_size as f32 * 2.0).ceil() as u32;
+        let local = run.base_transform.post_translate(-data.x, -baseline_y);
 
-        // The blurred bitmap is a pure function of the glyph outlines, blur
-        // radius and baked colours (screen position is applied at composite),
-        // so identical blurred glyphs reuse one bitmap. Clipped layers are
-        // not cached; their clip is applied when the bitmap is composited.
-        let cache_key = clip_mask.is_none().then(|| BlurTileKey {
+        // The blurred bitmap is a pure function of the glyph outlines, their
+        // local transform, the blur radius and the baked colours (screen
+        // position is applied at composite), so identical blurred glyphs
+        // reuse one bitmap. Clipped layers are not cached (their clip is
+        // applied when the bitmap is composited), nor are `\frx`/`\fry`
+        // layers, whose projection the key does not describe.
+        let cacheable = clip_mask.is_none() && !has_3d_rotation(data);
+        let cache_key = cacheable.then(|| BlurTileKey {
             text: data.text.clone(),
             font: data.font_family.clone(),
             size: data.font_size.to_bits(),
@@ -55,6 +56,7 @@ impl super::super::SoftwareBackend {
             karaoke: run
                 .karaoke_info
                 .map(|(progress, style, secondary)| (progress.to_bits(), style, secondary)),
+            transform: transform_key(local),
         });
 
         let cached = cache_key
@@ -63,20 +65,21 @@ impl super::super::SoftwareBackend {
 
         let tile = if cached.is_some() {
             cached
-        } else if let Some(temp_pixmap) = render_blurred_tile(
+        } else if let Some(BlurredTile { pixmap, offset }) = render_blurred_tile(
             run,
             &BlurredTileSpec {
                 fill: data.color,
                 border_under_fill: data.border_under_fill,
                 shadow_under_fill: data.shadow_under_fill,
                 margin: blur_size,
-                size: (text_width, text_height),
+                local,
             },
         ) {
             let tile = std::sync::Arc::new(BlurTile {
-                data: std::sync::Arc::new(temp_pixmap.data().to_vec()),
-                width: text_width,
-                height: text_height,
+                data: std::sync::Arc::new(pixmap.data().to_vec()),
+                width: pixmap.width(),
+                height: pixmap.height(),
+                offset,
             });
             if let Some(key) = cache_key {
                 BLUR_TILES.with(|c| {
@@ -101,12 +104,11 @@ impl super::super::SoftwareBackend {
             if let Some(pixref) =
                 tiny_skia::PixmapRef::from_bytes(tile.data.as_slice(), tile.width, tile.height)
             {
-                // The baseline sits at `blur_size + ascent` inside the tile
-                // (see temp_transform), so offset the composite to land that
-                // baseline back on `baseline_y`.
+                // The tile's offset is relative to the run's anchor, its pen
+                // start on the baseline.
                 let blend_transform = Transform::from_translate(
-                    data.x - blur_size as f32,
-                    baseline_y - blur_size as f32 - shaped.ascent,
+                    data.x + tile.offset.0 as f32,
+                    baseline_y + tile.offset.1 as f32,
                 );
                 let paint = tiny_skia::PixmapPaint {
                     blend_mode: tiny_skia::BlendMode::SourceOver,
@@ -120,4 +122,12 @@ impl super::super::SoftwareBackend {
             }
         }
     }
+}
+
+/// Whether the run has an `\frx`/`\fry` rotation, whose glyphs are projected
+/// rather than placed with an affine transform.
+fn has_3d_rotation(data: &TextData) -> bool {
+    data.effects.iter().any(|effect| {
+        matches!(effect, crate::pipeline::TextEffect::Rotation { x, y, .. } if *x != 0.0 || *y != 0.0)
+    })
 }

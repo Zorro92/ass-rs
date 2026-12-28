@@ -73,18 +73,20 @@ fn blurred_fill_sweep_splits_the_colours() {
 /// about half the side bearings), not left of it.
 #[test]
 fn blurred_fill_sweep_splits_from_the_leftmost_ink() {
-    let solid = solid_colours(&render(r"{\blur2\kf200}HIM", 100));
-    let left = solid.iter().map(|&(x, _)| x).min().expect("text");
-    let right = solid.iter().map(|&(x, _)| x).max().expect("text");
-    let middle = (left + right) / 2;
-    let last_sung = solid.iter().filter(|p| !p.1).map(|p| p.0).max();
-    let first_unsung = solid.iter().filter(|p| p.1).map(|p| p.0).min();
-    assert!(
-        last_sung.expect("sung part") >= middle - 3,
-        "{last_sung:?} vs {middle}"
-    );
-    assert!(
-        first_unsung.expect("unsung part") > middle,
-        "{first_unsung:?} vs {middle}"
-    );
+    for tags in [r"\blur2", r"\blur5", r"\blur2\fscx200"] {
+        let solid = solid_colours(&render(&format!(r"{{{tags}\kf200}}HIM"), 100));
+        let left = solid.iter().map(|&(x, _)| x).min().expect("text");
+        let right = solid.iter().map(|&(x, _)| x).max().expect("text");
+        let middle = (left + right) / 2;
+        let last_sung = solid.iter().filter(|p| !p.1).map(|p| p.0).max();
+        let first_unsung = solid.iter().filter(|p| p.1).map(|p| p.0).min();
+        assert!(
+            last_sung.expect("sung part") >= middle - 3,
+            "{tags}: {last_sung:?} vs {middle}"
+        );
+        assert!(
+            first_unsung.expect("unsung part") > middle,
+            "{tags}: {first_unsung:?} vs {middle}"
+        );
+    }
 }
