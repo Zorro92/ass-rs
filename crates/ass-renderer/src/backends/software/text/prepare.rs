@@ -156,7 +156,7 @@ impl super::super::SoftwareBackend {
         // so this is bit-identical — it just avoids the per-call font parse and
         // outline build, the dominant cost of the recurring blurred credit glyphs.
         #[cfg(not(feature = "nostd"))]
-        if rot3d.is_none() && self.blur_tile_hit(data, bold, italic, baseline_y, shaped.ascent) {
+        if rot3d.is_none() && self.blur_tile_hit(data, (bold, italic), base_transform, baseline_y) {
             return Ok(None);
         }
 

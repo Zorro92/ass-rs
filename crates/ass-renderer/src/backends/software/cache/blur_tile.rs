@@ -141,18 +141,17 @@ impl super::super::SoftwareBackend {
     /// (see [`BlurTileKey`]), skipping the font lookup and glyph-path build.
     /// Returns `true` on a hit. Eligible only when the cached bitmap is the
     /// layer's *entire* output: `\blur` is present and every effect is one the
-    /// bitmap captures (outline/shadow) or that the blur branch ignores
-    /// (bold/italic/rotation/scale/shear). A clip, opaque box, underline,
+    /// bitmap captures (outline, shadow, bold, italic, and the 2D rotation,
+    /// scale and shear of `base_transform`). A clip, opaque box, underline,
     /// strikethrough or karaoke draws beyond the tile, so those layers fall
     /// through to the full path.
     #[cfg(not(feature = "nostd"))]
     pub(in crate::backends::software) fn blur_tile_hit(
         &mut self,
         data: &crate::pipeline::TextData,
-        bold: bool,
-        italic: bool,
+        (bold, italic): (bool, bool),
+        base_transform: Transform,
         baseline_y: f32,
-        ascent: f32,
     ) -> bool {
         use crate::pipeline::TextEffect;
 
@@ -224,21 +223,16 @@ impl super::super::SoftwareBackend {
             shadow: shadow_info.map(|(c, x, y)| (c, x.to_bits(), y.to_bits())),
             under_fill: (data.border_under_fill, data.shadow_under_fill),
             karaoke: None,
+            transform: super::transform_key(base_transform.post_translate(-data.x, -baseline_y)),
         };
         let Some(tile) = super::BLUR_TILES.with(|c| c.borrow().get(&key).cloned()) else {
             return false;
         };
 
-        let blur_size = super::blur_margin(
-            radius,
-            edge_blur,
-            outline_info.map(|(_, wx, wy)| (wx, wy)),
-            shadow_info.map(|(_, x, y)| (x, y)),
-        ) as f32;
-        let x = data.x - blur_size;
-        // The tile's baseline sits at `blur_size + ascent` from its top (see the
-        // blur branch's temp_transform), so the tile origin lands here.
-        let y = baseline_y - blur_size - ascent;
+        // The tile's offset is relative to the run's anchor, its pen start on
+        // the baseline (see the blur branch).
+        let x = data.x + tile.offset.0 as f32;
+        let y = baseline_y + tile.offset.1 as f32;
 
         // Bitmap-list mode: the cached tile IS this layer's entire output (the
         // eligibility check guarantees nothing else is drawn), so emit it directly

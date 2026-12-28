@@ -63,6 +63,8 @@ pub(super) struct BlurTileKey {
     pub(super) under_fill: (bool, bool),
     /// Karaoke `(progress bits, style, secondary colour)`, baked into the fill.
     pub(super) karaoke: Option<(u32, u8, [u8; 4])>,
+    /// The glyphs' local scale, rotation and shear (see [`transform_key`]).
+    pub(super) transform: [u32; 6],
 }
 
 /// Margin in pixels on each side of the text box in a blurred-text tile: room
@@ -81,6 +83,20 @@ pub(super) fn blur_margin(
     extent + crate::backends::be_blur::padding(edge_blur)
 }
 
+/// The bits of an affine transform's six coefficients, for a cache key.
+#[cfg(not(feature = "nostd"))]
+pub(super) fn transform_key(transform: Transform) -> [u32; 6] {
+    [
+        transform.sx,
+        transform.kx,
+        transform.ky,
+        transform.sy,
+        transform.tx,
+        transform.ty,
+    ]
+    .map(f32::to_bits)
+}
+
 /// A cached blurred-text bitmap: premultiplied RGBA. The pixels live in an `Arc`
 /// so a cache hit can emit them as a [`RenderBitmap::Rgba`] with a cheap clone.
 #[cfg(not(feature = "nostd"))]
@@ -88,6 +104,9 @@ pub(super) struct BlurTile {
     pub(super) data: Arc<Vec<u8>>,
     pub(super) width: u32,
     pub(super) height: u32,
+    /// Offset of the top-left pixel from the run's anchor (its pen start on
+    /// the baseline).
+    pub(super) offset: (i32, i32),
 }
 
 /// Rasterized coverage tiles for one text layer, in position-independent local

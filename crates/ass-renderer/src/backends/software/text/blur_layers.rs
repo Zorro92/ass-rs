@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use tiny_skia::{FillRule, Mask, Pixmap, Transform};
+use tiny_skia::{FillRule, Mask, Path, Pixmap, Rect, Transform};
 
 use crate::backends::be_blur;
 use crate::backends::blur::gaussian_blur_channels;
@@ -23,15 +23,25 @@ pub(super) struct BlurredTileSpec {
     pub(super) border_under_fill: bool,
     /// Keep the shadow under the fill (a fill that is not fully transparent).
     pub(super) shadow_under_fill: bool,
-    /// Margin around the text box, in pixels.
+    /// Margin around the transformed glyphs, in pixels.
     pub(super) margin: u32,
-    /// Tile width and height.
-    pub(super) size: (u32, u32),
+    /// Places the run's glyph paths relative to the run's anchor (its pen
+    /// start on the baseline): scale, rotation and shear, without the
+    /// anchor's screen position.
+    pub(super) local: Transform,
+}
+
+/// A blurred tile and the offset of its top-left pixel from the run's anchor.
+pub(super) struct BlurredTile {
+    pub(super) pixmap: Pixmap,
+    pub(super) offset: (i32, i32),
 }
 
 /// Rasterizes the coverage layers of one tile from the run's glyphs.
 struct LayerRaster<'a> {
     run: &'a TextRun,
+    /// The glyph paths, already placed with the spec's `local` transform.
+    paths: Vec<Path>,
     size: (u32, u32),
 }
 
@@ -40,7 +50,7 @@ impl LayerRaster<'_> {
     /// border stroke when `border` gives its width.
     fn coverage(&self, transform: Transform, border: Option<(f32, f32)>) -> Option<Vec<u8>> {
         let mut mask = Mask::new(self.size.0, self.size.1)?;
-        for path in &self.run.paths {
+        for path in &self.paths {
             let Some(placed) = path.clone().transform(transform) else {
                 continue;
             };
@@ -90,24 +100,52 @@ fn cut_unless(keep: bool, border: CoverageTile, fill: &CoverageTile) -> Coverage
     ops::cut_fill(&(border, 0, 0), &(fill.clone(), 0, 0)).0
 }
 
+/// The smallest rectangle holding every path, or `None` without paths.
+fn paths_bounds(paths: &[Path]) -> Option<Rect> {
+    paths.iter().map(Path::bounds).reduce(|a, b| {
+        Rect::from_ltrb(
+            a.left().min(b.left()),
+            a.top().min(b.top()),
+            a.right().max(b.right()),
+            a.bottom().max(b.bottom()),
+        )
+        .unwrap_or(a)
+    })
+}
+
 /// Build the premultiplied RGBA tile of a blurred text run.
 ///
-/// With a border, the border (the whole bordered glyph) and the shadow are
-/// blurred and the fill stays sharp; without one, the fill is blurred and the
-/// shadow is the blurred fill. The fill is cut out of the border unless
+/// The glyphs are scaled, rotated and sheared with `spec.local` before they
+/// are stroked, blurred and offset by the shadow, so the border keeps its
+/// width and the shadow its direction, as in libass. With a border, the
+/// border (the whole bordered glyph) and the shadow are blurred and the fill
+/// stays sharp; without one, the fill is blurred and the shadow is the
+/// blurred fill. The fill is cut out of the border unless
 /// `border_under_fill`, and out of a bordered shadow unless
 /// `shadow_under_fill`; a borderless run casts no shadow without
 /// `shadow_under_fill`. These are libass's `FILTER_FILL_IN_BORDER` and
 /// `FILTER_FILL_IN_SHADOW` rules. Karaoke colours the fill last, after any
 /// blur (see [`karaoke_fill_layers`]).
-pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Option<Pixmap> {
-    let (width, height) = spec.size;
+pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Option<BlurredTile> {
+    let paths: Vec<Path> = run
+        .paths
+        .iter()
+        .filter_map(|path| path.clone().transform(spec.local))
+        .collect();
+    let bounds = paths_bounds(&paths)?;
+    let margin = i32::try_from(spec.margin).ok()?;
+    let offset = (
+        bounds.left().floor() as i32 - margin,
+        bounds.top().floor() as i32 - margin,
+    );
+    let width = u32::try_from(bounds.right().ceil() as i32 + margin - offset.0).ok()?;
+    let height = u32::try_from(bounds.bottom().ceil() as i32 + margin - offset.1).ok()?;
+    let origin = Transform::from_translate(-offset.0 as f32, -offset.1 as f32);
     let raster = LayerRaster {
         run,
-        size: spec.size,
+        paths,
+        size: (width, height),
     };
-    let margin = spec.margin as f32;
-    let origin = Transform::from_translate(margin, margin + run.shaped.ascent);
     let border = run.outline_info.map(|(_, wx, wy)| (wx, wy));
 
     let fill = if border.is_some() {
@@ -116,7 +154,7 @@ pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Opti
         raster.softened(origin, None)?
     };
     let shadow = run.shadow_info.and_then(|(color, sx, sy)| {
-        let shifted = origin.pre_translate(sx, sy);
+        let shifted = origin.post_translate(sx, sy);
         let tile = match border {
             Some(_) => {
                 let shadow = raster.softened(shifted, border)?;
@@ -139,14 +177,9 @@ pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Opti
         None => None,
     };
 
-    let ink_left = run
-        .paths
-        .iter()
-        .map(|path| path.bounds().left())
-        .fold(f32::INFINITY, f32::min);
     let span = SweepSpan {
-        left: margin + ink_left,
-        width: run.shaped.width,
+        left: bounds.left() - offset.0 as f32,
+        width: run.shaped.width * spec.local.sx.hypot(spec.local.ky),
     };
     let fills = karaoke_fill_layers(fill, spec.fill, run.karaoke_info, span);
 
@@ -154,5 +187,5 @@ pub(super) fn render_blurred_tile(run: &TextRun, spec: &BlurredTileSpec) -> Opti
     for (tile, color) in [shadow, outline].into_iter().flatten().chain(fills) {
         composite(pixmap.data_mut(), width, height, &tile, 0, 0, color);
     }
-    Some(pixmap)
+    Some(BlurredTile { pixmap, offset })
 }
