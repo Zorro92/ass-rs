@@ -17,6 +17,7 @@ mod font_select;
 mod glyph_renderer;
 mod legacy_layout;
 mod mark_position;
+mod outline;
 mod run_width;
 mod shape;
 mod shape_style;

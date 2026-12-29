@@ -6,9 +6,10 @@ use alloc::vec::Vec;
 use crate::utils::RenderError;
 use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, ID as FontId};
-use tiny_skia::{Path, PathBuilder};
+use tiny_skia::Path;
 
 use super::faces::LoadedFace;
+use super::outline::glyph_outline;
 use super::vertical::turn_transform;
 use super::ShapedText;
 
@@ -85,62 +86,10 @@ impl GlyphRenderer {
                 continue;
             };
 
-            // Build glyph path
-            let mut builder = PathBuilder::new();
             let glyph_id = ttf_parser::GlyphId(glyph.glyph_id as u16);
-
-            // Get glyph outline
-            if let Some(_bbox) = font.glyph_bounding_box(glyph_id) {
-                let scale = glyph.font_size / font.units_per_em() as f32;
-
-                // Outline builder to convert ttf-parser outlines to tiny-skia paths
-                struct OutlineBuilder {
-                    builder: PathBuilder,
-                    scale: f32,
-                }
-
-                impl ttf_parser::OutlineBuilder for OutlineBuilder {
-                    fn move_to(&mut self, x: f32, y: f32) {
-                        self.builder.move_to(x * self.scale, -y * self.scale);
-                    }
-
-                    fn line_to(&mut self, x: f32, y: f32) {
-                        self.builder.line_to(x * self.scale, -y * self.scale);
-                    }
-
-                    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-                        self.builder.quad_to(
-                            x1 * self.scale,
-                            -y1 * self.scale,
-                            x * self.scale,
-                            -y * self.scale,
-                        );
-                    }
-
-                    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-                        self.builder.cubic_to(
-                            x1 * self.scale,
-                            -y1 * self.scale,
-                            x2 * self.scale,
-                            -y2 * self.scale,
-                            x * self.scale,
-                            -y * self.scale,
-                        );
-                    }
-
-                    fn close(&mut self) {
-                        self.builder.close();
-                    }
-                }
-
-                let mut outline_builder = OutlineBuilder { builder, scale };
-                font.outline_glyph(glyph_id, &mut outline_builder);
-                builder = outline_builder.builder;
-            }
-
-            let path = builder.finish().and_then(|path| {
+            let scale = glyph.font_size / f32::from(font.units_per_em());
+            let path = glyph_outline(font, glyph_id, scale).and_then(|path| {
                 if glyph.turned {
-                    let scale = glyph.font_size / font.units_per_em() as f32;
                     path.transform(turn_transform(font, glyph_id, scale))
                 } else {
                     Some(path)
