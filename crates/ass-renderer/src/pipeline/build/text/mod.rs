@@ -11,7 +11,7 @@ use smallvec::SmallVec;
 
 use super::{animation::apply_transform_animations, OwnedStyle};
 use crate::collision::BoundingBox;
-use crate::pipeline::{text_segmenter::TextSegment, IntermediateLayer, TextData};
+use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
 
@@ -36,7 +36,7 @@ mod wrap;
 use colors::{resolve_run_colors, split_into_logical_lines};
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
-use opaque_box::{BoxLayers, BoxedRun};
+use opaque_box::BoxedRun;
 use reset_style::{fill_animation_starts, segment_style};
 use rotation_origin::{set_rotation_centre, EventBox};
 use run_font::RunFont;
@@ -64,7 +64,6 @@ impl super::SoftwarePipeline {
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {
         let mut all_layers = Vec::new();
-        let mut boxes = BoxLayers::default();
 
         // Calculate scaling factors for sizes
         let scale_x = context.width() as f32 / self.play_res_x;
@@ -241,6 +240,8 @@ impl super::SoftwarePipeline {
 
                 // Create text layer
                 let mut layer = TextData {
+                    event: 0,
+                    fill_pass: DrawPass::Fill,
                     text: line_text.to_string(),
                     font_family: font.family.to_string(),
                     font_size,
@@ -266,13 +267,14 @@ impl super::SoftwarePipeline {
                 );
                 self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
                 if border.boxed && line_is_visible {
-                    boxes.add_run(&BoxedRun {
+                    let run = BoxedRun {
                         text: &layer,
                         shaped: &shaped,
                         border: &border,
                         stretch: font.stretch,
                         font_scale: (font_scale_x, font_scale_y),
-                    });
+                    };
+                    all_layers.extend(run.box_layer().map(IntermediateLayer::Text));
                 }
                 Self::fit_effects_to_drawing(&mut layer, (font_scale_x, font_scale_y));
 
@@ -287,7 +289,6 @@ impl super::SoftwarePipeline {
             line_top += measure.ascent + measure.descent;
         }
 
-        let mut all_layers = boxes.under(all_layers);
         if let Some(centre) = org
             .or(pos_anchor)
             .or_else(|| event_box.alignment_point(event_alignment))

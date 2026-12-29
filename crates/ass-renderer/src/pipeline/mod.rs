@@ -154,8 +154,25 @@ pub struct StrokeInfo {
     pub width: f32,
 }
 
+/// The passes an event is drawn in, one after the other: a run's border never
+/// covers the text of the run before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawPass {
+    /// The shadows of all the event's runs
+    Shadow,
+    /// Their borders and opaque boxes
+    Border,
+    /// Their fills
+    Fill,
+}
+
 /// Text layer data
 pub struct TextData {
+    /// Which of the frame's events the run belongs to, in drawing order. The
+    /// neighbouring layers of an event are drawn together, by [`DrawPass`].
+    pub event: usize,
+    /// The pass that draws the run's fill: `Fill`, or `Border` for an opaque box
+    pub fill_pass: DrawPass,
     /// Text content
     pub text: String,
     /// Font family

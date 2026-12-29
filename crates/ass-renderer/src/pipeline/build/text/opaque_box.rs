@@ -4,9 +4,9 @@
 //! As in libass, every glyph gets a box: as wide as its advance and letter
 //! spacing, as tall as its font's ascent and descent, and grown by the
 //! border. The boxes are turned, sheared, clipped and blurred like the text,
-//! and the shadow of such a run is the shadow of its boxes. All the shadows of
-//! an event lie under all its boxes, and those under all its text, so a box
-//! never covers the text of a neighbouring run or line.
+//! and the shadow of such a run is the shadow of its boxes. The boxes are drawn
+//! in the pass of the borders, so a box never covers the text of a neighbouring
+//! run or line.
 
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
@@ -16,7 +16,7 @@ use tiny_skia::{PathBuilder, Rect};
 
 use super::border::RunBorder;
 use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::{drawing::DrawingShape, IntermediateLayer, TextData, TextEffect};
+use crate::pipeline::{drawing::DrawingShape, DrawPass, TextData, TextEffect};
 
 /// A run to put a box behind.
 pub(super) struct BoxedRun<'a> {
@@ -30,50 +30,6 @@ pub(super) struct BoxedRun<'a> {
     pub(super) font_scale: (f32, f32),
 }
 
-/// The boxes of an event and their shadows.
-#[derive(Default)]
-pub(super) struct BoxLayers {
-    shadows: Vec<IntermediateLayer>,
-    boxes: Vec<IntermediateLayer>,
-}
-
-impl BoxLayers {
-    /// Add the box of `run`, when it has a border, and the box's shadow, when
-    /// it has one.
-    pub(super) fn add_run(&mut self, run: &BoxedRun) {
-        let border = run.border;
-        let bordered = border.width.0 > 0.0 || border.width.1 > 0.0;
-        let shadowed = border.shadow.0 != 0.0 || border.shadow.1 != 0.0;
-        if !bordered && !shadowed {
-            return;
-        }
-        let Some(shape) = run.box_shape() else {
-            return;
-        };
-        if shadowed {
-            let mut shadow = run.layer(shape.clone(), [0; 4]);
-            shadow.effects.push(TextEffect::Shadow {
-                color: border.shadow_color,
-                x_offset: border.shadow.0,
-                y_offset: border.shadow.1,
-            });
-            self.shadows.push(IntermediateLayer::Text(shadow));
-        }
-        if bordered {
-            let boxes = run.layer(shape, border.outline_color);
-            self.boxes.push(IntermediateLayer::Text(boxes));
-        }
-    }
-
-    /// The event's layers in drawing order, with `text` on top.
-    pub(super) fn under(self, text: Vec<IntermediateLayer>) -> Vec<IntermediateLayer> {
-        let mut layers = self.shadows;
-        layers.extend(self.boxes);
-        layers.extend(text);
-        layers
-    }
-}
-
 /// The room one glyph takes, from the start of its run and the baseline.
 struct Cell {
     x: f32,
@@ -84,6 +40,31 @@ struct Cell {
 }
 
 impl BoxedRun<'_> {
+    /// The box behind the run with its shadow, or `None` for a run without a
+    /// border and a shadow.
+    pub(super) fn box_layer(&self) -> Option<TextData> {
+        let border = self.border;
+        let bordered = border.width.0 > 0.0 || border.width.1 > 0.0;
+        let shadowed = border.shadow.0 != 0.0 || border.shadow.1 != 0.0;
+        if !bordered && !shadowed {
+            return None;
+        }
+        let color = if bordered {
+            border.outline_color
+        } else {
+            [0; 4]
+        };
+        let mut layer = self.layer(self.box_shape()?, color);
+        if shadowed {
+            layer.effects.push(TextEffect::Shadow {
+                color: border.shadow_color,
+                x_offset: border.shadow.0,
+                y_offset: border.shadow.1,
+            });
+        }
+        Some(layer)
+    }
+
     /// The run's boxes as one outline, `None` when the run is scaled away.
     ///
     /// Like VSFilter, libass scales the boxes by `\fscx`/`\fscy` although the
@@ -165,6 +146,8 @@ impl BoxedRun<'_> {
             .cloned()
             .collect();
         let mut layer = TextData {
+            event: self.text.event,
+            fill_pass: DrawPass::Border,
             text: String::new(),
             font_family: String::new(),
             font_size: self.shaped.height,

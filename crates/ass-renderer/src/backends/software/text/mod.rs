@@ -1,35 +1,37 @@
 //! Text runs for the software backend.
 //!
-//! A run becomes up to three kinds of bitmap: its shadow, its border and its
-//! fill. Their coverage comes from the masks of [`run_masks`], which are cached
-//! by the run's shape; its colours, position, karaoke and clips are applied
-//! here in every frame.
+//! A run becomes up to three kinds of bitmap, its shadow, its border and its
+//! fill, for the three passes that draw its event ([`passes`]). Their coverage
+//! comes from the masks of [`run_masks`], which are cached by the run's shape;
+//! its colours, position, karaoke and clips are applied here in every frame.
 
 use std::rc::Rc;
 
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
 use crate::pipeline::shaping::{shape_text_cached, ShapeStyle, ShapedText};
-use crate::pipeline::TextData;
+use crate::pipeline::{DrawPass, TextData};
 use crate::utils::RenderError;
 
 use super::clip_masks::clip_mask;
 
 mod effects;
+mod passes;
 mod placement;
 mod run_masks;
 
 use effects::{Colour, RunEffects};
+pub(super) use passes::EventPasses;
 use placement::Placement;
 use run_masks::{RunKey, RunMasks};
 
 impl super::SoftwareBackend {
-    /// The bitmaps of a text run in the order they are drawn: its shadow, its
-    /// border and its fill.
-    pub(super) fn run_bitmaps(
+    /// Add the bitmaps of a text run to the `passes` of its event.
+    pub(super) fn draw_run(
         &mut self,
         data: &TextData,
-    ) -> Result<Vec<RenderBitmap>, RenderError> {
+        passes: &mut EventPasses,
+    ) -> Result<(), RenderError> {
         let run = RunEffects::of(data);
         let shaped = self.shaped_run(data, &run)?;
         let baseline = data.y + shaped.baseline;
@@ -38,29 +40,32 @@ impl super::SoftwareBackend {
 
         let pixel = placement.pixel;
         let sweep_width = || (shaped.spaced_width(data.spacing) - data.spacing) * run.stretch;
-        let mut bitmaps = Vec::with_capacity(3);
         if let Some((colour, x, y)) = run.shadow {
             let shadow = masks.shadow((x, y), data.shadow_under_fill);
-            bitmaps.extend(shadow.map(|mask| coloured(&mask, pixel, colour)));
+            let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));
+            passes.extend(DrawPass::Shadow, self.clipped(bitmap, &run));
         }
         if let Some((colour, _, _)) = run.border {
             let border = masks.border(data.border_under_fill);
-            bitmaps.extend(border.map(|mask| coloured(mask, pixel, colour)));
+            let bitmap = border.map(|mask| coloured(mask, pixel, colour));
+            passes.extend(DrawPass::Border, self.clipped(bitmap, &run));
         }
-        if let Some(fill) = &masks.fill {
-            let fill = |colour| coloured(fill, pixel, colour);
-            match run.karaoke {
-                Some((progress, unsung)) if progress <= 0.0 => bitmaps.push(fill(unsung)),
+        if let Some(mask) = &masks.fill {
+            let fill = |colour| coloured(mask, pixel, colour);
+            let (sung, unsung) = match run.karaoke {
+                Some((progress, unsung)) if progress <= 0.0 => (None, Some(fill(unsung))),
                 Some((progress, unsung)) if progress < 1.0 => {
                     let reached = (masks.left + progress * sweep_width()).round() as i32;
                     let column = pixel.0.saturating_add(reached);
-                    bitmaps.extend(split_bitmap(fill(data.color), column).0);
-                    bitmaps.extend(split_bitmap(fill(unsung), column).1);
+                    let sung = split_bitmap(fill(data.color), column).0;
+                    (sung, split_bitmap(fill(unsung), column).1)
                 }
-                _ => bitmaps.push(fill(data.color)),
-            }
+                _ => (Some(fill(data.color)), None),
+            };
+            let bitmaps = sung.into_iter().chain(unsung);
+            passes.extend(data.fill_pass, self.clipped(bitmaps, &run));
         }
-        Ok(self.clipped(bitmaps, &run))
+        Ok(())
     }
 
     /// The run's glyphs, from the cache that the pipeline filled while it laid
@@ -112,7 +117,12 @@ impl super::SoftwareBackend {
     }
 
     /// What the run's clips keep of its `bitmaps`.
-    fn clipped(&self, mut bitmaps: Vec<RenderBitmap>, run: &RunEffects) -> Vec<RenderBitmap> {
+    fn clipped(
+        &self,
+        bitmaps: impl IntoIterator<Item = RenderBitmap>,
+        run: &RunEffects,
+    ) -> Vec<RenderBitmap> {
+        let mut bitmaps: Vec<_> = bitmaps.into_iter().collect();
         let frame = (self.pixmap.width(), self.pixmap.height());
         if let Some(clip) = &run.clip {
             bitmaps = bitmaps

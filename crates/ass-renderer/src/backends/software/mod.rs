@@ -18,6 +18,8 @@ mod drawing_cache;
 mod text;
 mod vector;
 
+use text::EventPasses;
+
 /// Software rendering backend using tiny-skia
 pub struct SoftwareBackend {
     pixmap: Pixmap,
@@ -67,26 +69,44 @@ impl SoftwareBackend {
         }
     }
 
-    /// The bitmaps of a layer in the order they are drawn, as libass lists its
+    /// The bitmaps of `layers` in the order they are drawn, as libass lists its
     /// `ASS_Image`s. Making one from a cached mask copies no pixels.
-    fn layer_bitmaps(
+    fn bitmaps<'a>(
         &mut self,
-        layer: &IntermediateLayer,
+        layers: impl IntoIterator<Item = &'a IntermediateLayer>,
     ) -> Result<Vec<RenderBitmap>, RenderError> {
-        match layer {
-            IntermediateLayer::Text(run) => self.run_bitmaps(run),
-            IntermediateLayer::Vector(drawing) => {
-                let frame = (self.pixmap.width(), self.pixmap.height());
-                Ok(vector::vector_bitmaps(drawing, frame))
+        let frame = (self.pixmap.width(), self.pixmap.height());
+        let mut bitmaps = Vec::new();
+        let mut passes = EventPasses::default();
+        let mut event = None;
+        for layer in layers {
+            let next = match layer {
+                IntermediateLayer::Text(run) => Some(run.event),
+                _ => None,
+            };
+            if event != next {
+                passes.finish(&mut bitmaps);
+                event = next;
             }
-            IntermediateLayer::Raster(image) => Ok(vec![vector::raster_bitmap(image)?]),
+            match layer {
+                IntermediateLayer::Text(run) => self.draw_run(run, &mut passes)?,
+                IntermediateLayer::Vector(drawing) => {
+                    bitmaps.extend(vector::vector_bitmaps(drawing, frame));
+                }
+                IntermediateLayer::Raster(image) => bitmaps.push(vector::raster_bitmap(image)?),
+            }
         }
+        passes.finish(&mut bitmaps);
+        Ok(bitmaps)
     }
 
-    /// Blend a layer into the frame.
-    fn composite_layer(&mut self, layer: &IntermediateLayer) -> Result<(), RenderError> {
+    /// Blend `layers` into the frame.
+    fn blend<'a>(
+        &mut self,
+        layers: impl IntoIterator<Item = &'a IntermediateLayer>,
+    ) -> Result<(), RenderError> {
         let (width, height) = (self.pixmap.width(), self.pixmap.height());
-        for bitmap in self.layer_bitmaps(layer)? {
+        for bitmap in self.bitmaps(layers)? {
             composite_bitmap(self.pixmap.data_mut(), width, height, &bitmap);
         }
         Ok(())
@@ -113,9 +133,7 @@ impl RenderBackend for SoftwareBackend {
         self.prepare(context)?;
         self.pixmap.fill(tiny_skia::Color::TRANSPARENT);
 
-        for layer in layers {
-            self.composite_layer(layer)?;
-        }
+        self.blend(layers)?;
 
         Ok(self.pixmap.data().to_vec())
     }
@@ -126,11 +144,7 @@ impl RenderBackend for SoftwareBackend {
         context: &RenderContext,
     ) -> Result<Vec<RenderBitmap>, RenderError> {
         self.prepare(context)?;
-        let mut bitmaps = Vec::with_capacity(layers.len() * 3);
-        for layer in layers {
-            bitmaps.append(&mut self.layer_bitmaps(layer)?);
-        }
-        Ok(bitmaps)
+        self.bitmaps(layers)
     }
 
     fn composite_layers_incremental(
@@ -156,11 +170,8 @@ impl RenderBackend for SoftwareBackend {
             let _ = region; // TODO: Apply clipping
 
             // Composite layers within this region
-            for layer in layers {
-                if layer.intersects_region(region) {
-                    self.composite_layer(layer)?;
-                }
-            }
+            let touched = |layer: &&IntermediateLayer| layer.intersects_region(region);
+            self.blend(layers.iter().filter(touched))?;
         }
 
         Ok(self.pixmap.data().to_vec())
