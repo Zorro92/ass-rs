@@ -104,15 +104,15 @@ fn render_libass(case: &cases::Case, frame: (u32, u32)) -> Result<(Vec<Rgba>, f6
     let t0 = Instant::now();
     let lib = Libass::new(frame.0, frame.1).map_err(|e| format!("libass init: {e}"))?;
     lib.set_extract_fonts(true);
+    let track = lib
+        .read_track(&case.text)
+        .map_err(|e| format!("libass track: {e}"))?;
     let dir = case
         .fonts_dir
         .as_ref()
         .map(|d| d.to_string_lossy().into_owned());
     lib.set_fonts(dir.as_deref(), "Arial", case.system_fonts)
         .map_err(|e| format!("libass fonts: {e}"))?;
-    let track = lib
-        .read_track(&case.text)
-        .map_err(|e| format!("libass track: {e}"))?;
     let mut frames = Vec::new();
     let mut first_ms = 0.0;
     for (k, &t) in case.times_ms.iter().enumerate() {
