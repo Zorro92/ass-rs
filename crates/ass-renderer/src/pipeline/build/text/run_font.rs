@@ -45,6 +45,7 @@ impl<'a> RunFont<'a> {
                 weight: tags.formatting.weight.unwrap_or(defaults.weight),
                 italic: tags.formatting.italic.unwrap_or(defaults.italic),
                 kerning: defaults.kerning,
+                language: defaults.language,
                 spaced: spacing != 0.0,
             },
             spacing: if stretch == 0.0 {

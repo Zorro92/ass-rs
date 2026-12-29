@@ -36,6 +36,8 @@ pub(in super::super) struct TextDefaults<'a> {
     pub(super) angle: f32,
     /// Whether the script asks for kerning.
     pub(super) kerning: bool,
+    /// The two-letter code of the script's language, if it names one.
+    pub(super) language: Option<[u8; 2]>,
 }
 
 /// Per-call rendering context shared by the per-segment helpers (constant

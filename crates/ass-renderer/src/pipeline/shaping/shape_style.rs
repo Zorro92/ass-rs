@@ -28,6 +28,10 @@ pub struct ShapeStyle {
     /// The run has letter spacing (`\fsp`). libass then shapes every
     /// character on its own, without kerning or ligatures.
     pub spaced: bool,
+    /// The language of the text, as its two-letter ISO 639-1 code: the script's
+    /// `Language` header. Without one it is the usual language of each writing
+    /// system.
+    pub language: Option<[u8; 2]>,
 }
 
 impl Default for ShapeStyle {
@@ -37,6 +41,7 @@ impl Default for ShapeStyle {
             italic: false,
             kerning: false,
             spaced: false,
+            language: None,
         }
     }
 }

@@ -127,6 +127,7 @@ pub fn shape_text_with_style(
     let with = RunFeatures {
         features: style.features(vertical),
         vertical,
+        language: style.language,
     };
     let scripts = script_runs(text);
     let mut glyphs = Vec::new();

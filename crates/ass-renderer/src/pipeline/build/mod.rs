@@ -50,6 +50,9 @@ pub struct SoftwarePipeline {
     wrap_style: u8,
     /// Script `Kerning` header: whether text is kerned (libass default: no).
     kerning: bool,
+    /// Script `Language` header: the language that text is shaped in, as its
+    /// two-letter code.
+    language: Option<[u8; 2]>,
 }
 
 impl Default for SoftwarePipeline {
@@ -74,6 +77,7 @@ impl SoftwarePipeline {
             scaled_border_and_shadow: false,
             wrap_style: 0,
             kerning: false,
+            language: None,
         }
     }
 
@@ -92,6 +96,7 @@ impl SoftwarePipeline {
             scaled_border_and_shadow: false,
             wrap_style: 0,
             kerning: false,
+            language: None,
         }
     }
 }

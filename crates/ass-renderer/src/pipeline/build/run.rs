@@ -103,6 +103,7 @@ impl Pipeline for super::SoftwarePipeline {
         self.scaled_border_and_shadow = resolution.scaled_border_and_shadow;
         self.wrap_style = 0;
         self.kerning = false;
+        self.language = None;
 
         // Extract the wrap style and styles from the script. Styles keep their
         // script values: LayoutRes does not rescale them (libass uses it only
@@ -115,6 +116,9 @@ impl Pipeline for super::SoftwarePipeline {
                     self.kerning = info
                         .get_field("Kerning")
                         .is_some_and(crate::pipeline::script_res::parse_bool);
+                    self.language = info
+                        .get_field("Language")
+                        .and_then(crate::pipeline::shaping::language_code);
                 }
                 ass_core::parser::Section::Styles(styles) => {
                     let ssa = crate::pipeline::script_res::is_ssa_script(script);

@@ -219,6 +219,7 @@ impl super::SoftwarePipeline {
                     spacing,
                     spaced: font.is_spaced(),
                     kerning: defaults.kerning,
+                    language: defaults.language,
                     border_under_fill: colors.border_under_fill,
                     shadow_under_fill: colors.shadow_under_fill,
                     drawing,

@@ -81,6 +81,7 @@ impl super::super::SoftwarePipeline {
             alignment: default_alignment,
             angle: default_angle,
             kerning: self.kerning,
+            language: self.language,
         }
     }
 }

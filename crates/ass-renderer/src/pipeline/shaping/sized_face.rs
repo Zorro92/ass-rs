@@ -14,6 +14,7 @@ use super::faces::LoadedFace;
 use super::hinted_advance::HintedAdvances;
 use super::ink::glyph_ink;
 use super::legacy_layout::{legacy_units, GlyphUnits};
+use super::script_language::run_language;
 use super::vertical::{turns, vertical_advance};
 use super::{FontMetrics, ShapeStyle, ShapedGlyph, SyntheticStyle};
 
@@ -23,6 +24,8 @@ pub(super) struct RunFeatures {
     pub(super) features: Vec<Feature>,
     /// Whether the font is an `@` font, whose glyphs are turned.
     pub(super) vertical: bool,
+    /// The language that the script's header names.
+    pub(super) language: Option<[u8; 2]>,
 }
 
 /// A part of a text that is shaped as one.
@@ -104,7 +107,7 @@ impl<'a> SizedFace<'a> {
         let units = if self.charmap.is_legacy() {
             legacy_units(&self.ttf, self.charmap, text, piece.direction)
         } else {
-            self.harfbuzz_run(text, piece, &with.features)
+            self.harfbuzz_run(text, piece, with)
         };
         let mut letter = (u32::MAX, 0.0);
         for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
@@ -151,8 +154,8 @@ impl<'a> SizedFace<'a> {
     }
 
     /// Glyphs, clusters and positions in font units of `text`, shaped by
-    /// rustybuzz with `features` in the direction and script of `piece`.
-    fn harfbuzz_run(&self, text: &str, piece: &TextPiece, features: &[Feature]) -> Vec<GlyphUnits> {
+    /// rustybuzz in the direction and script of `piece`.
+    fn harfbuzz_run(&self, text: &str, piece: &TextPiece, with: &RunFeatures) -> Vec<GlyphUnits> {
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
         if let Some(direction) = piece.direction {
@@ -161,7 +164,10 @@ impl<'a> SizedFace<'a> {
         if let Some(script) = piece.script {
             buffer.set_script(script);
         }
-        let output = rustybuzz::shape(&self.shaper, features, buffer);
+        if let Some(language) = run_language(with.language, piece.script) {
+            buffer.set_language(language);
+        }
+        let output = rustybuzz::shape(&self.shaper, &with.features, buffer);
         output
             .glyph_infos()
             .iter()
@@ -201,6 +207,7 @@ mod tests {
         let with = RunFeatures {
             features: Vec::new(),
             vertical: false,
+            language: None,
         };
         let piece = TextPiece {
             range: 7..7 + text.len(),

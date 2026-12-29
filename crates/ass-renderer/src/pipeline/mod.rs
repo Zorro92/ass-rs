@@ -200,6 +200,8 @@ pub struct TextData {
     pub spaced: bool,
     /// Whether the script asks for kerning (its `Kerning` header).
     pub kerning: bool,
+    /// The two-letter code of the script's `Language` header, if it has one.
+    pub language: Option<[u8; 2]>,
     /// Whether the border covers the area under the fill. When `false`, the
     /// fill's coverage is cut out of the border so a translucent or fading fill
     /// shows what is behind the text rather than the border, as in libass.
@@ -234,6 +236,7 @@ impl TextData {
             spacing: 0.0,
             spaced: false,
             kerning: false,
+            language: None,
             border_under_fill: true,
             shadow_under_fill: true,
             drawing: Some(shape),

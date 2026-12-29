@@ -62,6 +62,35 @@ pub(super) fn build_variable(
     assemble(&tables)
 }
 
+/// A font with two glyphs besides the empty one, whose `map` leads to the
+/// first of them. For the language system `language` its `locl` feature draws
+/// the second one instead.
+pub(super) fn build_with_language_forms(
+    map: &[(u16, u16)],
+    names: &[Name<'_>],
+    language: [u8; 4],
+) -> Vec<u8> {
+    let words = |words: &[u16]| -> Vec<u8> { words.iter().flat_map(|w| w.to_be_bytes()).collect() };
+    let gsub = [
+        words(&[1, 0, 10, 36, 50]),
+        words(&[1]),
+        b"DFLT".to_vec(),
+        words(&[8, 0, 1]),
+        language.to_vec(),
+        words(&[10, 0, 0xFFFF, 1, 0]),
+        words(&[1]),
+        b"locl".to_vec(),
+        words(&[8, 0, 1, 0]),
+        words(&[1, 4, 1, 0, 1, 8]),
+        words(&[2, 8, 1, 2]),
+        words(&[1, 1, 1]),
+    ];
+    let mut tables = tables(3, &[(3, 1, map)], names, None, &[]);
+    tables.push((*b"GSUB", gsub.concat()));
+    tables.sort_unstable_by_key(|(tag, _)| *tag);
+    assemble(&tables)
+}
+
 type Table = ([u8; 4], Vec<u8>);
 
 fn tables(
