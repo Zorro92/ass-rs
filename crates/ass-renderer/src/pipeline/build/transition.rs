@@ -12,17 +12,17 @@
 use ass_core::parser::Event;
 
 use crate::renderer::RenderContext;
-use crate::utils::{c_atoi, EventTimes};
+use crate::utils::{c_atoi, EventTimes, FrameTime};
 
 impl super::SoftwarePipeline {
-    /// The transition of `event` at `time_cs`, if its Effect field has one.
+    /// The transition of `event` at `time`, if its Effect field has one.
     pub(super) fn event_transition(
         &self,
         event: &Event,
-        time_cs: u32,
+        time: FrameTime,
         context: &RenderContext,
     ) -> Option<Transition> {
-        let elapsed_ms = EventTimes::of(event).elapsed_ms(time_cs);
+        let elapsed_ms = EventTimes::of(event).elapsed_ms(time);
         let (layout_x, layout_y) = self
             .layout_res
             .unwrap_or((context.storage_res_x(), context.storage_res_y()));

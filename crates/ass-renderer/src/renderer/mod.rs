@@ -2,7 +2,7 @@
 
 use crate::backends::RenderBackend;
 use crate::pipeline::Pipeline;
-use crate::utils::RenderError;
+use crate::utils::{FrameTime, RenderError};
 use ass_core::parser::Script;
 
 #[cfg(feature = "nostd")]
@@ -100,24 +100,30 @@ impl Renderer {
         context
     }
 
-    /// Render a frame for the given script at the specified time
-    pub fn render_frame(&mut self, script: &Script, time_cs: u32) -> Result<Frame, RenderError> {
+    /// Render a frame for the given script at the specified time: a number of
+    /// centiseconds, or a `Duration` for times in between (see [`FrameTime`])
+    pub fn render_frame(
+        &mut self,
+        script: &Script,
+        time: impl Into<FrameTime>,
+    ) -> Result<Frame, RenderError> {
+        let time = time.into();
         self.update_playback_resolution(script);
 
-        let active = self.event_selector.select_active(script, time_cs)?;
+        let active = self.event_selector.select_active(script, time)?;
         let events = active.events;
 
         if events.is_empty() {
             return Ok(Frame::empty(
                 self.context.width(),
                 self.context.height(),
-                time_cs,
+                time,
             ));
         }
 
         let context = self.script_context(script);
         let key = self.frame_cache.key(script, &events, &context);
-        if let Some(frame) = self.frame_cache.get(key, time_cs) {
+        if let Some(frame) = self.frame_cache.get(key, time) {
             return Ok(frame);
         }
 
@@ -125,20 +131,20 @@ impl Renderer {
         // here — analysing the whole script every frame was pathologically slow on
         // large files (tens of seconds for a full episode).
         self.pipeline.prepare_script(script, None)?;
-        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
+        let layers = self.pipeline.process_events(&events, time, &context)?;
         let frame_data = self.backend.composite_layers(&layers, &context)?;
 
         let frame = Frame::new(
             frame_data,
             self.context.width(),
             self.context.height(),
-            time_cs,
+            time,
         );
         self.frame_cache.store(key, &frame);
         Ok(frame)
     }
 
-    /// Render the active subtitles at `time_cs` to a positioned bitmap list
+    /// Render the active subtitles at `time` to a positioned bitmap list
     /// (libass `ASS_Image` style) rather than a composited frame.
     ///
     /// The caller (typically a video player or GPU) composites the returned
@@ -149,11 +155,12 @@ impl Renderer {
     pub fn render_frame_bitmaps(
         &mut self,
         script: &Script,
-        time_cs: u32,
+        time: impl Into<FrameTime>,
     ) -> Result<Vec<crate::backends::coverage::RenderBitmap>, RenderError> {
+        let time = time.into();
         self.update_playback_resolution(script);
 
-        let active = self.event_selector.select_active(script, time_cs)?;
+        let active = self.event_selector.select_active(script, time)?;
         let events = active.events;
         if events.is_empty() {
             return Ok(Vec::new());
@@ -161,7 +168,7 @@ impl Renderer {
 
         let context = self.script_context(script);
         self.pipeline.prepare_script(script, None)?;
-        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
+        let layers = self.pipeline.process_events(&events, time, &context)?;
         self.backend.render_layers_to_bitmaps(&layers, &context)
     }
 
@@ -169,14 +176,15 @@ impl Renderer {
     pub fn render_frame_incremental(
         &mut self,
         script: &Script,
-        time_cs: u32,
+        time: impl Into<FrameTime>,
         previous_frame: &Frame,
     ) -> Result<Frame, RenderError> {
-        let active = self.event_selector.select_active(script, time_cs)?;
+        let time = time.into();
+        let active = self.event_selector.select_active(script, time)?;
         let events = active.events;
         let dirty_regions =
             self.pipeline
-                .compute_dirty_regions(&events, time_cs, previous_frame.timestamp())?;
+                .compute_dirty_regions(&events, time, previous_frame.time())?;
 
         if dirty_regions.is_empty() {
             return Ok(previous_frame.clone());
@@ -184,7 +192,7 @@ impl Renderer {
 
         let context = self.script_context(script);
         self.pipeline.prepare_script(script, None)?;
-        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
+        let layers = self.pipeline.process_events(&events, time, &context)?;
         let frame_data = self.backend.composite_layers_incremental(
             &layers,
             &dirty_regions,
@@ -196,7 +204,7 @@ impl Renderer {
             frame_data,
             self.context.width(),
             self.context.height(),
-            time_cs,
+            time,
         ))
     }
 

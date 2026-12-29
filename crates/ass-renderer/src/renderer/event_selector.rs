@@ -2,7 +2,7 @@
 
 use core::hash::{BuildHasher, Hash, Hasher};
 
-use crate::utils::{EventTimes, RenderError};
+use crate::utils::{EventTimes, FrameTime, RenderError};
 use ahash::RandomState;
 use ass_core::parser::{Event, Script, Section};
 
@@ -23,7 +23,7 @@ pub struct EventSelector {
     previous_active: BTreeSet<usize>,
 
     /// Last rendered timestamp
-    last_timestamp: Option<u32>,
+    last_timestamp: Option<FrameTime>,
 
     /// Dirty regions that need re-rendering
     dirty_regions: Vec<DirtyRegion>,
@@ -92,8 +92,7 @@ impl EventSelector {
 
     /// Select active events and track changes for incremental rendering.
     ///
-    /// `time_cs` is in centiseconds. An event is active when
-    /// `start <= time_cs < end` — the start is inclusive and the end is
+    /// An event is active when `start <= time < end` — the start is inclusive and the end is
     /// exclusive, matching libass (`Start <= now < Start + Duration`). The
     /// exclusive end is what stops two events that share a boundary timestamp
     /// (one ending exactly as the next begins) from both rendering for a frame
@@ -101,8 +100,9 @@ impl EventSelector {
     pub fn select_active<'a>(
         &mut self,
         script: &'a Script<'a>,
-        time_cs: u32,
+        time: impl Into<FrameTime>,
     ) -> Result<ActiveEvents<'a>, RenderError> {
+        let time = time.into();
         let mut active_events = Vec::new();
         #[cfg(not(feature = "nostd"))]
         let mut current_active = HashSet::new();
@@ -127,10 +127,10 @@ impl EventSelector {
                 .expect("time index built by ensure_index");
             let hi = index
                 .by_start
-                .partition_point(|(times, _)| times.start <= i64::from(time_cs));
+                .partition_point(|(times, _)| times.has_started(time));
             let mut active_idx: Vec<usize> = index.by_start[..hi]
                 .iter()
-                .filter(|(times, _)| times.contain(time_cs))
+                .filter(|(times, _)| times.contain(time))
                 .map(|&(_, idx)| idx)
                 .collect();
             active_idx.sort_unstable();
@@ -157,14 +157,14 @@ impl EventSelector {
         // Check if re-render is needed
         let is_dirty = !newly_active.is_empty()
             || !newly_inactive.is_empty()
-            || self.has_animated_events(&active_events, time_cs)
+            || self.has_animated_events(&active_events, time)
             || self
                 .last_timestamp
-                .is_none_or(|last| time_cs.abs_diff(last) > 100);
+                .is_none_or(|last| time.as_ms().abs_diff(last.as_ms()) > 1000);
 
         // Update state
         self.previous_active = current_active;
-        self.last_timestamp = Some(time_cs);
+        self.last_timestamp = Some(time);
 
         Ok(ActiveEvents {
             events: active_events,
@@ -199,7 +199,7 @@ impl EventSelector {
     }
 
     /// Check if any events have active animations
-    fn has_animated_events(&self, events: &[&Event], time_cs: u32) -> bool {
+    fn has_animated_events(&self, events: &[&Event], time: FrameTime) -> bool {
         for event in events {
             let text = event.text;
             // Check for animation tags
@@ -212,7 +212,7 @@ impl EventSelector {
             }
             // Check for karaoke
             let is_karaoke = text.contains(r"\k") || text.contains(r"\K");
-            if is_karaoke && EventTimes::of(event).elapsed_ms(time_cs) > 0 {
+            if is_karaoke && EventTimes::of(event).elapsed_ms(time) > 0 {
                 return true;
             }
         }
@@ -277,12 +277,15 @@ impl Default for EventSelector {
     }
 }
 
-/// Legacy function for backward compatibility (`time_cs` in centiseconds).
+/// Legacy function for backward compatibility.
 #[allow(dead_code)] // Kept for backward compatibility
-pub fn select_active_events<'a>(script: &'a Script<'a>, time_cs: u32) -> Vec<&'a Event<'a>> {
+pub fn select_active_events<'a>(
+    script: &'a Script<'a>,
+    time: impl Into<FrameTime>,
+) -> Vec<&'a Event<'a>> {
     let mut selector = EventSelector::new();
     selector
-        .select_active(script, time_cs)
+        .select_active(script, time)
         .map(|active| active.events)
         .unwrap_or_default()
 }

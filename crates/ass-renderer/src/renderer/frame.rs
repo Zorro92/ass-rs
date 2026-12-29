@@ -5,6 +5,8 @@ use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{sync::Arc, vec::Vec};
 
+use crate::utils::FrameTime;
+
 /// Rendered frame containing pixel data.
 ///
 /// The pixel buffer is reference-counted (`Arc`) so that cloning a frame — e.g.
@@ -16,7 +18,7 @@ pub struct Frame {
     buffer: Arc<Vec<u8>>,
     width: u32,
     height: u32,
-    timestamp: u32,
+    time: FrameTime,
     format: PixelFormat,
 }
 
@@ -33,12 +35,12 @@ pub enum PixelFormat {
 
 impl Frame {
     /// Create a new frame with the given buffer
-    pub fn new(buffer: Vec<u8>, width: u32, height: u32, timestamp: u32) -> Self {
+    pub fn new(buffer: Vec<u8>, width: u32, height: u32, time: impl Into<FrameTime>) -> Self {
         Self {
             buffer: Arc::new(buffer),
             width,
             height,
-            timestamp,
+            time: time.into(),
             format: PixelFormat::Rgba8,
         }
     }
@@ -53,30 +55,30 @@ impl Frame {
         buffer: Vec<u8>,
         width: u32,
         height: u32,
-        timestamp: u32,
+        time: impl Into<FrameTime>,
         format: PixelFormat,
     ) -> Self {
         Self {
             buffer: Arc::new(buffer),
             width,
             height,
-            timestamp,
+            time: time.into(),
             format,
         }
     }
 
     /// Create an empty frame (transparent)
-    pub fn empty(width: u32, height: u32, timestamp: u32) -> Self {
+    pub fn empty(width: u32, height: u32, time: impl Into<FrameTime>) -> Self {
         let size = (width * height * 4) as usize;
-        Self::new(vec![0; size], width, height, timestamp)
+        Self::new(vec![0; size], width, height, time)
     }
 
     /// Clone this frame sharing its pixel buffer (O(1)) but with a new timestamp.
     /// Used to serve a cached static frame for the current time without copying.
-    pub fn with_timestamp(&self, timestamp: u32) -> Self {
+    pub fn with_timestamp(&self, time: impl Into<FrameTime>) -> Self {
         Self {
             buffer: Arc::clone(&self.buffer),
-            timestamp,
+            time: time.into(),
             ..*self
         }
     }
@@ -111,9 +113,14 @@ impl Frame {
         self.height
     }
 
-    /// Get frame timestamp in centiseconds
+    /// Get frame timestamp in whole centiseconds
     pub fn timestamp(&self) -> u32 {
-        self.timestamp
+        self.time.as_cs()
+    }
+
+    /// Get the time the frame is for
+    pub fn time(&self) -> FrameTime {
+        self.time
     }
 
     /// Get pixel format

@@ -1,7 +1,7 @@
 //! Rendering pipeline for processing events into layers
 
 use crate::renderer::RenderContext;
-use crate::utils::{DirtyRegion, RenderError};
+use crate::utils::{DirtyRegion, FrameTime, RenderError};
 #[cfg(feature = "analysis-integration")]
 use ass_core::analysis::ScriptAnalysis;
 use ass_core::parser::{Event, Script};
@@ -44,7 +44,7 @@ pub trait Pipeline: Send + Sync {
     fn process_events(
         &mut self,
         events: &[&Event],
-        time_cs: u32,
+        time: FrameTime,
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError>;
 
@@ -52,8 +52,8 @@ pub trait Pipeline: Send + Sync {
     fn compute_dirty_regions(
         &self,
         events: &[&Event],
-        time_cs: u32,
-        prev_time_cs: u32,
+        time: FrameTime,
+        previous_time: FrameTime,
     ) -> Result<Vec<DirtyRegion>, RenderError>;
 }
 

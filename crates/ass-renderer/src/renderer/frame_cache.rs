@@ -7,6 +7,7 @@ use ass_core::parser::{Event, Script, Section};
 
 use super::{Frame, RenderContext};
 use crate::pipeline::is_transition_effect;
+use crate::utils::FrameTime;
 
 /// The last frame drawn, if the events on it stand still: the common case of
 /// a subtitle shown across many frames. A frame shares its pixels when it is
@@ -48,10 +49,10 @@ impl FrameCache {
         Some(hasher.finish())
     }
 
-    /// The last frame at `time_cs`, if it was stored with `key`.
-    pub(super) fn get(&self, key: Option<u64>, time_cs: u32) -> Option<Frame> {
+    /// The last frame at `time`, if it was stored with `key`.
+    pub(super) fn get(&self, key: Option<u64>, time: FrameTime) -> Option<Frame> {
         let (last_key, frame) = self.last.as_ref()?;
-        (key == Some(*last_key)).then(|| frame.with_timestamp(time_cs))
+        (key == Some(*last_key)).then(|| frame.with_timestamp(time))
     }
 
     /// Keep `frame` if it has a `key`.

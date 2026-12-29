@@ -5,7 +5,7 @@ use ass_core::parser::Event;
 use super::margins::Margins;
 use crate::pipeline::{tag_processor::ProcessedTags, IntermediateLayer, TextEffect};
 use crate::renderer::RenderContext;
-use crate::utils::EventTimes;
+use crate::utils::{EventTimes, FrameTime};
 
 impl super::SoftwarePipeline {
     /// Shift every layer of an event vertically by `dy`, along with the points
@@ -39,7 +39,7 @@ impl super::SoftwarePipeline {
         tags: &ProcessedTags,
         event: &Event,
         context: &RenderContext,
-        time_cs: u32,
+        time: FrameTime,
         alignment: u8,
         margins: Margins,
     ) -> (f32, f32) {
@@ -63,7 +63,7 @@ impl super::SoftwarePipeline {
             } else {
                 (f64::from(t1), f64::from(t2))
             };
-            let now = f64::from(times.elapsed_ms(time_cs));
+            let now = f64::from(times.elapsed_ms(time));
             let progress = if now <= start {
                 0.0
             } else if now >= end {

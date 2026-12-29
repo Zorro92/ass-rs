@@ -3,8 +3,9 @@
 use ass_core::parser::Event;
 
 use super::numbers::take_int;
+use super::FrameTime;
 
-/// When an event starts and ends, in centiseconds. It starts before the script
+/// When an event starts and ends, in milliseconds. It starts before the script
 /// does if its time is negative.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EventTimes {
@@ -16,21 +17,26 @@ impl EventTimes {
     /// The times of `event`.
     pub(crate) fn of(event: &Event) -> Self {
         Self {
-            start: read_time(event.start),
-            end: read_time(event.end),
+            start: read_time(event.start) * 10,
+            end: read_time(event.end) * 10,
         }
     }
 
-    /// Whether the event is shown at `time_cs`: from its start to right before
-    /// its end.
-    pub(crate) fn contain(self, time_cs: u32) -> bool {
-        (self.start..self.end).contains(&i64::from(time_cs))
+    /// Whether the event is shown at `time`: from its start to right before its
+    /// end.
+    pub(crate) fn contain(self, time: FrameTime) -> bool {
+        self.has_started(time) && ms(time) < self.end
     }
 
-    /// Milliseconds from the event's start to `time_cs`, at most as many as
-    /// tags can count.
-    pub(crate) fn elapsed_ms(self, time_cs: u32) -> i32 {
-        self.ms_since_start(i64::from(time_cs))
+    /// Whether the event is shown at `time`, unless it is over by then.
+    pub(crate) fn has_started(self, time: FrameTime) -> bool {
+        self.start <= ms(time)
+    }
+
+    /// Milliseconds from the event's start to `time`, at most as many as tags
+    /// can count.
+    pub(crate) fn elapsed_ms(self, time: FrameTime) -> i32 {
+        self.ms_since_start(ms(time))
     }
 
     /// How long the event is shown, in milliseconds.
@@ -38,10 +44,15 @@ impl EventTimes {
         self.ms_since_start(self.end)
     }
 
-    fn ms_since_start(self, time_cs: i64) -> i32 {
-        let ms = (time_cs - self.start).max(0) * 10;
-        i32::try_from(ms).unwrap_or(i32::MAX)
+    fn ms_since_start(self, ms: i64) -> i32 {
+        let elapsed = ms.saturating_sub(self.start).max(0);
+        i32::try_from(elapsed).unwrap_or(i32::MAX)
     }
+}
+
+/// The milliseconds of `time`, to be compared with those of events.
+fn ms(time: FrameTime) -> i64 {
+    i64::try_from(time.as_ms()).unwrap_or(i64::MAX)
 }
 
 /// The centiseconds of `h:mm:ss.cc` as libass reads it (`string2timecode`,
@@ -62,7 +73,7 @@ fn read_time(text: &str) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_time, EventTimes};
+    use super::{read_time, EventTimes, FrameTime};
 
     #[test]
     fn a_time_is_four_whole_numbers() {
@@ -100,16 +111,21 @@ mod tests {
 
     #[test]
     fn an_event_lasts_from_its_start_to_right_before_its_end() {
-        let times = EventTimes { start: -5, end: 20 };
+        let at = FrameTime::from_ms;
+        let times = EventTimes {
+            start: -50,
+            end: 200,
+        };
         assert_eq!(
-            [0, 19, 20].map(|time| times.contain(time)),
+            [0, 199, 200].map(|ms| times.contain(at(ms))),
             [true, true, false]
         );
-        assert_eq!((times.elapsed_ms(3), times.duration_ms()), (80, 250));
+        assert_eq!((times.elapsed_ms(at(3)), times.duration_ms()), (53, 250));
         let late = EventTimes {
-            start: 9,
-            end: i64::from(u32::MAX),
+            start: 90,
+            end: i64::MAX,
         };
-        assert_eq!((late.elapsed_ms(3), late.duration_ms()), (0, i32::MAX));
+        assert_eq!((late.elapsed_ms(at(89)), late.duration_ms()), (0, i32::MAX));
+        assert!(!late.has_started(at(89)) && !late.contain(at(u64::MAX)));
     }
 }

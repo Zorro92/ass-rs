@@ -17,16 +17,16 @@ use crate::pipeline::tag_processor::TagContext;
 use crate::pipeline::text_segmenter::{segment_text_with_tags, TextSegment};
 use crate::pipeline::{IntermediateLayer, Pipeline};
 use crate::renderer::RenderContext;
-use crate::utils::{DirtyRegion, EventTimes, RenderError};
+use crate::utils::{DirtyRegion, EventTimes, FrameTime, RenderError};
 
 impl super::SoftwarePipeline {
     fn process_event(
         &mut self,
         event: &Event,
-        time_cs: u32,
+        time: FrameTime,
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {
-        let transition = self.event_transition(event, time_cs, context);
+        let transition = self.event_transition(event, time, context);
         let banner = matches!(transition, Some(Transition::Banner { .. }));
 
         // Clone the style to avoid borrow issues
@@ -35,24 +35,24 @@ impl super::SoftwarePipeline {
             .get(event.style)
             .or(self.default_style.as_ref())
             .cloned();
-        let segments = self.read_segments(event, style_cloned.as_ref(), time_cs, banner);
+        let segments = self.read_segments(event, style_cloned.as_ref(), time, banner);
 
         // Process text segments with proper style inheritance
-        self.process_text_segments(segments, event, style_cloned.as_ref(), time_cs, context)
+        self.process_text_segments(segments, event, style_cloned.as_ref(), time, context)
     }
 
     /// The text of `event`, drawn in `style`, with its tags as they are at
-    /// `time_cs`.
+    /// `time`.
     fn read_segments(
         &self,
         event: &Event,
         style: Option<&OwnedStyle>,
-        time_cs: u32,
+        time: FrameTime,
         banner: bool,
     ) -> Vec<TextSegment> {
         let times = EventTimes::of(event);
         let context = TagContext {
-            now_ms: times.elapsed_ms(time_cs),
+            now_ms: times.elapsed_ms(time),
             duration_ms: times.duration_ms(),
             wrap_style: self.wrap_style,
             play_res: (self.play_res_x, self.play_res_y),
@@ -148,7 +148,7 @@ impl Pipeline for super::SoftwarePipeline {
     fn process_events(
         &mut self,
         events: &[&Event],
-        time_cs: u32,
+        time: FrameTime,
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
         self.fonts = context.fonts().clone();
@@ -163,7 +163,7 @@ impl Pipeline for super::SoftwarePipeline {
         let mut layouts = Vec::with_capacity(sorted_events.len());
         let mut stacked = Vec::new();
         for event in sorted_events {
-            let layout = self.process_event(event, time_cs, context)?;
+            let layout = self.process_event(event, time, context)?;
             if let Some(bbox) = layout.room {
                 let positioned = PositionedEvent {
                     bbox,
@@ -201,14 +201,14 @@ impl Pipeline for super::SoftwarePipeline {
     fn compute_dirty_regions(
         &self,
         events: &[&Event],
-        time_cs: u32,
-        prev_time_cs: u32,
+        time: FrameTime,
+        previous_time: FrameTime,
     ) -> Result<Vec<DirtyRegion>, RenderError> {
         let mut regions = Vec::new();
 
         for event in events {
             let times = EventTimes::of(event);
-            if times.contain(prev_time_cs) != times.contain(time_cs) {
+            if times.contain(previous_time) != times.contain(time) {
                 // Event visibility changed, mark entire screen as dirty for now
                 regions.push(DirtyRegion::full_screen());
                 break;

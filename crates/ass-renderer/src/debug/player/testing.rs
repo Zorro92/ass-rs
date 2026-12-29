@@ -1,5 +1,5 @@
 use super::{TestPoint, TestReport};
-use crate::RenderError;
+use crate::{FrameTime, RenderError};
 use ass_core::parser::Script;
 
 #[cfg(not(feature = "nostd"))]
@@ -35,9 +35,8 @@ impl super::DebugPlayer {
             println!("  Testing at {time_ms}ms...");
 
             let start = Instant::now();
-            // Convert milliseconds to centiseconds for the renderer
-            let time_cs = time_ms / 10;
-            let frame = self.renderer.render_frame(&script, time_cs)?;
+            let time = FrameTime::from_ms(time_ms.into());
+            let frame = self.renderer.render_frame(&script, time)?;
             let render_time = start.elapsed();
 
             let pixels = frame.pixels();

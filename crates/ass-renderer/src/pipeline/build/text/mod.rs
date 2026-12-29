@@ -13,7 +13,7 @@ use super::{margins::Margins, OwnedStyle};
 use crate::collision::BoundingBox;
 use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
 use crate::renderer::RenderContext;
-use crate::utils::{EventTimes, RenderError};
+use crate::utils::{EventTimes, FrameTime, RenderError};
 
 mod border;
 mod clip;
@@ -65,7 +65,7 @@ impl super::SoftwarePipeline {
         mut segments: Vec<TextSegment>,
         event: &Event,
         style: Option<&OwnedStyle>,
-        time_cs: u32,
+        time: FrameTime,
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {
         let mut all_layers = Vec::new();
@@ -94,7 +94,7 @@ impl super::SoftwarePipeline {
             event_tags,
             event,
             context,
-            time_cs,
+            time,
             event_alignment,
             margins,
         );
@@ -102,14 +102,14 @@ impl super::SoftwarePipeline {
         let is_pinned = event_tags.is_pinned();
         let mut event_box = EventBox::default();
 
-        let transition = self.event_transition(event, time_cs, context);
+        let transition = self.event_transition(event, time, context);
         let event_wrap_style = segments[0]
             .tags
             .formatting
             .wrap_style
             .unwrap_or(self.wrap_style);
 
-        let now_ms = i64::from(EventTimes::of(event).elapsed_ms(time_cs));
+        let now_ms = i64::from(EventTimes::of(event).elapsed_ms(time));
         let clip = segments[0].tags.clip.clone();
         let clip_shape = self.clip_shape(&segments[0].tags, (scale_x, scale_y));
 

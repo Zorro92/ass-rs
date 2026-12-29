@@ -33,7 +33,7 @@ pub use debug::{DebugPlayer, FrameAnalyzer, FrameInspector, PlayerFrame};
 pub use pipeline::{Pipeline, PipelineStage};
 pub use plugin::{EffectPlugin, PluginRegistry};
 pub use renderer::{Frame, RenderContext, Renderer};
-pub use utils::RenderError;
+pub use utils::{FrameTime, RenderError};
 
 #[cfg(feature = "backend-metrics")]
 pub use backends::BackendMetrics;
