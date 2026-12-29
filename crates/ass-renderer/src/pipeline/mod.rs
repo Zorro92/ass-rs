@@ -99,7 +99,7 @@ impl IntermediateLayer {
                 let approx_bounds = (
                     data.x as u32,
                     data.y as u32,
-                    (data.x + 200.0) as u32,
+                    (data.x + data.approx_width().max(200.0)) as u32,
                     (data.y + data.font_size * 1.5) as u32,
                 );
                 region.intersects(approx_bounds)
@@ -177,6 +177,20 @@ pub struct TextData {
     /// Whether the shadow covers the area under the fill. When `false` (a fully
     /// transparent fill), the fill's coverage is cut out of the shadow too.
     pub shadow_under_fill: bool,
+    /// A `\p` drawing drawn in place of the shaped `text`, or `None` for text.
+    pub drawing: Option<drawing::DrawingShape>,
+}
+
+impl TextData {
+    /// The run's width: a drawing's advance, or half the font size per
+    /// character of text.
+    #[must_use]
+    pub fn approx_width(&self) -> f32 {
+        self.drawing.as_ref().map_or_else(
+            || self.text.chars().count() as f32 * self.font_size * 0.5,
+            |shape| shape.advance,
+        )
+    }
 }
 
 /// Text effect enumeration

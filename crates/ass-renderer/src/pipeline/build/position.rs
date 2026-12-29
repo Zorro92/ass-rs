@@ -49,7 +49,7 @@ impl super::SoftwarePipeline {
         for layer in layers {
             if let IntermediateLayer::Text(text) = layer {
                 let line_height = text.font_size;
-                let width = text.text.chars().count() as f32 * text.font_size * 0.5;
+                let width = text.approx_width();
                 min_x = min_x.min(text.x);
                 min_y = min_y.min(text.y);
                 max_x = max_x.max(text.x + width);

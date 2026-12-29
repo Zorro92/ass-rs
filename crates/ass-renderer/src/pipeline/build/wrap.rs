@@ -32,6 +32,12 @@ impl super::SoftwarePipeline {
         let Some(lead) = line.first() else {
             return vec![line.to_vec()];
         };
+        if line
+            .iter()
+            .any(|seg| seg.tags.drawing_mode.is_some_and(|level| level > 0))
+        {
+            return vec![line.to_vec()];
+        }
 
         // Flatten to characters with a per-character owning-segment index.
         let mut chars: Vec<char> = Vec::new();

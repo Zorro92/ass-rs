@@ -29,26 +29,6 @@ impl super::SoftwarePipeline {
             return Ok(Vec::new());
         }
 
-        // Check if this is a drawing command
-        if let Some(draw_level) = segments[0].tags.drawing_mode {
-            if draw_level > 0 {
-                // Clone the style to avoid borrow issues
-                let style_cloned = self
-                    .styles_map
-                    .get(event.style)
-                    .or(self.default_style.as_ref())
-                    .cloned();
-
-                return self.process_drawing_command(
-                    &segments[0],
-                    event,
-                    style_cloned.as_ref(),
-                    time_cs,
-                    context,
-                );
-            }
-        }
-
         // Clone the style to avoid borrow issues
         let style_cloned = self
             .styles_map

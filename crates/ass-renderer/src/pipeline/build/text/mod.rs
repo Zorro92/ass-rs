@@ -20,6 +20,7 @@ use crate::utils::RenderError;
 mod colors;
 mod defaults;
 mod effects;
+mod line_width;
 mod position;
 mod reset_style;
 mod types;
@@ -127,20 +128,7 @@ impl super::SoftwarePipeline {
             // already reflects \t animations), so skip the pre-pass there.
             let is_multi_segment = line_segments.len() > 1;
             let line_total_width: f32 = if is_multi_segment {
-                line_segments
-                    .iter()
-                    .map(|seg| {
-                        let size = seg.tags.font.size.unwrap_or(defaults.font_size_base)
-                            * scale_y
-                            * (seg.tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0);
-                        let fsx = seg.tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
-                        let font = seg.tags.font.name.as_deref().unwrap_or(defaults.font_name);
-                        let bold = seg.tags.formatting.bold.unwrap_or(defaults.bold);
-                        let italic = seg.tags.formatting.italic.unwrap_or(defaults.italic);
-                        shape_text_cached(&seg.text, font, size, bold, italic, &self.font_database)
-                            .map_or(0.0, |sh| sh.width * fsx)
-                    })
-                    .sum()
+                self.line_width(&line_segments, &defaults, (scale_x, scale_y))
             } else {
                 0.0
             };
@@ -169,25 +157,6 @@ impl super::SoftwarePipeline {
                     .and_then(|name| reset_styles.iter().find(|s| s.name == name))
                     .or(style);
 
-                // Check if this segment is in drawing mode
-                if let Some(drawing_mode) = tags.drawing_mode {
-                    if drawing_mode > 0 {
-                        // Process drawing commands
-                        if let Ok(drawing_layers) = self.process_drawing_command(
-                            &segment,
-                            event,
-                            segment_style,
-                            time_cs,
-                            context,
-                        ) {
-                            for layer in drawing_layers {
-                                all_layers.push(layer);
-                            }
-                        }
-                        continue; // Skip text processing for drawing segments
-                    }
-                }
-
                 // Apply transform animations if present
                 let event_start_cs = event.start_time_cs().unwrap_or(0);
                 let default_colors = (
@@ -214,14 +183,26 @@ impl super::SoftwarePipeline {
 
                 let font_to_use = tags.font.name.as_deref().unwrap_or(defaults.font_name);
 
-                let shaped = shape_text_cached(
+                let drawing = self.drawing_shape(
                     line_text,
-                    font_to_use,
-                    actual_font_size,
-                    tags.formatting.bold.unwrap_or(defaults.bold),
-                    tags.formatting.italic.unwrap_or(defaults.italic),
-                    &self.font_database,
-                )?;
+                    &tags,
+                    (font_scale_x * 100.0, font_scale_y * 100.0),
+                    (scale_x, scale_y),
+                );
+                if drawing.is_none() && tags.drawing_mode.is_some_and(|level| level > 0) {
+                    continue;
+                }
+                let shaped = match &drawing {
+                    Some(shape) => shape.shaped(),
+                    None => shape_text_cached(
+                        line_text,
+                        font_to_use,
+                        actual_font_size,
+                        tags.formatting.bold.unwrap_or(defaults.bold),
+                        tags.formatting.italic.unwrap_or(defaults.italic),
+                        &self.font_database,
+                    )?,
+                };
 
                 // Calculate position for this segment
                 let (segment_x, segment_y) = self.position_segment(
@@ -237,7 +218,11 @@ impl super::SoftwarePipeline {
                 let font_family = tags.font.name.as_deref().unwrap_or(defaults.font_name);
                 // Font size was already calculated above for shaping
                 // Use the same value here for consistency
-                let font_size = actual_font_size;
+                let font_size = if drawing.is_some() {
+                    shaped.height
+                } else {
+                    actual_font_size
+                };
 
                 // Note: 'shaped' was already created above for alignment calculation
 
@@ -268,10 +253,11 @@ impl super::SoftwarePipeline {
                     spacing,
                     border_under_fill,
                     shadow_under_fill,
+                    drawing,
                 };
 
                 // Add effects (formatting, outline/shadow/blur/opaque-box, rotation,
-                // shear, scale, clip, baseline offset).
+                // shear, scale, clip).
                 self.push_text_effects(
                     &mut layer,
                     &tags,
@@ -283,6 +269,7 @@ impl super::SoftwarePipeline {
                     &defaults,
                     segment_style,
                 );
+                Self::drop_text_only_effects(&mut layer);
 
                 // Handle karaoke - track per-syllable timing
                 if let Some(karaoke) = &tags.karaoke {
@@ -329,7 +316,9 @@ impl super::SoftwarePipeline {
                 // the old character-count estimate (used whenever alignment was set,
                 // including inherited `\an`) over-advanced and left gaps between the
                 // runs of a multi-segment line.
-                if let Some(advance) = shaped.total_advance() {
+                if let Some(shape) = &layer.drawing {
+                    pen.current_x += shape.advance;
+                } else if let Some(advance) = shaped.total_advance() {
                     pen.current_x += advance * font_scale_x;
                 }
 

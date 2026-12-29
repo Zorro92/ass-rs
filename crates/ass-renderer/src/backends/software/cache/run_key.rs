@@ -1,6 +1,8 @@
 //! The coverage cache's key for a text layer, and the per-frame values read
 //! from the layer's effects alongside it.
 
+use std::sync::Arc;
+
 use tiny_skia::Transform;
 
 use crate::backends::coverage::clip::ClipRect;
@@ -24,6 +26,8 @@ pub(super) struct RunCoverageKey {
     pub(super) shadow: Option<(u32, u32)>,
     pub(super) edge_blur: u32,
     pub(super) transform: [u32; 6],
+    /// The outline of a `\p` drawing, which replaces the shaped text.
+    pub(super) drawing: Option<Arc<[u32]>>,
 }
 
 /// A text layer's coverage-cache key, plus what is applied when its cached
@@ -129,6 +133,7 @@ pub(super) fn coverage_key(
         outline: outline.map(|(_, wx, wy)| (wx.to_bits(), wy.to_bits())),
         shadow: shadow.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
         edge_blur,
+        drawing: data.drawing.as_ref().map(|shape| Arc::clone(&shape.key)),
         transform: [
             local.sx.to_bits(),
             local.kx.to_bits(),

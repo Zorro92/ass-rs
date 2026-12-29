@@ -37,6 +37,8 @@ pub(super) struct BlurMaskKey {
     shadow: Option<(u32, u32)>,
     under_fill: (bool, bool),
     transform: [u32; 6],
+    /// The outline of a `\p` drawing, which replaces the shaped text.
+    drawing: Option<Arc<[u32]>>,
 }
 
 impl BlurMaskKey {
@@ -61,6 +63,7 @@ impl BlurMaskKey {
             shadow: effects.shadow.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
             under_fill: (data.border_under_fill, data.shadow_under_fill),
             transform: transform_key(local),
+            drawing: data.drawing.as_ref().map(|shape| Arc::clone(&shape.key)),
         }
     }
 }
