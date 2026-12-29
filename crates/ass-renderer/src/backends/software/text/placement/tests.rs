@@ -1,19 +1,24 @@
 //! Tests of the places of glyphs on the screen.
 
+use std::sync::Arc;
+
 use tiny_skia::{PathBuilder, Point, Rect};
 
 use super::{nearest_eighth, Placement};
 use crate::backends::software::text::effects::RunEffects;
-use crate::pipeline::shaping::{PlacedOutline, ShapedText};
+use crate::pipeline::outline::{PlacedOutline, SourceOutline};
+use crate::pipeline::shaping::ShapedText;
 use crate::pipeline::TextEffect;
 
 /// A box, 10 by 8 pixels, with its left end `x` pixels from the anchor.
 fn glyph(x: f32) -> PlacedOutline {
-    let rect = Rect::from_xywh(0.0, -8.0, 10.0, 8.0).expect("rect");
+    let rect = Rect::from_xywh(0.0, -512.0, 640.0, 512.0).expect("rect");
+    let outline = SourceOutline::new(&PathBuilder::from_rect(rect)).expect("outline");
     PlacedOutline {
-        path: PathBuilder::from_rect(rect),
+        outline: Arc::new(outline),
+        scale: (1.0 / 64.0, 1.0 / 64.0),
+        offset: (0.0, 0.0),
         pen: Point::from_xy(x, 0.0),
-        unit: (1.0, 1.0),
     }
 }
 
@@ -44,7 +49,7 @@ fn turned(x: f32, z: f32) -> TextEffect {
 }
 
 /// The left and top edges of a glyph on the screen.
-fn corner(placement: &Placement, glyph: PlacedOutline) -> (f32, f32) {
+fn corner(placement: &Placement, glyph: &PlacedOutline) -> (f32, f32) {
     let shape = placement.shape(glyph, None).expect("shape");
     let bounds = shape.fill.bounds();
     let (x, y) = placement.pixel;
@@ -70,9 +75,9 @@ fn the_anchor_counts_in_64ths() {
 #[test]
 fn glyphs_are_whole_eighths_from_the_first() {
     let here = placement(&[], (20.05, 30.0));
-    assert_eq!(corner(&here, glyph(0.0)), (20.0, 22.0));
-    assert_eq!(corner(&here, glyph(12.0)), (32.0, 22.0));
-    assert_eq!(corner(&here, glyph(12.1)), (32.125, 22.0));
+    assert_eq!(corner(&here, &glyph(0.0)), (20.0, 22.0));
+    assert_eq!(corner(&here, &glyph(12.0)), (32.0, 22.0));
+    assert_eq!(corner(&here, &glyph(12.1)), (32.125, 22.0));
 }
 
 #[test]
@@ -100,14 +105,14 @@ fn a_flat_run_has_the_same_shape_wherever_it_is() {
 fn places_far_outside_stay_in_range() {
     let far = placement(&[], (f32::MAX, f32::MIN));
     assert_eq!(far.pixel, (i32::MAX >> 3, i32::MIN >> 3));
-    assert!(far.shape(glyph(0.0), Some((2.0, 2.0))).is_some());
+    assert!(far.shape(&glyph(0.0), Some((2.0, 2.0))).is_some());
 }
 
 #[test]
-fn borders_grow_by_quarters_of_their_unit() {
+fn borders_grow_in_steps() {
     let here = placement(&[], (20.0, 30.0));
     let left = |width: f32| {
-        let shape = here.shape(glyph(0.0), Some((width, width)));
+        let shape = here.shape(&glyph(0.0), Some((width, width)));
         let [border, _] = shape.expect("shape").border;
         border.expect("border").bounds().left()
     };
@@ -120,7 +125,7 @@ fn borders_grow_by_quarters_of_their_unit() {
 #[test]
 fn a_sweep_starts_where_the_glyph_belongs() {
     let here = placement(&[], (20.05, 30.0));
-    let start = |x| here.sweep_start(here.shape(glyph(x), None).expect("shape").left);
+    let start = |x| here.sweep_start(here.shape(&glyph(x), None).expect("shape").left);
     assert_eq!(start(0.0), 20.0 + 3.0 / 64.0);
     assert_eq!(start(-3.0), 17.0 + 3.0 / 64.0);
 }

@@ -71,7 +71,7 @@ fn borders_have_the_outlines_of_libass() {
         let mut steps = || rest.next().and_then(|word| word.parse().ok());
         let steps = (steps().expect("across"), steps().expect("down"));
         let path = path(rest).expect("path");
-        let sides = border_outlines(&path, (64.0, 64.0), steps).map(words);
+        let sides = border_outlines(&path, (0, 0), steps).map(words);
         let expected = [lines.next(), lines.next()].map(Option::unwrap_or_default);
         assert_eq!(sides, expected, "{shape}");
         lines.next();
@@ -85,21 +85,21 @@ fn square() -> Path {
 }
 
 #[test]
-fn the_width_is_in_quarters_of_the_unit() {
-    let [outer, inner] = border_outlines(&square(), (1.0, 0.5), (8, 12));
+fn the_shape_becomes_larger_by_powers_of_two() {
+    let [outer, inner] = border_outlines(&square(), (4, 5), (2, 3));
     let bounds = outer.expect("outer").bounds();
-    assert_eq!((bounds.left(), bounds.right()), (-2.0, 10.0));
-    assert_eq!((bounds.top(), bounds.bottom()), (-1.5, 9.5));
+    assert_eq!((bounds.left(), bounds.right()), (-32.0, 160.0));
+    assert_eq!((bounds.top(), bounds.bottom()), (-48.0, 304.0));
     let bounds = inner.expect("inner").bounds();
-    assert_eq!((bounds.left(), bounds.right()), (0.0, 8.0));
+    assert_eq!((bounds.left(), bounds.right()), (0.0, 128.0));
 }
 
 #[test]
-fn a_shape_too_large_for_the_unit_has_no_border() {
-    let is_drawn = |unit: f64| {
-        let [outer, _] = border_outlines(&square(), (unit, unit), (4, 4));
+fn a_shape_too_large_for_whole_numbers_has_no_border() {
+    let is_drawn = |power: i32| {
+        let [outer, _] = border_outlines(&square(), (power, power), (4, 4));
         outer.is_some()
     };
-    assert!(is_drawn(1e-5));
-    assert!(!is_drawn(1e-6));
+    assert!(is_drawn(24));
+    assert!(!is_drawn(25));
 }

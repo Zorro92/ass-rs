@@ -11,6 +11,12 @@ impl Matrix {
         Self([[1.0, 0.0, x], [0.0, 1.0, y], [0.0, 0.0, 1.0]])
     }
 
+    /// The map that makes points `width` and `height` times as far from the
+    /// origin and then moves them by `(x, y)`.
+    pub(super) const fn scale((width, height): (f64, f64), (x, y): (f64, f64)) -> Self {
+        Self([[width, 0.0, x], [0.0, height, y], [0.0, 0.0, 1.0]])
+    }
+
     /// The map that moves points sideways by `x` times their height, and down
     /// by `y` times their way to the right.
     pub(super) const fn shear(x: f64, y: f64) -> Self {
@@ -52,6 +58,8 @@ mod tests {
     fn maps_follow_each_other() {
         let both = Matrix::shear(0.5, 0.0).then(&Matrix::translation((3.0, -1.0)));
         assert_eq!(both.point((2.0, 4.0)), (7.0, 3.0));
+        let scaled = Matrix::scale((2.0, 0.5), (3.0, -1.0));
+        assert_eq!(scaled.point((2.0, 4.0)), (7.0, 1.0));
         let other = Matrix::translation((3.0, -1.0)).then(&Matrix::shear(0.0, 2.0));
         assert_eq!(other.point((2.0, 4.0)), (5.0, 13.0));
     }

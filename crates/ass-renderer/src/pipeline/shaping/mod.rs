@@ -22,13 +22,13 @@ pub(crate) mod instances;
 mod legacy_layout;
 mod mark_position;
 mod outline;
-mod placed_outline;
 mod run_width;
 mod script_language;
 mod script_runs;
 mod shape;
 mod shape_style;
 mod sized_face;
+mod source;
 mod synthetic_style;
 #[cfg(test)]
 mod test_font;
@@ -38,7 +38,6 @@ mod vertical;
 pub use font_metrics::FontMetrics;
 pub use font_select::{find_font, find_font_for_char};
 pub use glyph_renderer::GlyphRenderer;
-pub(crate) use placed_outline::PlacedOutline;
 pub use run_width::run_stretch;
 pub(crate) use script_language::language_code;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
@@ -76,6 +75,8 @@ pub struct ShapedGlyph {
     pub font_id: fontdb::ID,
     /// Em size in pixels of the glyph's face.
     pub font_size: f32,
+    /// The ASS font size: the height from ascender to descender.
+    pub size: f32,
     /// Ascender of the glyph's face in pixels, above the baseline.
     pub ascent: f32,
     /// Descender of the glyph's face in pixels, negative below the baseline.

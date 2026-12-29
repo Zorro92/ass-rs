@@ -34,8 +34,9 @@ impl SyntheticStyle {
     }
 
     /// `outline` of a glyph of `face` in this style. The outline has its
-    /// origin on the baseline, y pointing down, and `em_size` pixels to the em.
-    pub(super) fn apply(self, outline: Path, face: &Face<'_>, em_size: f32) -> Option<Path> {
+    /// origin on the baseline, y pointing down, and `steps` units to a font
+    /// unit.
+    pub(super) fn apply(self, outline: Path, face: &Face<'_>, steps: f64) -> Option<Path> {
         let outline = if self.italic {
             let tables = face.tables();
             let slant = if tables.cff.is_some() || tables.cff2.is_some() {
@@ -48,7 +49,8 @@ impl SyntheticStyle {
             outline
         };
         if self.bold {
-            embolden(&outline, em_size / 64.0)
+            let em = f64::from(face.units_per_em()) * steps;
+            embolden(&outline, (em / 64.0).trunc() as f32)
         } else {
             Some(outline)
         }

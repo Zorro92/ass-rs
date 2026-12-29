@@ -1,36 +1,34 @@
 //! Glyph outline rendering with per-glyph path caching.
 
 #[cfg(feature = "nostd")]
-use alloc::vec::Vec;
+use alloc::{sync::Arc, vec::Vec};
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
 
+use crate::pipeline::outline::{PlacedOutline, SourceOutline};
 use crate::utils::RenderError;
 use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, ID as FontId};
 use tiny_skia::{Path, Point};
 
 use super::faces::LoadedFace;
-use super::hinted_advance::outline_steps;
-use super::outline::glyph_outline;
-use super::placed_outline::PlacedOutline;
-use super::vertical::{turn_transform, vertical_advance};
+use super::hinted_advance::unit_size;
+use super::source::source_outline;
 use super::{ShapedGlyph, ShapedText, SyntheticStyle, TextLines};
 
-/// Outlines kept before the cache is dropped, as many as libass keeps: text
-/// whose size is animated has new ones in every frame.
+/// Outlines kept before the cache is dropped, as many as libass keeps.
 const MAX_OUTLINES: usize = 10_000;
 
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
-    /// The outlines with their units, `None` for glyphs that draw nothing.
-    glyph_cache: AHashMap<GlyphKey, Option<(Path, f32)>>,
+    /// The outlines, `None` for glyphs that draw nothing.
+    glyph_cache: AHashMap<GlyphKey, Option<Arc<SourceOutline>>>,
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 struct GlyphKey {
     font_id: FontId,
     glyph_id: u32,
-    /// The bits of the font size.
-    size: u32,
     turned: bool,
     synthetic: SyntheticStyle,
     lines: TextLines,
@@ -61,7 +59,7 @@ impl GlyphRenderer {
         lines: TextLines,
     ) -> Result<Vec<Path>, RenderError> {
         let outlines = self.outlines(shaped.pens(spacing, (0.0, 0.0)), font_database, lines)?;
-        let paths = outlines.into_iter().filter_map(PlacedOutline::into_path);
+        let paths = outlines.iter().filter_map(PlacedOutline::path);
         Ok(paths.collect())
     }
 
@@ -111,7 +109,6 @@ impl GlyphRenderer {
         let key = GlyphKey {
             font_id: glyph.font_id,
             glyph_id: glyph.glyph_id,
-            size: glyph.font_size.to_bits(),
             turned: glyph.turned,
             synthetic: glyph.synthetic,
             lines,
@@ -119,7 +116,8 @@ impl GlyphRenderer {
         let outline = match self.glyph_cache.get(&key) {
             Some(outline) => outline.clone(),
             None => {
-                let outline = load_outline(glyph, fonts, lines)?;
+                let face = LoadedFace::load(fonts, glyph.font_id)?;
+                let outline = source_outline(glyph, &face.ttf()?, lines).map(Arc::new);
                 if self.glyph_cache.len() >= MAX_OUTLINES {
                     self.glyph_cache.clear();
                 }
@@ -127,41 +125,14 @@ impl GlyphRenderer {
                 outline
             }
         };
-        Ok(outline.map(|(path, unit)| PlacedOutline {
-            path,
+        let unit = unit_size(glyph.size);
+        Ok(outline.map(|outline| PlacedOutline {
+            outline,
+            scale: (unit, unit),
+            offset: (0.0, 0.0),
             pen,
-            unit: (unit, unit),
         }))
     }
-}
-
-/// The outline of `glyph` from its font, with the `lines` along it, and the
-/// size of its [`PlacedOutline::unit`].
-fn load_outline(
-    glyph: &ShapedGlyph,
-    fonts: &FontDatabase,
-    lines: TextLines,
-) -> Result<Option<(Path, f32)>, RenderError> {
-    let face = LoadedFace::load(fonts, glyph.font_id)?;
-    let font = face.ttf()?;
-    let glyph_id = ttf_parser::GlyphId(glyph.glyph_id as u16);
-    let scale = glyph.font_size / f32::from(font.units_per_em());
-    let path = glyph_outline(&font, glyph_id, scale).and_then(|path| {
-        let path = glyph.synthetic.apply(path, &font, glyph.font_size)?;
-        if glyph.turned {
-            path.transform(turn_transform(&font, glyph_id, scale))
-        } else {
-            Some(path)
-        }
-    });
-    let advance = if glyph.turned {
-        vertical_advance(&font, glyph_id)
-    } else {
-        font.glyph_hor_advance(glyph_id).map_or(0.0, f32::from)
-    };
-    let path = lines.add_to(path, &font, advance * scale, scale);
-    let unit = 64.0 * f64::from(scale) / outline_steps(&font);
-    Ok(path.map(|path| (path, unit as f32)))
 }
 
 #[cfg(test)]
@@ -171,16 +142,32 @@ mod tests {
     use crate::pipeline::shaping::shape_text;
 
     #[test]
-    fn outlines_of_an_animated_size_do_not_pile_up() {
+    fn an_animated_size_needs_one_outline() {
         let fonts = FontSet::system();
-        let mut shaped = shape_text("i", "Arial", 20.0, &fonts).expect("shape");
         let mut renderer = GlyphRenderer::new();
-        for step in 0..MAX_OUTLINES + 5 {
-            shaped.glyphs[0].font_size = 20.0 + step as f32 / 64.0;
+        let mut width = |size: f32| {
+            let shaped = shape_text("i", "Arial", size, &fonts).expect("shape");
             let outlines = renderer
                 .render_shaped_text(&shaped, fonts.database(), 0.0, TextLines::default())
                 .expect("render");
-            assert_eq!(outlines.len(), 1);
+            outlines[0].bounds().width()
+        };
+        let (small, large) = (width(20.0), width(80.0));
+        assert!((large - 4.0 * small).abs() < 1e-3, "{small} and {large}");
+        assert_eq!(renderer.glyph_cache.len(), 1);
+    }
+
+    #[test]
+    fn outlines_do_not_pile_up() {
+        let fonts = FontSet::system();
+        let shaped = shape_text("i", "Arial", 20.0, &fonts).expect("shape");
+        let mut renderer = GlyphRenderer::new();
+        let mut glyph = shaped.glyphs[0].clone();
+        for index in 0..MAX_OUTLINES + 5 {
+            glyph.glyph_id = index as u32;
+            let place = tiny_skia::Point::zero();
+            let outline = renderer.outline(&glyph, place, fonts.database(), TextLines::default());
+            assert!(outline.is_ok());
         }
         assert_eq!(renderer.glyph_cache.len(), 5);
     }

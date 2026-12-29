@@ -6,15 +6,16 @@
 //! only cut to the frame. The style, the colour and the offset are the ones at
 //! the end of the event's text.
 
-use tiny_skia::{PathBuilder, Rect};
+use tiny_skia::Point;
 
 use super::border::{border_style, script_shadow};
 use super::colors::resolve_run_colors;
 use super::types::TextDefaults;
 use super::OwnedStyle;
 use crate::collision::BoundingBox;
+use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::tag_processor::ProcessedTags;
-use crate::pipeline::{drawing::DrawingShape, DrawPass, IntermediateLayer, TextData, TextEffect};
+use crate::pipeline::{DrawPass, IntermediateLayer, TextData, TextEffect};
 use crate::renderer::RenderContext;
 
 /// The box of an event, sized apart from the event's place.
@@ -72,8 +73,13 @@ impl ShadowBox {
         if width < 1.0 || height < 1.0 {
             return None;
         }
-        let outline = PathBuilder::from_rect(Rect::from_xywh(0.0, 0.0, width, height)?);
-        let shape = DrawingShape::placed(Some(outline), (1.0, 1.0), width, 0.0, height);
+        let room = GlyphBox {
+            pen: Point::zero(),
+            ascent: 0.0,
+            corner: (0.0, 0.0),
+            size: (width.into(), height.into()),
+        };
+        let shape = DrawingShape::of_boxes([room], (width, 0.0, height));
         Some(TextData::of_shape(
             shape,
             self.color,

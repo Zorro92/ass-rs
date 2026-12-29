@@ -28,11 +28,14 @@ impl super::SoftwarePipeline {
         let tags = &run.tags;
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
         let outline = self.drawing_outline(&run.text);
+        let scale = |screen: f32, percent: f32| f64::from(screen) * f64::from(percent) / 100.0;
         Some(DrawingShape::new(
             &outline,
             level,
-            screen_scale.0 * tags.font.scale_x.unwrap_or(style_scale.0) / 100.0,
-            screen_scale.1 * tags.font.scale_y.unwrap_or(style_scale.1) / 100.0,
+            (
+                scale(screen_scale.0, tags.font.scale_x.unwrap_or(style_scale.0)),
+                scale(screen_scale.1, tags.font.scale_y.unwrap_or(style_scale.1)),
+            ),
             tags.baseline_offset.unwrap_or(0.0),
         ))
     }
@@ -47,15 +50,14 @@ impl super::SoftwarePipeline {
         let clip = tags.clip_drawing.as_ref()?;
         let outline = self.drawing_outline(&clip.commands);
         Some(Arc::new(ClipShape::new(
-            outline.path,
+            outline.outline.as_deref(),
             clip.level,
             screen_scale,
             clip.inverse,
         )))
     }
 
-    /// The outline of a drawing's `commands` in drawing units, kept between
-    /// frames.
+    /// The outline of a drawing's `commands`, kept between frames.
     fn drawing_outline(&mut self, commands: &str) -> DrawingOutline {
         let key = DrawingCacheKey {
             commands: commands.to_owned(),

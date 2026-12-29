@@ -1,13 +1,13 @@
 //! The drawing of a `\clip`/`\iclip` in frame pixels.
 
 #[cfg(feature = "nostd")]
-use alloc::sync::Arc;
+use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use tiny_skia::{Path, Transform};
+use tiny_skia::{Path, PathSegment, Point, Transform};
 
-use super::shape::outline_key;
+use crate::pipeline::outline::{SourceOutline, UNITS};
 
 /// A shape that cuts a layer: `\clip` keeps what lies inside it, `\iclip`
 /// what lies outside.
@@ -23,19 +23,24 @@ pub struct ClipShape {
 }
 
 impl ClipShape {
-    /// Scale `outline` (in drawing units) by the PlayRes-to-frame
-    /// `screen_scale` and divide it by `2^(level - 1)`.
+    /// Scale the drawing's `outline` by the PlayRes-to-frame `screen_scale` and
+    /// divide it by `2^(level - 1)`.
     #[must_use]
-    pub fn new(outline: Option<Path>, level: i32, screen_scale: (f32, f32), inverse: bool) -> Self {
-        let unit = level_unit(level);
+    pub fn new(
+        outline: Option<&SourceOutline>,
+        level: i32,
+        screen_scale: (f32, f32),
+        inverse: bool,
+    ) -> Self {
+        let unit = level_unit(level) / UNITS as f32;
         let path = outline.filter(|_| unit > 0.0).and_then(|outline| {
-            outline.transform(Transform::from_scale(
+            outline.path().clone().transform(Transform::from_scale(
                 screen_scale.0 * unit,
                 screen_scale.1 * unit,
             ))
         });
         Self {
-            key: path.as_ref().map_or_else(|| Arc::from([]), outline_key),
+            key: path.as_ref().map_or_else(|| Arc::from([]), path_key),
             path,
             inverse,
         }
@@ -52,6 +57,25 @@ pub(super) fn level_unit(level: i32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// The verbs and coordinate bits of `path`, in order.
+fn path_key(path: &Path) -> Arc<[u32]> {
+    let mut key = Vec::new();
+    let mut push = |verb: u32, points: &[Point]| {
+        key.push(verb);
+        key.extend(points.iter().flat_map(|p| [p.x.to_bits(), p.y.to_bits()]));
+    };
+    for segment in path.segments() {
+        match segment {
+            PathSegment::MoveTo(p) => push(0, &[p]),
+            PathSegment::LineTo(p) => push(1, &[p]),
+            PathSegment::QuadTo(c, p) => push(2, &[c, p]),
+            PathSegment::CubicTo(c1, c2, p) => push(3, &[c1, c2, p]),
+            PathSegment::Close => push(4, &[]),
+        }
+    }
+    key.into()
 }
 
 #[cfg(test)]

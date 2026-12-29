@@ -2,9 +2,10 @@
 
 use ttf_parser::GlyphId;
 
+use super::hinted_advance::unit_size;
 use super::outline::glyph_outline;
 use super::sized_face::SizedFace;
-use super::vertical::turned_ink_x;
+use super::vertical::Turn;
 use super::{ShapedGlyph, SyntheticStyle};
 
 /// Left and right edge of the outline of `glyph` in pixels from its own
@@ -15,17 +16,22 @@ pub(super) fn glyph_ink(
     turned: bool,
     synthetic: SyntheticStyle,
 ) -> Option<(f32, f32)> {
-    let (min, max) = if turned {
-        turned_ink_x(&face.ttf, glyph)?
-    } else if synthetic != SyntheticStyle::default() {
-        let outline = glyph_outline(&face.ttf, glyph, face.scale)?;
-        let ink = synthetic.apply(outline, &face.ttf, face.em_size)?.bounds();
-        return Some((ink.left(), ink.right()));
-    } else {
+    let is_plain = !turned && synthetic == SyntheticStyle::default();
+    if is_plain {
         let bbox = face.ttf.glyph_bounding_box(glyph)?;
-        (f32::from(bbox.x_min), f32::from(bbox.x_max))
-    };
-    Some((min * face.scale, max * face.scale))
+        let column = |units: i16| f32::from(units) * face.scale;
+        return Some((column(bbox.x_min), column(bbox.x_max)));
+    }
+    let steps = face.advances.steps();
+    let mut outline = glyph_outline(&face.ttf, glyph, steps)?;
+    outline = synthetic.apply(outline, &face.ttf, steps)?;
+    if turned {
+        let turn = Turn::of(&face.ttf, glyph, face.advances);
+        outline = outline.transform(turn.transform())?;
+    }
+    let bounds = outline.bounds();
+    let column = |units: f32| units * unit_size(face.font_size) as f32;
+    Some((column(bounds.left()), column(bounds.right())))
 }
 
 /// Ink extents: the union of the outlines of `glyphs` where they are placed,

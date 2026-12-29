@@ -1,28 +1,35 @@
 //! The outline of a drawing and its size, as libass's `ass_drawing_parse`
 //! makes them (see the notice in the parent module).
 
-use tiny_skia::{Path, PathBuilder, Rect};
+#[cfg(feature = "nostd")]
+use alloc::sync::Arc;
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
+
+use tiny_skia::{PathBuilder, Rect};
 
 use super::tokens::{tokenize, Place, Token, TokenKind};
+use crate::pipeline::outline::SourceOutline;
 
 /// The furthest a point can be from the origin, in 64ths of a drawing unit.
 /// A drawing that goes further is not drawn at all.
 const FURTHEST: i64 = (1 << 28) - 1;
 
-/// What a `\p` drawing or a drawing `\clip` looks like, in drawing units.
+/// What a `\p` drawing or a drawing `\clip` looks like.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawingOutline {
-    /// The contours, or `None` when nothing is drawn.
-    pub path: Option<Path>,
-    /// The room the drawing takes up in its line: all of its points count,
-    /// drawn or not. It is empty for a drawing without points.
+    /// The contours in 64ths of a drawing unit, or `None` when nothing is
+    /// drawn.
+    pub outline: Option<Arc<SourceOutline>>,
+    /// The room the drawing takes up in its line, in drawing units: all of its
+    /// points count, drawn or not. It is empty for a drawing without points.
     pub bounds: Rect,
 }
 
 impl Default for DrawingOutline {
     fn default() -> Self {
         Self {
-            path: None,
+            outline: None,
             bounds: Rect::from_xywh(0.0, 0.0, 0.0, 0.0).expect("an empty rectangle is valid"),
         }
     }
@@ -38,7 +45,7 @@ impl DrawingOutline {
             return Self::default();
         }
         bounds(&tokens).map_or_else(Self::default, |bounds| Self {
-            path: contours.finish(),
+            outline: contours.finish(),
             bounds,
         })
     }
@@ -132,15 +139,15 @@ impl Contours {
         Some(())
     }
 
-    fn finish(self) -> Option<Path> {
-        self.builder.finish()
+    fn finish(self) -> Option<Arc<SourceOutline>> {
+        SourceOutline::new(&self.builder.finish()?).map(Arc::new)
     }
 }
 
-/// A place in drawing units, unless it is too far away.
+/// A place in 64ths of a drawing unit, unless it is too far away.
 fn place((x, y): Place) -> Option<(f32, f32)> {
     let (x, y) = (i64::from(x), i64::from(y));
-    (x.abs().max(y.abs()) <= FURTHEST).then(|| (units(x), units(y)))
+    (x.abs().max(y.abs()) <= FURTHEST).then_some((x as f32, y as f32))
 }
 
 /// The places of the four points from `start` on.

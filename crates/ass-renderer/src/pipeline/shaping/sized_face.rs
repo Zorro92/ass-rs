@@ -45,9 +45,9 @@ pub(super) struct SizedFace<'a> {
     pub(super) ttf: ttf_parser::Face<'a>,
     shaper: rustybuzz::Face<'a>,
     charmap: Charmap<'a>,
-    advances: HintedAdvances,
+    pub(super) advances: HintedAdvances,
     /// The ASS font size.
-    font_size: f32,
+    pub(super) font_size: f32,
     /// Em size in pixels.
     pub(super) em_size: f32,
     /// Pixels per font unit.
@@ -142,6 +142,7 @@ impl<'a> SizedFace<'a> {
                 cluster: cluster.saturating_add(cluster_offset),
                 font_id: self.id,
                 font_size: self.em_size,
+                size: self.font_size,
                 ascent: self.ascent,
                 descent: self.descent,
                 turned,

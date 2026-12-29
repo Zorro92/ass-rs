@@ -28,3 +28,4 @@ mod tokens;
 pub use clip_shape::ClipShape;
 pub use outline::DrawingOutline;
 pub use shape::DrawingShape;
+pub(crate) use shape::GlyphBox;

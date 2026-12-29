@@ -12,11 +12,12 @@
 use alloc::vec::Vec;
 
 use smallvec::SmallVec;
-use tiny_skia::{PathBuilder, Rect};
+use tiny_skia::Point;
 
 use super::border::RunBorder;
+use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::{drawing::DrawingShape, DrawPass, TextData, TextEffect};
+use crate::pipeline::{DrawPass, TextData, TextEffect};
 
 /// A run to put a box behind.
 pub(super) struct BoxedRun<'a> {
@@ -30,11 +31,10 @@ pub(super) struct BoxedRun<'a> {
     pub(super) font_scale: (f32, f32),
 }
 
-/// The room one glyph takes, from the start of its run and the baseline,
-/// before all boxes of the run are sheared as one shape.
+/// The room one glyph takes.
 struct Cell {
-    x: f32,
-    y: f32,
+    /// The start of the glyph on the baseline.
+    pen: Point,
     width: f32,
     ascent: f32,
     descent: f32,
@@ -66,7 +66,7 @@ impl BoxedRun<'_> {
         Some(layer)
     }
 
-    /// The run's boxes as one outline, `None` when the run is scaled away.
+    /// The run's boxes, `None` when the run is scaled away.
     ///
     /// Like VSFilter, libass scales the boxes by `\fscx`/`\fscy` although the
     /// advance, ascent and descent already are, and grows them by a pixel at
@@ -76,41 +76,35 @@ impl BoxedRun<'_> {
         if scale_x == 0.0 || scale_y == 0.0 {
             return None;
         }
-        let grow_x = (self.border.width.0 * scale_x).max(1.0);
-        let grow_y = (self.border.width.1 * scale_y).max(1.0);
-        let mut outline = PathBuilder::new();
-        for cell in self.cells() {
-            let height = (cell.ascent + cell.descent) * scale_y;
-            if let Some(rect) = Rect::from_xywh(
-                cell.x - grow_x,
-                cell.y - cell.ascent - grow_y,
-                cell.width * scale_x + 2.0 * grow_x,
-                height + 2.0 * grow_y,
-            ) {
-                outline.push_rect(rect);
+        let (scale_x, scale_y) = (f64::from(scale_x), f64::from(scale_y));
+        let grow_x = (f64::from(self.border.width.0) * scale_x).max(1.0);
+        let grow_y = (f64::from(self.border.width.1) * scale_y).max(1.0);
+        let boxes = self.cells().into_iter().map(|cell| {
+            let height = f64::from(cell.ascent + cell.descent) * scale_y;
+            GlyphBox {
+                pen: cell.pen,
+                ascent: cell.ascent,
+                corner: (-grow_x, -grow_y - f64::from(cell.ascent)),
+                size: (
+                    f64::from(cell.width).mul_add(scale_x, 2.0 * grow_x),
+                    height + 2.0 * grow_y,
+                ),
             }
-        }
+        });
         let advance = match &self.text.drawing {
             Some(drawing) => drawing.advance,
             None => self.shaped.spaced_width(self.text.spacing) * self.stretch,
         };
-        let outline = outline.finish()?;
-        let bounds = outline.bounds();
-        Some(DrawingShape::placed(
-            Some(outline),
-            (bounds.width(), bounds.height()),
-            advance,
-            self.shaped.baseline,
-            self.shaped.height - self.shaped.baseline,
-        ))
+        let descent = self.shaped.height - self.shaped.baseline;
+        let room = (advance, self.shaped.baseline, descent);
+        Some(DrawingShape::of_boxes(boxes, room))
     }
 
     /// The cells of the run's glyphs; a drawing is one glyph.
     fn cells(&self) -> Vec<Cell> {
         if let Some(drawing) = &self.text.drawing {
             return Vec::from([Cell {
-                x: 0.0,
-                y: 0.0,
+                pen: Point::zero(),
                 width: drawing.advance,
                 ascent: drawing.ascent,
                 descent: drawing.descent,
@@ -121,12 +115,10 @@ impl BoxedRun<'_> {
             TextEffect::Shear { y, .. } => Some(*y),
             _ => None,
         });
-        let fay = fay.unwrap_or(0.0);
         self.shaped
-            .pens(spacing, (0.0, fay))
+            .pens(spacing, (0.0, fay.unwrap_or(0.0)))
             .map(|(glyph, pen)| Cell {
-                x: pen.x * self.stretch,
-                y: pen.y - fay * pen.x,
+                pen: Point::from_xy(pen.x * self.stretch, pen.y),
                 width: (glyph.x_advance + spacing) * self.stretch,
                 ascent: glyph.ascent,
                 descent: -glyph.descent,

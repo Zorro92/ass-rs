@@ -10,16 +10,13 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
 use crate::backends::geometry::joined;
 use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::{be_blur, blur};
-use crate::pipeline::{
-    shaping::{PlacedOutline, TextLines},
-    TextData,
-};
+use crate::pipeline::outline::{OutlineKey, PlacedOutline};
+use crate::pipeline::{shaping::TextLines, TextData};
 
 use super::effects::RunEffects;
 use super::placement::{Placement, PlacementKey};
@@ -49,9 +46,8 @@ pub(super) struct RunKey {
     edge_blur: u32,
     border: Option<(u32, u32)>,
     placement: PlacementKey,
-    /// The outline of a `\p` drawing, which replaces the shaped text, and the
-    /// size of its unit.
-    drawing: Option<(Arc<[u32]>, [u32; 2])>,
+    /// What is drawn in place of the text.
+    drawing: Option<Vec<OutlineKey>>,
 }
 
 impl RunKey {
@@ -78,8 +74,8 @@ impl RunKey {
             border: run.border.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
             placement: placement.key(),
             drawing: data.drawing.as_ref().map(|shape| {
-                let (width, height) = shape.unit;
-                (Arc::clone(&shape.key), [width.to_bits(), height.to_bits()])
+                let outlines = shape.outlines(run.shear.0);
+                outlines.map(|outline| outline.key()).collect()
             }),
         }
     }
@@ -96,8 +92,7 @@ impl RunKey {
 
     /// The memory that the key takes, in bytes.
     fn size(&self) -> usize {
-        let drawing = self.drawing.as_ref();
-        let drawing = drawing.map_or(0, |(outline, _)| size_of_val(&**outline));
+        let drawing = self.drawing.as_deref().map_or(0, size_of_val);
         size_of::<Self>() + self.text.len() + self.font.len() + drawing
     }
 }
@@ -132,14 +127,14 @@ impl RunMasks {
     /// Rasterize the sharp masks of `glyphs`, or what shows of them in the
     /// `window` if they are large.
     pub(super) fn new(
-        glyphs: Vec<PlacedOutline>,
+        glyphs: &[PlacedOutline],
         run: &RunEffects,
         placement: &Placement,
         window: &Window,
     ) -> Self {
         let width = run.border.map(|(_, across, down)| (across, down));
         let shapes: Vec<_> = glyphs
-            .into_iter()
+            .iter()
             .filter_map(|glyph| placement.shape(glyph, width))
             .collect();
         let Some(outline) = joined(shapes.iter().map(|shape| &shape.fill)) else {

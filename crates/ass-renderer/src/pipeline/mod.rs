@@ -17,6 +17,7 @@ pub mod drawing;
 pub mod edge_blur;
 pub mod font_loader;
 pub mod font_set;
+pub mod outline;
 pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;

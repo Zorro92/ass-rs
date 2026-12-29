@@ -7,12 +7,10 @@
 
 use std::rc::Rc;
 
-use tiny_skia::Point;
-
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
-use crate::pipeline::drawing::DrawingShape;
-use crate::pipeline::shaping::{shape_text_cached, PlacedOutline, ShapeStyle, ShapedText};
+use crate::pipeline::outline::PlacedOutline;
+use crate::pipeline::shaping::{shape_text_cached, ShapeStyle, ShapedText};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::RenderError;
 
@@ -109,7 +107,7 @@ impl super::SoftwareBackend {
         shaped: &ShapedText,
     ) -> Result<Option<PlacedOutline>, RenderError> {
         match &data.drawing {
-            Some(shape) => Ok(drawn_outline(shape, run)),
+            Some(shape) => Ok(shape.outlines(run.shear.0).next()),
             None => self.glyph_renderer.first_outline(
                 shaped.pens(data.spacing, run.shear),
                 self.fonts.database(),
@@ -161,14 +159,14 @@ impl super::SoftwareBackend {
         window: &Window,
     ) -> Result<RunMasks, RenderError> {
         let glyphs = match &data.drawing {
-            Some(shape) => drawn_outline(shape, run).into_iter().collect(),
+            Some(shape) => shape.outlines(run.shear.0).collect(),
             None => self.glyph_renderer.outlines(
                 shaped.pens(data.spacing, run.shear),
                 self.fonts.database(),
                 data.lines(),
             )?,
         };
-        Ok(RunMasks::new(glyphs, run, placement, window))
+        Ok(RunMasks::new(&glyphs, run, placement, window))
     }
 
     /// What the run's clips keep of its `bitmaps`.
@@ -194,14 +192,6 @@ impl super::SoftwareBackend {
         }
         bitmaps
     }
-}
-
-/// A drawing as the one glyph of its run, or `None` when it draws nothing.
-fn drawn_outline(shape: &DrawingShape, run: &RunEffects) -> Option<PlacedOutline> {
-    let path = shape.path.clone()?;
-    let pen = Point::from_xy(run.shear.0 * shape.ascent, 0.0);
-    let unit = shape.unit;
-    Some(PlacedOutline { path, pen, unit })
 }
 
 /// A run's `mask` in one colour, placed from `pixel`.

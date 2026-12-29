@@ -10,10 +10,11 @@
 //! are whole eighths away from it. So of the place on the screen only the part
 //! of a pixel counts, and a run that moves comes back to the same placements.
 
-use tiny_skia::{Path, Transform};
+use tiny_skia::Path;
 
-use crate::backends::stroker::border_outlines;
-use crate::pipeline::shaping::{PlacedOutline, ShapedText};
+use crate::backends::stroker::{border_outlines, MAX_PLACE, PRECISION};
+use crate::pipeline::outline::PlacedOutline;
+use crate::pipeline::shaping::ShapedText;
 
 use super::effects::{Rotation, RunEffects};
 use super::glyph_map::{Extent, GlyphMap, STEPS};
@@ -29,9 +30,6 @@ pub(super) struct GlyphShape {
     pub(super) left: f64,
 }
 
-/// No border is this many quarters of its unit wide.
-const MAX_STEPS: f64 = 16_777_216.0;
-
 /// The way from a run's shaped glyphs to their shapes on the screen.
 pub(super) struct Placement {
     /// The pixel that the middle of the first glyph lies in, which the shapes
@@ -44,7 +42,7 @@ pub(super) struct Placement {
     /// Where the `view` shows this middle.
     first: (f64, f64),
     /// How much wider the glyphs are drawn, before the rest.
-    stretch: f32,
+    stretch: f64,
     /// The shear of the stretched glyphs.
     shear: Matrix,
     /// The turn of the run, up to a move on the screen.
@@ -52,7 +50,7 @@ pub(super) struct Placement {
 }
 
 /// A [`Placement`] without its pixel, as bits.
-pub(super) type PlacementKey = ([[[u64; 3]; 3]; 2], u32, (i32, i32));
+pub(super) type PlacementKey = ([[[u64; 3]; 3]; 2], u64, (i32, i32));
 
 impl Placement {
     /// The placement of a run with its anchor at `anchor`, whose `first` glyph
@@ -72,7 +70,7 @@ impl Placement {
             eighths: (0, 0),
             column: 0.0,
             first: (0.0, 0.0),
-            stretch: run.stretch,
+            stretch,
             shear: if stretch == 0.0 {
                 Matrix::shear(0.0, 0.0)
             } else {
@@ -104,21 +102,27 @@ impl Placement {
     /// Where the view shows the middle of the `first` glyph.
     fn middle(&self, first: Option<&PlacedOutline>) -> (f64, f64) {
         let shown = first.and_then(|glyph| {
-            let (x, y) = Extent::of([&glyph.path], (0.0, 0.0))?.middle();
-            let shown = self.matrix(glyph).point((x * f64::from(self.stretch), y));
+            let middle = Extent::of([glyph.outline.path()])?.middle();
+            let shown = self.matrix(glyph).point(middle);
             (shown.0.is_finite() && shown.1.is_finite()).then_some(shown)
         });
         shown.unwrap_or_default()
     }
 
-    /// The way from the stretched `glyph`, around its own origin, to the view.
+    /// The way from the outline of `glyph` to the view.
     fn matrix(&self, glyph: &PlacedOutline) -> Matrix {
-        let pen = (
-            f64::from(glyph.pen.x) * f64::from(self.stretch),
-            f64::from(glyph.pen.y),
+        let pen = (f64::from(glyph.pen.x) * self.stretch, glyph.pen.y.into());
+        let sized = Matrix::scale(
+            self.scale(glyph),
+            (glyph.offset.0 * self.stretch, glyph.offset.1),
         );
         let placed = self.shear.then(&Matrix::translation(pen));
-        placed.then(&self.view)
+        sized.then(&placed).then(&self.view)
+    }
+
+    /// The size of the units of the stretched `glyph`.
+    fn scale(&self, glyph: &PlacedOutline) -> (f64, f64) {
+        (glyph.scale.0 * self.stretch, glyph.scale.1)
     }
 
     /// The column of the screen that a karaoke sweep starts at if the run
@@ -132,35 +136,26 @@ impl Placement {
     /// turned.
     pub(super) fn shape(
         &self,
-        glyph: PlacedOutline,
+        glyph: &PlacedOutline,
         border: Option<(f32, f32)>,
     ) -> Option<GlyphShape> {
-        if self.stretch == 0.0 {
-            return None;
-        }
-        let matrix = self.matrix(&glyph);
-        let unit = (
-            f64::from(glyph.unit.0) * f64::from(self.stretch),
-            f64::from(glyph.unit.1),
-        );
-        let path = glyph
-            .path
-            .transform(Transform::from_scale(self.stretch, 1.0))?;
-        let map = GlyphMap::new(&matrix, Extent::of([&path], unit)?)?;
-        let fill = map.outline(&path, self.place(&map)?)?;
-        let border = border.and_then(|(across, down)| {
-            let width = (f64::from(across), f64::from(down));
-            let unit = map.border_unit(unit, width);
-            let steps = |width: f64, unit: f64| {
-                let steps = (width / unit * 4.0).round_ties_even();
-                (steps < MAX_STEPS).then_some(steps as i32)
-            };
-            let steps = (steps(width.0, unit.0)?, steps(width.1, unit.1)?);
+        let path = glyph.outline.path();
+        let matrix = self.matrix(glyph);
+        let map = GlyphMap::new(&matrix, Extent::of([path])?)?;
+        let fill = map.outline(path, self.place(&map)?)?;
+        let border = border.and_then(|width| {
+            let scale = self.scale(glyph);
+            let width = (f64::from(width.0) / scale.0, f64::from(width.1) / scale.1);
+            let powers = map.border_powers(width);
+            let steps = (steps(width.0, powers.0)?, steps(width.1, powers.1)?);
             if steps == (0, 0) {
                 return Some([Some(fill.clone()), None]);
             }
-            let sides = border_outlines(&path, unit, steps);
-            let map = GlyphMap::new(&matrix, Extent::of(sides.iter().flatten(), unit)?)?;
+            let sides = border_outlines(path, powers, steps);
+            let smaller = |power: i32| 2.0_f64.powi(-power);
+            let unit = (smaller(powers.0), smaller(powers.1));
+            let matrix = Matrix::scale(unit, (0.0, 0.0)).then(&matrix);
+            let map = GlyphMap::new(&matrix, Extent::of(sides.iter().flatten())?)?;
             let place = self.place(&map)?;
             Some(sides.map(|side| map.outline(&side?, place)))
         });
@@ -194,6 +189,13 @@ impl Placement {
         let maps = [self.shear.key(), self.view.key()];
         (maps, self.stretch.to_bits(), self.eighths)
     }
+}
+
+/// A border `width` units wide in steps of the stroker, whose units are smaller
+/// by this `power` of two, or `None` when it is too wide to be drawn.
+fn steps(width: f64, power: i32) -> Option<i32> {
+    let width = width * 2.0_f64.powi(power);
+    (width < f64::from(MAX_PLACE)).then(|| (width / f64::from(PRECISION)).round_ties_even() as i32)
 }
 
 /// The turn of a run around its anchor in front of the camera, as in libass

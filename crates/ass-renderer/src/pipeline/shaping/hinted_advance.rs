@@ -52,15 +52,30 @@ impl HintedAdvances {
         if shaped == 0 {
             return 0.0;
         }
-        let whole = (scale(own, self.advance) + 32) & !63;
-        let advance = whole + scale(shaped.saturating_sub(own), self.exact);
+        let advance = self.whole(own) + self.exact(shaped.saturating_sub(own));
         at_size(advance, font_size)
+    }
+
+    /// The 64ths of a pixel at the shaping size that a glyph `own` units wide
+    /// advances by.
+    fn whole(self, own: i32) -> i64 {
+        (scale(own, self.advance) + 32) & !63
+    }
+
+    /// `units` in 64ths of a pixel at the shaping size.
+    pub(super) fn exact(self, units: i32) -> i64 {
+        scale(units, self.exact)
+    }
+
+    /// The 64ths of a pixel at the shaping size in a font unit.
+    pub(super) fn steps(self) -> f64 {
+        self.exact as f64 / 65536.0
     }
 
     /// The pixels at `font_size` that a line gets above or below its baseline
     /// for a font whose ascent or descent is `units`.
     pub(super) fn line_part(self, units: f32, font_size: f32) -> f32 {
-        at_size(scale(units as i32, self.exact), font_size)
+        at_size(self.exact(units as i32), font_size)
     }
 }
 
@@ -75,10 +90,9 @@ fn unrounded_factor(metrics: &FontMetrics) -> i64 {
     divide((SHAPING_SIZE * 64) << 16, height)
 }
 
-/// The 64ths of a pixel at the shaping size in a font unit of `face`, whose
-/// outlines have their points at whole ones.
-pub(super) fn outline_steps(face: &Face<'_>) -> f64 {
-    unrounded_factor(&FontMetrics::from_face(face)) as f64 / 65536.0
+/// The pixels at `font_size` in a 64th of a pixel at the shaping size.
+pub(super) fn unit_size(font_size: f32) -> f64 {
+    f64::from(font_size) / (SHAPING_SIZE * 64) as f64
 }
 
 /// A `length` in 64ths at the shaping size as pixels at `font_size`.

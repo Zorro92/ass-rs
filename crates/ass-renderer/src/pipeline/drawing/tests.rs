@@ -5,12 +5,13 @@ use tiny_skia::{PathSegment, Point};
 use super::DrawingOutline;
 
 fn segments(commands: &str) -> Vec<PathSegment> {
-    let path = DrawingOutline::parse(commands).path.expect("some path");
-    path.segments().collect()
+    let outline = DrawingOutline::parse(commands).outline;
+    outline.expect("an outline").path().segments().collect()
 }
 
+/// The place in 64ths of a unit.
 fn at(x: f32, y: f32) -> Point {
-    Point::from_xy(x, y)
+    Point::from_xy(x * 64.0, y * 64.0)
 }
 
 /// Left, top, right and bottom of the room a drawing takes up.
@@ -75,7 +76,7 @@ fn places_are_rounded_to_64ths() {
 #[test]
 fn a_drawing_that_goes_too_far_is_not_drawn() {
     let far = DrawingOutline::parse("m 0 0 l 4194303 0 0 9");
-    assert!(far.path.is_some());
+    assert!(far.outline.is_some());
     let too_far = DrawingOutline::parse("m 0 0 l 4194304 0 0 9");
     assert_eq!(too_far, DrawingOutline::default());
 }

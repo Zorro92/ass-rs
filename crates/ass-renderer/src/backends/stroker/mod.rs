@@ -34,13 +34,13 @@ mod vector;
 
 use tiny_skia::{Path, PathSegment, Point};
 
-use side::{Segment, Side, MAX_PLACE};
+pub(crate) use side::MAX_PLACE;
+use side::{Segment, Side};
 use vector::{Place, Vector, Way};
 
 /// How far the outlines may be from where the border ends, which is also the
-/// step that its width changes by. A pixel of the outline has 64 of these
-/// units.
-const PRECISION: i32 = 16;
+/// step that its width changes by, in units of the outlines.
+pub(crate) const PRECISION: i32 = 16;
 
 /// A set of the two outlines.
 type Sides = u8;
@@ -84,27 +84,26 @@ struct Stroker {
     last_point: Place,
 }
 
-/// The two outlines of a border around `path` that is `steps` quarters of a
-/// `unit` wide across and down. The unit is 64 of the stroker's own.
+/// The two outlines of a border around `path`, which is made larger by these
+/// `powers` of two across and down first. The border is `steps` times
+/// [`PRECISION`] units of the outlines wide.
 pub(crate) fn border_outlines(
     path: &Path,
-    unit: (f64, f64),
+    powers: (i32, i32),
     steps: (i32, i32),
 ) -> [Option<Path>; 2] {
-    let unit = (unit.0 / 64.0, unit.1 / 64.0);
+    let factors = (2.0_f64.powi(powers.0), 2.0_f64.powi(powers.1));
     let bounds = path.bounds();
-    let is_far = |from: f32, to: f32, unit: f64| {
-        f64::from(from.abs().max(to.abs())) / unit >= f64::from(MAX_PLACE)
+    let is_far = |from: f32, to: f32, factor: f64| {
+        f64::from(from.abs().max(to.abs())) * factor > f64::from(MAX_PLACE)
     };
-    if is_far(bounds.left(), bounds.right(), unit.0)
-        || is_far(bounds.top(), bounds.bottom(), unit.1)
+    if is_far(bounds.left(), bounds.right(), factors.0)
+        || is_far(bounds.top(), bounds.bottom(), factors.1)
     {
         return [None, None];
     }
-    // The points are at whole units, or parts of them for a small shape, but
-    // for the rounding of their coordinates.
-    let along = |place: f32, unit: f64| (f64::from(place) / unit + 1.0 / 128.0).floor() as i32;
-    let at = |point: Point| Place::new(along(point.x, unit.0), along(point.y, unit.1));
+    let along = |place: f32, factor: f64| (f64::from(place) * factor).floor() as i32;
+    let at = |point: Point| Place::new(along(point.x, factors.0), along(point.y, factors.1));
 
     let mut stroker = Stroker::new(steps);
     let mut is_open = false;
@@ -112,7 +111,7 @@ pub(crate) fn border_outlines(
         let was_open = is_open;
         is_open = !matches!(segment, PathSegment::MoveTo(_) | PathSegment::Close);
         if was_open && !is_open {
-            stroker.close_contour(unit);
+            stroker.close_contour();
         }
         match segment {
             PathSegment::MoveTo(to) => stroker.last_point = at(to),
@@ -123,7 +122,7 @@ pub(crate) fn border_outlines(
         }
     }
     if is_open {
-        stroker.close_contour(unit);
+        stroker.close_contour();
     }
     stroker.sides.map(Side::finish)
 }
@@ -284,7 +283,7 @@ impl Stroker {
     }
 
     /// Go back to where the contour started. One without a length is a dot.
-    fn close_contour(&mut self, unit: (f64, f64)) {
+    fn close_contour(&mut self) {
         if self.at_start {
             self.add_circle(self.last_point, FIRST);
         } else {
@@ -300,7 +299,7 @@ impl Stroker {
             self.at_start = true;
         }
         for side in &mut self.sides {
-            side.close(unit);
+            side.close();
         }
     }
 }

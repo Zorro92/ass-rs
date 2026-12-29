@@ -40,12 +40,13 @@ pub(super) fn clip_mask(shape: &ClipShape, frame: (u32, u32)) -> Rc<ShapeMask> {
 #[cfg(test)]
 mod tests {
     use super::{clip_mask, ClipShape};
+    use crate::pipeline::outline::SourceOutline;
     use std::rc::Rc;
 
     fn square(size: f32) -> ClipShape {
         let rect = tiny_skia::Rect::from_xywh(0.0, 0.0, size, size).expect("square");
-        let outline = tiny_skia::PathBuilder::from_rect(rect);
-        ClipShape::new(Some(outline), 1, (1.0, 1.0), false)
+        let outline = SourceOutline::new(&tiny_skia::PathBuilder::from_rect(rect));
+        ClipShape::new(outline.as_ref(), 1, (64.0, 64.0), false)
     }
 
     #[test]

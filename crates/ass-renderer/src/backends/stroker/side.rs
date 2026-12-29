@@ -5,7 +5,7 @@ use tiny_skia::{Path, PathBuilder};
 use super::vector::Place;
 
 /// The largest coordinate that an outline may have, as in libass.
-pub(super) const MAX_PLACE: i32 = (1 << 28) - 1;
+pub(crate) const MAX_PLACE: i32 = (1 << 28) - 1;
 
 /// What leads from a point of an outline to the next one, as the number of
 /// points it takes with the first.
@@ -48,12 +48,11 @@ impl Side {
         }
     }
 
-    /// End the contour with the first point, in units of the size `unit`.
-    pub(super) fn close(&mut self, unit: (f64, f64)) {
+    /// End the contour with the first point.
+    pub(super) fn close(&mut self) {
         let point = |index: usize| {
             let place = self.points[index % self.points.len()];
-            let along = |place: i32, unit: f64| (f64::from(place) * unit) as f32;
-            (along(place.x, unit.0), along(place.y, unit.1))
+            (place.x as f32, place.y as f32)
         };
         let mut at = 0;
         for &segment in &self.segments {

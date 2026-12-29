@@ -24,8 +24,13 @@
 use tiny_skia::{Path, Point};
 
 use crate::backends::geometry::map_points;
+use crate::backends::stroker::PRECISION;
+use crate::pipeline::outline::UNITS;
 
 use super::matrix::Matrix;
+
+/// The room in units on every side of an outline that counts with it.
+const ROOM: f64 = UNITS;
 
 /// The steps in a pixel for the place and the edges of a glyph.
 pub(super) const STEPS: f64 = 8.0;
@@ -43,7 +48,7 @@ const LEAST_DEPTH: f64 = 0.1;
 /// No glyph is drawn with a point this many pixels from its middle.
 const MAX_POINT: f64 = 4_194_304.0;
 
-/// The box around an outline's points.
+/// The box around an outline's points, in the units of the outline.
 #[derive(Clone, Copy)]
 pub(super) struct Extent {
     middle: (f64, f64),
@@ -52,12 +57,8 @@ pub(super) struct Extent {
 }
 
 impl Extent {
-    /// The box around `outlines`, with `room` on every side, or `None` without
-    /// an outline.
-    pub(super) fn of<'a>(
-        outlines: impl IntoIterator<Item = &'a Path>,
-        room: (f64, f64),
-    ) -> Option<Self> {
+    /// The box around `outlines`, or `None` without an outline.
+    pub(super) fn of<'a>(outlines: impl IntoIterator<Item = &'a Path>) -> Option<Self> {
         let sides = |outline: &Path| {
             let bounds = outline.bounds();
             [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()].map(f64::from)
@@ -72,7 +73,7 @@ impl Extent {
         })?;
         Some(Self {
             middle: ((left + right) / 2.0, (top + bottom) / 2.0),
-            half: ((right - left) / 2.0 + room.0, (bottom - top) / 2.0 + room.1),
+            half: ((right - left) / 2.0 + ROOM, (bottom - top) / 2.0 + ROOM),
         })
     }
 
@@ -80,10 +81,10 @@ impl Extent {
         self.middle
     }
 
-    /// The box with `room` more on every side.
-    fn grown(&self, room: (f64, f64)) -> Self {
+    /// The box with a `border` around it.
+    fn grown(&self, border: (f64, f64)) -> Self {
         Self {
-            half: (self.half.0 + room.0, self.half.1 + room.1),
+            half: (self.half.0 + border.0, self.half.1 + border.1),
             ..*self
         }
     }
@@ -199,30 +200,33 @@ impl GlyphMap {
         })
     }
 
-    /// The size that a `unit` of the glyph's outline has for its border, which
-    /// grows by quarters of it: smaller by a power of two if the glyph is
-    /// drawn larger. The `border` counts for the size that it is drawn at.
-    pub(super) fn border_unit(&self, unit: (f64, f64), border: (f64, f64)) -> (f64, f64) {
+    /// The powers of two that the outline is made larger by for its border,
+    /// which grows by whole steps of the stroker: the larger the glyph is drawn,
+    /// the finer they are. The `border` is the width of it across and down in
+    /// units.
+    pub(super) fn border_powers(&self, border: (f64, f64)) -> (i32, i32) {
         let extent = self.extent.grown(border);
         let least = self.least_depth(extent);
         let [[xx, xy], [yx, yy]] = self.turn.map(|row| row.map(f64::abs));
         let (across, down) = extent.half;
         let reach = (xx * across + xy * down).max(yx * across + yy * down) / least;
-        let size = |along: f64, tilt: f64| 2.0 * (along + tilt.abs() * reach) / least;
+        let power = |along: f64, tilt: f64| {
+            let step = (along + tilt.abs() * reach) / least;
+            power_above(step * f64::from(PRECISION) * STEPS)
+        };
         (
-            unit.0 / power_above(size(xx.max(yx), self.tilt[0]) * unit.0),
-            unit.1 / power_above(size(xy.max(yy), self.tilt[1]) * unit.1),
+            power(xx.max(yx), self.tilt[0]),
+            power(xy.max(yy), self.tilt[1]),
         )
     }
 }
 
-/// The least power of two above `value`, and 1 for 0.
-fn power_above(value: f64) -> f64 {
-    const EXPONENT: u64 = 0x7FF0_0000_0000_0000;
+/// The exponent of the least power of two above `value`, and 0 for 0.
+fn power_above(value: f64) -> i32 {
     if value < f64::MIN_POSITIVE {
-        return 1.0;
+        return 0;
     }
-    f64::from_bits(value.to_bits() & EXPONENT) * 2.0
+    ((value.to_bits() >> 52) & 0x7FF) as i32 - 1022
 }
 
 #[cfg(test)]
