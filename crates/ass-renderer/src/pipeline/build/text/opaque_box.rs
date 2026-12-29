@@ -157,6 +157,7 @@ impl BoxedRun<'_> {
                     TextEffect::Rotation { .. }
                         | TextEffect::Shear { .. }
                         | TextEffect::Clip { .. }
+                        | TextEffect::ClipDrawing(_)
                         | TextEffect::Blur { .. }
                         | TextEffect::EdgeBlur { .. }
                 )

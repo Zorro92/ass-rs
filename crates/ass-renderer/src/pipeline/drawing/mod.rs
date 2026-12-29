@@ -1,9 +1,11 @@
 //! Drawing command processing module
 
+mod clip_shape;
 mod parse;
 mod shape;
 mod spline;
 
+pub use clip_shape::ClipShape;
 pub use parse::parse_draw_commands;
 pub use shape::DrawingShape;
 use spline::spline_to_bezier;

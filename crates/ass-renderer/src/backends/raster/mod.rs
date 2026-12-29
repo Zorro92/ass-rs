@@ -55,8 +55,17 @@ impl Rasterizer {
     /// Add a straight edge between two points in pixel coordinates.
     ///
     /// Edges may be supplied in any order; their signed contributions combine so
-    /// that a closed contour yields correct non-zero-winding coverage.
+    /// that a closed contour yields correct non-zero-winding coverage. What
+    /// lies beyond the bitmap's sides counts as if it ran along them.
     pub fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32) {
+        for side in [0.0, self.width as f32] {
+            if x0.min(x1) < side && x0.max(x1) > side {
+                let y = y0 + (side - x0) / (x1 - x0) * (y1 - y0);
+                self.line(x0, y0, side, y);
+                self.line(side, y, x1, y1);
+                return;
+            }
+        }
         // Orient the edge top-to-bottom; `dir` records the original winding.
         let (dir, mut x, top_y, bot_x, bot_y) = if y0 <= y1 {
             (1.0_f32, x0, y0, x1, y1)
@@ -92,8 +101,8 @@ impl Rasterizer {
             let x_next = x + dxdy * dy;
             let d = dy * dir;
 
-            // Clamp the x-span into the bitmap; with correct padding this never
-            // triggers, but it keeps a degenerate transform from indexing OOB.
+            // Clamp the x-span into the bitmap: an edge beyond a side runs
+            // along it.
             let xc = x.clamp(0.0, w);
             let xnc = x_next.clamp(0.0, w);
             let (xa, xb) = if xc < xnc { (xc, xnc) } else { (xnc, xc) };

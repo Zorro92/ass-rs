@@ -2,11 +2,13 @@
 
 mod alignment;
 mod alpha;
+mod clip;
 mod hex_value;
 mod parse;
 mod types;
 
 pub use alignment::parse_alignment_tag;
+pub use clip::{parse_clip_drawing, ClipDrawing};
 pub use hex_value::{ass_alpha_to_opacity, parse_alpha, parse_ass_alpha, parse_color};
 pub use parse::{parse_clip_args, parse_fade_args, parse_move_args, parse_pos_args};
 pub use types::{
@@ -278,13 +280,7 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
         }
 
         // Clipping
-        "clip" | "iclip" => {
-            if let Some(clip) = parse_clip_args(tag.args()) {
-                let mut clip = clip;
-                clip.inverse = tag.name() == "iclip";
-                processed.clip = Some(clip);
-            }
-        }
+        "clip" | "iclip" => processed.set_clip(tag.args(), tag.name() == "iclip"),
 
         // Fade effects
         "fad" | "fade" => {

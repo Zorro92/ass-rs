@@ -110,6 +110,9 @@ impl super::super::SoftwarePipeline {
         if let Some(clip) = clip_effect(tags, ctx) {
             layer.effects.push(clip);
         }
+        if let Some(shape) = &ctx.clip_shape {
+            layer.effects.push(TextEffect::ClipDrawing(shape.clone()));
+        }
     }
 }
 

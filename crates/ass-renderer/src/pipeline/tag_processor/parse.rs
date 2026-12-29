@@ -74,7 +74,7 @@ pub(super) fn strip_to_ampersand_hex(args: &str) -> &str {
 }
 
 /// The arguments of a tag in its parentheses, trimmed, without empty ones.
-fn parenthesized_args(args: &str) -> Vec<&str> {
+pub(super) fn parenthesized_args(args: &str) -> Vec<&str> {
     let Some((_, inside)) = args.split_once('(') else {
         return Vec::new();
     };
@@ -89,8 +89,8 @@ fn parenthesized_args(args: &str) -> Vec<&str> {
 }
 
 /// Parse the corners of a rectangular `\clip`/`\iclip`, `(x1,y1,x2,y2)`, which
-/// libass reads as whole script pixels. Vector (drawing) clips are not handled
-/// here.
+/// libass reads as whole script pixels. `None` for any other number of
+/// arguments.
 pub fn parse_clip_args(args: &str) -> Option<ClipData> {
     let corners = parenthesized_args(args);
     let [x1, y1, x2, y2] = corners.as_slice() else {

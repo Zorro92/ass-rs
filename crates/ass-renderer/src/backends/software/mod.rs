@@ -12,6 +12,7 @@ use crate::utils::{DirtyRegion, RenderError};
 use tiny_skia::Pixmap;
 
 mod cache;
+mod clip_masks;
 mod dirty;
 #[cfg(not(feature = "nostd"))]
 mod drawing_cache;

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tiny_skia::Transform;
 
 use crate::backends::coverage::clip::ClipRect;
+use crate::pipeline::drawing::ClipShape;
 
 /// Cache key for a text layer's coverage tiles: everything that determines the
 /// rasterized *geometry* (glyph shapes + the position-independent transform +
@@ -48,6 +49,8 @@ pub(super) struct CoverageRun {
     pub(super) karaoke_sweep: Option<(f32, [u8; 4])>,
     /// Rectangular `\clip`/`\iclip`, applied to the composited tiles.
     pub(super) clip: Option<ClipRect>,
+    /// Drawing `\clip`/`\iclip`, applied to them too.
+    pub(super) clip_shape: Option<Arc<ClipShape>>,
 }
 
 /// Build the coverage cache key (and extract the outline/shadow paints and the
@@ -75,6 +78,7 @@ pub(super) fn coverage_key(
     let mut karaoke_sweep: Option<(f32, [u8; 4])> = None;
     let mut edge_blur = 0;
     let mut clip = None;
+    let mut clip_shape = None;
     for effect in &data.effects {
         match effect {
             TextEffect::Outline {
@@ -117,6 +121,7 @@ pub(super) fn coverage_key(
             } => {
                 clip = clip.or(Some(ClipRect::from_corners(*x1, *y1, *x2, *y2, *inverse)));
             }
+            TextEffect::ClipDrawing(shape) => clip_shape = Some(Arc::clone(shape)),
             _ => return None,
         }
     }
@@ -153,5 +158,6 @@ pub(super) fn coverage_key(
         fill_color,
         karaoke_sweep,
         clip,
+        clip_shape,
     })
 }

@@ -8,9 +8,9 @@ use ass_core::parser::{Event, Script};
 use smallvec::SmallVec;
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, vec::Vec};
+use std::{string::String, sync::Arc, vec::Vec};
 
 pub mod animation;
 pub mod compositing;
@@ -252,4 +252,7 @@ pub enum TextEffect {
         y2: f32,
         inverse: bool,
     },
+    /// Clip to a drawing, or to what lies outside it. Applies together with
+    /// `Clip`.
+    ClipDrawing(Arc<drawing::ClipShape>),
 }

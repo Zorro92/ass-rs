@@ -92,6 +92,8 @@ impl super::SoftwarePipeline {
             .wrap_style
             .unwrap_or(self.wrap_style);
 
+        let clip_shape = self.clip_shape(&segments[0].tags, (scale_x, scale_y));
+
         // Restructure segments into logical lines
         let mut logical_lines = split_into_logical_lines(segments);
 
@@ -150,6 +152,7 @@ impl super::SoftwarePipeline {
             scale_x,
             scale_y,
             transition,
+            clip_shape,
         };
 
         for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
