@@ -1,9 +1,11 @@
 //! Position, alignment, and margin resolution for the software pipeline.
 
+use ass_core::parser::Event;
+
+use super::margins::Margins;
 use crate::pipeline::{tag_processor::ProcessedTags, IntermediateLayer, TextEffect};
 use crate::renderer::RenderContext;
 use crate::utils::EventTimes;
-use ass_core::parser::Event;
 
 impl super::SoftwarePipeline {
     /// Shift every layer of an event vertically by `dy`, along with the points
@@ -38,7 +40,8 @@ impl super::SoftwarePipeline {
         event: &Event,
         context: &RenderContext,
         time_cs: u32,
-        default_alignment: u8,
+        alignment: u8,
+        margins: Margins,
     ) -> (f32, f32) {
         // Calculate scaling factors
         let scale_x = context.width() as f32 / self.play_res_x;
@@ -76,14 +79,13 @@ impl super::SoftwarePipeline {
         }
 
         // Calculate based on alignment
-        let alignment = tags.formatting.alignment.unwrap_or(default_alignment);
-        self.calculate_position_from_alignment(alignment, event, context)
+        self.calculate_position_from_alignment(alignment, margins, context)
     }
 
     pub(super) fn calculate_position_from_alignment(
         &self,
         alignment: u8,
-        event: &Event,
+        margins: Margins,
         context: &RenderContext,
     ) -> (f32, f32) {
         let width = context.width() as f32;
@@ -92,8 +94,6 @@ impl super::SoftwarePipeline {
         // Calculate scaling factors for margins
         let scale_x = width / self.play_res_x;
         let scale_y = height / self.play_res_y;
-
-        let margins = self.event_margins(event);
 
         // ASS alignment uses numpad layout
         // SubStation numpad-style alignment:

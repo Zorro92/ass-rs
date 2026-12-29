@@ -9,7 +9,7 @@ use std::{string::ToString, vec::Vec};
 use ass_core::parser::Event;
 use smallvec::SmallVec;
 
-use super::OwnedStyle;
+use super::{margins::Margins, OwnedStyle};
 use crate::collision::BoundingBox;
 use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
 use crate::renderer::RenderContext;
@@ -84,12 +84,18 @@ impl super::SoftwarePipeline {
             .alignment
             .unwrap_or(defaults.alignment);
         let org = event_tags.origin.map(|(x, y)| (x * scale_x, y * scale_y));
+        // libass keeps the style of the last `\r` as the event's own.
+        let end = &segments[segments.len() - 1];
+        let end_style = segment_style(end, &reset_styles, style);
+        let margins = Margins::resolve(event, end_style);
+        let shadow_box = self.shadow_box(&end.tags, end_style, &defaults, context);
         let anchor = self.calculate_position_from_tags(
             event_tags,
             event,
             context,
             time_cs,
-            defaults.alignment,
+            event_alignment,
+            margins,
         );
         let pos_anchor = event_tags.is_positioned().then_some(anchor);
         let is_pinned = event_tags.is_pinned();
@@ -111,10 +117,6 @@ impl super::SoftwarePipeline {
             rotation_z.get_or_insert(defaults.angle);
         }
 
-        let shadow_box = segments.last().and_then(|end| {
-            let style = segment_style(end, &reset_styles, style);
-            self.shadow_box(&end.tags, style, &defaults, context)
-        });
         segments.retain(|segment| !segment.text.is_empty());
 
         let mut segments = join_runs(segments, style, &reset_styles, &defaults);
@@ -127,7 +129,6 @@ impl super::SoftwarePipeline {
         // explicit \N breaks, already split into logical_lines). WrapStyle 1 wraps
         // greedily with no balancing; 0/3 balance the lines (libass smart wrapping).
         if event_wrap_style != 2 {
-            let margins = super::margins::Margins::resolve(event, style);
             let available = (margins.band_width(self.play_res_x) * scale_x).max(1.0);
             let balance = event_wrap_style != 1;
             let mut wrapped: Vec<Vec<TextSegment>> = Vec::with_capacity(logical_lines.len());
