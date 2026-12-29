@@ -52,8 +52,8 @@ pub(super) struct CoverageRun {
 
 /// Build the coverage cache key (and extract the outline/shadow paints and the
 /// position-independent transform) for a text layer, or `None` if the layer uses
-/// an effect the coverage path does not handle (blur, opaque box, underline,
-/// strikethrough) and must take the full vector path.
+/// an effect the coverage path does not handle (blur, underline, strikethrough)
+/// and must take the full vector path.
 #[cfg(not(feature = "nostd"))]
 pub(super) fn coverage_key(
     data: &crate::pipeline::TextData,

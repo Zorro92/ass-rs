@@ -3,9 +3,9 @@
 //! A text layer is rendered in passes: a shared per-run setup
 //! ([`SoftwareBackend::prepare_text_run`]) resolves the positioned glyph
 //! outlines, transform, colours and effect parameters (and takes the cached
-//! coverage / blur-tile fast paths), then the sharp shadow, opaque box, outline,
-//! main fill and decorations are drawn in order. The main fill dispatches to one
-//! of three paths — blurred text (temp pixmap + blur + composite), swept/binary
+//! coverage / blur-tile fast paths), then the sharp shadow, outline, main fill
+//! and decorations are drawn in order. The main fill dispatches to one of three
+//! paths — blurred text (temp pixmap + blur + composite), swept/binary
 //! karaoke, or plain sharp text — kept separate here from the parent module's
 //! layer compositing.
 
@@ -24,8 +24,8 @@ mod decorations;
 mod fills;
 mod prepare;
 
-/// Resolved per-run drawing state shared by the shadow, opaque-box, outline,
-/// main-fill (blur / karaoke / sharp) and decoration passes. Built once by
+/// Resolved per-run drawing state shared by the shadow, outline, main-fill
+/// (blur / karaoke / sharp) and decoration passes. Built once by
 /// [`SoftwareBackend::prepare_text_run`] so every pass reads the same positioned
 /// glyph outlines, transform, colours and effect parameters.
 struct TextRun {
@@ -77,10 +77,6 @@ impl super::SoftwareBackend {
         // shadow and outline are skipped when \blur or \be is active (they are
         // folded into the blur temp so they soften together).
         self.draw_text_shadow(&run);
-
-        // Draw opaque box (BorderStyle 3) behind the text, covering the glyph
-        // bounds expanded by the padding, in the outline colour.
-        self.draw_opaque_box(data, &run);
 
         // Draw outline if present
         self.draw_text_outline(data, &run);

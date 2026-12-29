@@ -1,5 +1,5 @@
 //! Per-run text effects for the software pipeline: formatting, outline/shadow/
-//! blur/opaque-box, rotation, shear, scale and clip.
+//! blur, rotation, shear, scale and clip.
 
 use super::border::RunBorder;
 use super::clip::clip_effect;
@@ -7,8 +7,8 @@ use super::types::{RunCtx, TextDefaults};
 use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
 
 impl super::super::SoftwarePipeline {
-    /// Push the per-run effects (formatting, outline/shadow/blur/opaque-box,
-    /// rotation, shear, scale, clip) onto `layer`.
+    /// Push the per-run effects (formatting, outline/shadow/blur, rotation,
+    /// shear, scale, clip) onto `layer`.
     pub(super) fn push_text_effects(
         &self,
         layer: &mut TextData,
@@ -42,31 +42,10 @@ impl super::super::SoftwarePipeline {
             layer.effects.push(TextEffect::Strikethrough);
         }
 
-        let (outline_width_x, outline_width_y) = border.width;
-        if border.boxed {
-            // BorderStyle 3: opaque box behind the text in the outline colour,
-            // padded per-axis (\xbord/\ybord).
-            layer.effects.push(TextEffect::OpaqueBox {
-                color: border.outline_color,
-                padding_x: outline_width_x,
-                padding_y: outline_width_y,
-            });
-        } else if outline_width_x > 0.0 || outline_width_y > 0.0 {
-            layer.effects.push(TextEffect::Outline {
-                color: border.outline_color,
-                width_x: outline_width_x,
-                width_y: outline_width_y,
-            });
-        }
-
-        let (shadow_x, shadow_y) = border.shadow;
-        if shadow_x != 0.0 || shadow_y != 0.0 {
-            // libass offsets the shadow by the full (scaled) \shad distance.
-            layer.effects.push(TextEffect::Shadow {
-                color: border.shadow_color,
-                x_offset: shadow_x,
-                y_offset: shadow_y,
-            });
+        // A boxed run's border and shadow are layers of their own (see
+        // `opaque_box`).
+        if !border.boxed {
+            push_border(layer, border);
         }
 
         // Add blur effect - handle both blur and edge blur
@@ -131,5 +110,25 @@ impl super::super::SoftwarePipeline {
         if let Some(clip) = clip_effect(tags, ctx) {
             layer.effects.push(clip);
         }
+    }
+}
+
+/// Push the outline and shadow of a run, those it has.
+fn push_border(layer: &mut TextData, border: &RunBorder) {
+    let (width_x, width_y) = border.width;
+    if width_x > 0.0 || width_y > 0.0 {
+        layer.effects.push(TextEffect::Outline {
+            color: border.outline_color,
+            width_x,
+            width_y,
+        });
+    }
+    let (x_offset, y_offset) = border.shadow;
+    if x_offset != 0.0 || y_offset != 0.0 {
+        layer.effects.push(TextEffect::Shadow {
+            color: border.shadow_color,
+            x_offset,
+            y_offset,
+        });
     }
 }

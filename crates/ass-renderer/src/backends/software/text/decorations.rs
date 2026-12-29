@@ -1,5 +1,5 @@
-//! Decoration passes for the software text layer: sharp shadow, opaque box,
-//! outline and underline/strikethrough.
+//! Decoration passes for the software text layer: sharp shadow, outline and
+//! underline/strikethrough.
 
 use tiny_skia::Transform;
 
@@ -47,55 +47,6 @@ impl super::super::SoftwareBackend {
                         Transform::identity(),
                         run.clip_mask.as_ref(),
                     );
-                }
-            }
-        }
-    }
-
-    /// Opaque-box pass (`BorderStyle: 3`): fill the glyph bounds expanded by the
-    /// per-axis padding, in the outline colour, behind the text.
-    pub(super) fn draw_opaque_box(&mut self, data: &TextData, run: &TextRun) {
-        for effect in &data.effects {
-            if let crate::pipeline::TextEffect::OpaqueBox {
-                color,
-                padding_x,
-                padding_y,
-            } = effect
-            {
-                let mut bounds: Option<tiny_skia::Rect> = None;
-                for path in &run.paths {
-                    if let Some(t) = path.clone().transform(run.base_transform) {
-                        let b = t.bounds();
-                        bounds = Some(match bounds {
-                            None => b,
-                            Some(acc) => tiny_skia::Rect::from_ltrb(
-                                acc.left().min(b.left()),
-                                acc.top().min(b.top()),
-                                acc.right().max(b.right()),
-                                acc.bottom().max(b.bottom()),
-                            )
-                            .unwrap_or(acc),
-                        });
-                    }
-                }
-                if let Some(b) = bounds {
-                    if let Some(rect) = tiny_skia::Rect::from_ltrb(
-                        b.left() - *padding_x,
-                        b.top() - *padding_y,
-                        b.right() + *padding_x,
-                        b.bottom() + *padding_y,
-                    ) {
-                        let mut box_paint = tiny_skia::Paint::default();
-                        box_paint.set_color_rgba8(color[0], color[1], color[2], color[3]);
-                        box_paint.anti_alias = true;
-                        box_paint.blend_mode = tiny_skia::BlendMode::SourceOver;
-                        self.pixmap.fill_rect(
-                            rect,
-                            &box_paint,
-                            Transform::identity(),
-                            run.clip_mask.as_ref(),
-                        );
-                    }
                 }
             }
         }
