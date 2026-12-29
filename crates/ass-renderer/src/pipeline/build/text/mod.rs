@@ -157,7 +157,7 @@ impl super::SoftwarePipeline {
                 line_ascent: measure.ascent,
             };
 
-            for segment in line_segments {
+            for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
                 let line_text = &segment.text;
                 let segment_style = tags

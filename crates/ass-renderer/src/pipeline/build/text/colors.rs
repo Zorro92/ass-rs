@@ -2,9 +2,15 @@
 //! pipeline's text builder.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::ToString, vec::Vec};
+use alloc::{
+    string::{String, ToString},
+    vec::Vec,
+};
 #[cfg(not(feature = "nostd"))]
-use std::{string::ToString, vec::Vec};
+use std::{
+    string::{String, ToString},
+    vec::Vec,
+};
 
 use crate::pipeline::{
     tag_processor::{KaraokeStyle, ProcessedTags},
@@ -15,6 +21,11 @@ use super::types::{RunCtx, TextDefaults};
 
 /// Split the event's tagged segments into logical lines on explicit `\N`
 /// newlines, preserving per-segment tags.
+///
+/// As in libass, a newline that ends an empty line (after another newline,
+/// or at the start) makes a line of its own: one segment with no text and
+/// the tags of that newline, which give it half its font's height. A
+/// newline at the very end adds nothing.
 pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<TextSegment>> {
     let mut logical_lines: Vec<Vec<TextSegment>> = Vec::new();
     let mut current_line_segments: Vec<TextSegment> = Vec::new();
@@ -23,32 +34,33 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
         if segment.text.is_empty() {
             continue;
         }
-
-        // Check for newlines
-        if segment.text.contains('\n') {
-            let parts: Vec<&str> = segment.text.split('\n').collect();
-            for (i, part) in parts.iter().enumerate() {
-                if i > 0 && !current_line_segments.is_empty() {
-                    logical_lines.push(current_line_segments.clone());
-                    current_line_segments.clear();
-                }
-
-                if !part.is_empty() {
-                    let sub_segment = TextSegment {
-                        text: part.to_string(),
-                        start: segment.start,
-                        end: segment.end,
-                        tags: segment.tags.clone(),
-                    };
-                    current_line_segments.push(sub_segment);
-                }
-            }
-        } else {
+        if !segment.text.contains('\n') {
             current_line_segments.push(segment);
+            continue;
+        }
+        for (i, part) in segment.text.split('\n').enumerate() {
+            if i > 0 {
+                if current_line_segments.is_empty() {
+                    current_line_segments.push(TextSegment {
+                        text: String::new(),
+                        start: segment.start,
+                        end: segment.start,
+                        tags: segment.tags.clone(),
+                    });
+                }
+                logical_lines.push(core::mem::take(&mut current_line_segments));
+            }
+            if !part.is_empty() {
+                current_line_segments.push(TextSegment {
+                    text: part.to_string(),
+                    start: segment.start,
+                    end: segment.end,
+                    tags: segment.tags.clone(),
+                });
+            }
         }
     }
 
-    // Add the last line
     if !current_line_segments.is_empty() {
         logical_lines.push(current_line_segments);
     }
