@@ -51,16 +51,17 @@ pub enum AnimatableTag {
     OutlineColor([u8; 4]),
     /// Shadow color
     ShadowColor([u8; 4]),
-    /// Alpha of all four colours (`\alpha`)
-    Alpha(u8),
+    /// Alpha of all four colours (`\alpha`), as the ASS value (255
+    /// transparent) before its low byte is taken
+    Alpha(i32),
     /// Primary colour alpha (`\1a`)
-    PrimaryAlpha(u8),
+    PrimaryAlpha(i32),
     /// Secondary colour alpha (`\2a`)
-    SecondaryAlpha(u8),
+    SecondaryAlpha(i32),
     /// Outline colour alpha (`\3a`)
-    OutlineAlpha(u8),
+    OutlineAlpha(i32),
     /// Shadow colour alpha (`\4a`)
-    ShadowAlpha(u8),
+    ShadowAlpha(i32),
     /// Border width
     BorderWidth(f32),
     /// Shadow depth
@@ -192,10 +193,14 @@ pub fn interpolate_color(from: [u8; 4], to: [u8; 4], progress: f32) -> [u8; 4] {
     ]
 }
 
-/// Interpolate an alpha (255 opaque) as libass does: in ASS alpha (255
-/// transparent), rounded towards zero.
-pub fn interpolate_alpha(from: u8, to: u8, progress: f32) -> u8 {
-    let (from, to) = (f64::from(255 - from), f64::from(255 - to));
+/// Interpolate an alpha as libass does: from an opacity (255 opaque) to an
+/// ASS alpha of any size (255 transparent), in ASS alpha rounded towards
+/// zero, keeping only the low byte of the result.
+#[must_use]
+pub fn interpolate_alpha(from: u8, to: i32, progress: f32) -> u8 {
     let progress = f64::from(progress);
-    255 - ((1.0 - progress) * from + progress * to) as u8
+    let value = (1.0 - progress) * f64::from(255 - from) + progress * f64::from(to);
+    let in_range = value > f64::from(i32::MIN) && value < f64::from(i32::MAX) + 1.0;
+    let ass_alpha = if in_range { value as i32 } else { i32::MIN };
+    crate::pipeline::tag_processor::ass_alpha_to_opacity(ass_alpha)
 }

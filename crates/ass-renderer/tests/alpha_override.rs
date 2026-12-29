@@ -101,8 +101,20 @@ fn transforms_read_colour_alphas_and_colours() {
     assert!(matches!(
         animation.target_tags.as_slice(),
         [
-            AnimatableTag::SecondaryAlpha(127),
+            AnimatableTag::SecondaryAlpha(0x80),
             AnimatableTag::ShadowColor([0, 0, 255, _])
         ]
     ));
+}
+
+#[test]
+fn alpha_values_keep_their_low_byte() {
+    assert_eq!(alphas(r"\1a&H1FF&", 0)[0], 0);
+    assert_eq!(alphas(r"\1a&H180&", 0)[0], 127);
+}
+
+#[test]
+fn animated_alpha_wraps_past_ff() {
+    assert_eq!(alphas(r"\1a0\t(\1a1FF)", 400)[0], 51);
+    assert_eq!(alphas(r"\1a0\t(\1a1FF)", 510)[0], 251);
 }
