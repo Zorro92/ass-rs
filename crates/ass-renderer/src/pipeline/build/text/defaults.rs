@@ -86,6 +86,11 @@ impl super::super::SoftwarePipeline {
 }
 
 impl TextDefaults<'_> {
+    /// The style's ScaleX and ScaleY, in percent.
+    pub(super) fn scale(&self) -> (f32, f32) {
+        (self.scale_x, self.scale_y)
+    }
+
     /// The values tags start from when they change them step by step.
     pub(in super::super) fn style_values(&self) -> StyleValues {
         StyleValues {

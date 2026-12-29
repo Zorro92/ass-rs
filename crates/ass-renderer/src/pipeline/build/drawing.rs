@@ -13,27 +13,28 @@ use crate::cache::DrawingCacheKey;
 use crate::pipeline::{
     drawing::{process_drawing_commands, ClipShape, DrawingShape},
     tag_processor::ProcessedTags,
+    text_segmenter::TextSegment,
     TextData, TextEffect,
 };
 
 impl super::SoftwarePipeline {
-    /// The drawing of a segment in `\p` mode, scaled by `\fscx`/`\fscy`
-    /// (`font_scale`, in percent) and the PlayRes-to-frame `screen_scale`.
-    /// `None` for a text segment or a drawing with nothing to draw.
+    /// The drawing of a `run` in `\p` mode, scaled by its `\fscx`/`\fscy`, or
+    /// else its style's (`style_scale`, in percent), and the PlayRes-to-frame
+    /// `screen_scale`. `None` for a text run or a drawing with nothing to draw.
     pub(super) fn drawing_shape(
         &mut self,
-        commands: &str,
-        tags: &ProcessedTags,
-        font_scale: (f32, f32),
+        run: &TextSegment,
+        style_scale: (f32, f32),
         screen_scale: (f32, f32),
     ) -> Option<DrawingShape> {
+        let tags = &run.tags;
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
-        let outline = self.drawing_outline(commands)?;
+        let outline = self.drawing_outline(&run.text)?;
         DrawingShape::new(
             &outline,
             level,
-            screen_scale.0 * font_scale.0 / 100.0,
-            screen_scale.1 * font_scale.1 / 100.0,
+            screen_scale.0 * tags.font.scale_x.unwrap_or(style_scale.0) / 100.0,
+            screen_scale.1 * tags.font.scale_y.unwrap_or(style_scale.1) / 100.0,
             tags.baseline_offset.unwrap_or(0.0),
         )
     }
