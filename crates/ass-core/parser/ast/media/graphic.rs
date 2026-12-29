@@ -1,6 +1,6 @@
 //! Embedded graphic AST node for the `[Graphics]` section.
 //!
-//! Defines the [`Graphic`] struct with lazy UU-decoding helpers and zero-copy
+//! Defines the [`Graphic`] struct with lazy decoding helpers and zero-copy
 //! spans over the original ASS source text.
 
 #[cfg(not(feature = "std"))]
@@ -13,7 +13,8 @@ use core::ops::Range;
 
 /// Embedded graphic from `[Graphics\]` section
 ///
-/// Represents an image file embedded in the ASS script using UU-encoding.
+/// Represents an image file embedded in the ASS script as text (see
+/// [`decode_embedded_data`](crate::utils::decode_embedded_data)).
 /// Commonly used for logos, textures, and other graphical elements.
 /// Provides lazy decoding for performance.
 ///
@@ -24,7 +25,7 @@ use core::ops::Range;
 ///
 /// let graphic = Graphic {
 ///     filename: "logo.png",
-///     data_lines: vec!["begin 644 logo.png", "M89PNG..."],
+///     data_lines: vec!["1W&U", "1W&U"],
 ///     span: Span::new(0, 0, 0, 0),
 /// };
 ///
@@ -37,7 +38,7 @@ pub struct Graphic<'a> {
     /// Graphic filename as it appears in the `[Graphics\]` section
     pub filename: &'a str,
 
-    /// UU-encoded graphic data lines as zero-copy spans
+    /// Encoded graphic data lines as zero-copy spans
     pub data_lines: Vec<&'a str>,
 
     /// Span in source text where this graphic is defined
@@ -45,20 +46,20 @@ pub struct Graphic<'a> {
 }
 
 impl Graphic<'_> {
-    /// Decode UU-encoded graphic data with lazy evaluation
+    /// Decode the graphic data with lazy evaluation
     ///
-    /// Converts the UU-encoded data lines to raw binary image data.
+    /// Converts the encoded data lines to raw binary image data.
     /// This is expensive so it's only done when explicitly requested.
     ///
     /// # Returns
     ///
-    /// Decoded binary image data on success, error if UU-decoding fails
+    /// Decoded binary image data on success, error if decoding fails
     ///
     /// # Errors
     ///
-    /// Returns an error if the UU-encoded data is malformed or cannot be decoded.
+    /// Returns an error if the encoded data is incomplete.
     pub fn decode_data(&self) -> Result<Vec<u8>, crate::utils::CoreError> {
-        crate::utils::decode_uu_data(self.data_lines.iter().copied())
+        crate::utils::decode_embedded_data(self.data_lines.iter().copied())
     }
 
     /// Convert graphic to ASS string representation
@@ -71,12 +72,12 @@ impl Graphic<'_> {
     /// # use ass_core::parser::ast::{Graphic, Span};
     /// let graphic = Graphic {
     ///     filename: "logo.png",
-    ///     data_lines: vec!["begin 644 logo.png", "M'XL...", "end"],
+    ///     data_lines: vec!["1W&U", "1W&U"],
     ///     span: Span::new(0, 0, 0, 0),
     /// };
     /// let ass_string = graphic.to_ass_string();
     /// assert!(ass_string.starts_with("filename: logo.png\n"));
-    /// assert!(ass_string.contains("M'XL..."));
+    /// assert!(ass_string.contains("1W&U"));
     /// ```
     #[must_use]
     pub fn to_ass_string(&self) -> alloc::string::String {
