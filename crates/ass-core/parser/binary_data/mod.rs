@@ -1,8 +1,8 @@
 //! Binary data parsing for `[Fonts]` and `[Graphics]` sections
 //!
-//! Handles UU-encoded font and graphic data embedded in ASS scripts.
+//! Handles encoded font and graphic data embedded in ASS scripts.
 //! Both sections use similar structure: filename declaration followed by
-//! base64/UU-encoded data lines.
+//! encoded data lines.
 
 mod binary_parser;
 mod section_parsers;

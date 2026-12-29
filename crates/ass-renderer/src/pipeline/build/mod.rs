@@ -5,32 +5,32 @@ use alloc::string::String;
 #[cfg(not(feature = "nostd"))]
 use std::string::String;
 
-use ahash::AHashMap;
-use fontdb::Database as FontDatabase;
-
+use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::GlyphRenderer;
+use ahash::AHashMap;
 
-mod animation;
-mod animation_final;
 mod drawing;
 mod margins;
 mod position;
 mod run;
 mod scale;
+mod stacking;
 mod style;
 mod text;
 mod transition;
+use stacking::Stacking;
 use style::OwnedStyle;
+pub(crate) use transition::is_transition_effect;
 
 /// Software rendering pipeline with proper style inheritance
 pub struct SoftwarePipeline {
-    /// Font database for text rendering
-    font_database: FontDatabase,
+    /// Fonts of the last [`RenderContext`](crate::renderer::RenderContext)
+    fonts: FontSet,
     /// Glyph renderer
     #[allow(dead_code)] // Glyph rendering component - used in future rendering features
     glyph_renderer: GlyphRenderer,
-    /// Collision resolver for subtitle positioning
-    collision_resolver: crate::collision::CollisionResolver,
+    /// Keeps simultaneous events clear of each other
+    stacking: Stacking,
     /// Render cache for performance
     cache: crate::cache::RenderCache,
     /// Current script styles map for quick lookup
@@ -61,13 +61,10 @@ impl Default for SoftwarePipeline {
 impl SoftwarePipeline {
     /// Create a new fixed software pipeline
     pub fn new() -> Self {
-        let mut font_database = FontDatabase::new();
-        font_database.load_system_fonts();
-
         Self {
-            font_database,
+            fonts: FontSet::system(),
             glyph_renderer: GlyphRenderer::new(),
-            collision_resolver: crate::collision::CollisionResolver::new(1920.0, 1080.0),
+            stacking: Stacking::default(),
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
             styles_map: AHashMap::new(),
             default_style: None,
@@ -82,13 +79,10 @@ impl SoftwarePipeline {
 
     /// Create with specific dimensions
     pub fn with_dimensions(width: f32, height: f32) -> Self {
-        let mut font_database = FontDatabase::new();
-        font_database.load_system_fonts();
-
         Self {
-            font_database,
+            fonts: FontSet::system(),
             glyph_renderer: GlyphRenderer::new(),
-            collision_resolver: crate::collision::CollisionResolver::new(width, height),
+            stacking: Stacking::default(),
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
             styles_map: AHashMap::new(),
             default_style: None,

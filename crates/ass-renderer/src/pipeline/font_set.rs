@@ -1,0 +1,125 @@
+//! The fonts text is laid out and drawn with.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+#[cfg(feature = "nostd")]
+use alloc::{sync::Arc, vec::Vec};
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
+use std::sync::OnceLock;
+
+use fontdb::Database as FontDatabase;
+
+use super::shaping::face_names::NameIndex;
+
+/// Id of the installed fonts, which every renderer shares.
+const SYSTEM_ID: u64 = 0;
+
+/// A font database that caches can tell from others.
+///
+/// Neither a family name nor a [`fontdb::ID`] stands for one font: two
+/// databases can have different fonts for both. So what is cached for a font
+/// also depends on the [`id`](Self::id) of its set.
+#[derive(Clone)]
+pub struct FontSet {
+    database: Arc<FontDatabase>,
+    names: Arc<OnceLock<NameIndex>>,
+    id: u64,
+}
+
+impl FontSet {
+    /// A set of the fonts in `database`.
+    pub fn new(database: FontDatabase) -> Self {
+        Self {
+            database: Arc::new(database),
+            names: Arc::default(),
+            id: new_id(),
+        }
+    }
+
+    /// The installed fonts, which are looked up once per process.
+    pub fn system() -> Self {
+        static SYSTEM: OnceLock<FontSet> = OnceLock::new();
+        let fonts = || Self {
+            #[cfg(not(feature = "nostd"))]
+            database: super::font_loader::shared_system_fonts(),
+            #[cfg(feature = "nostd")]
+            database: Arc::default(),
+            names: Arc::default(),
+            id: SYSTEM_ID,
+        };
+        SYSTEM.get_or_init(fonts).clone()
+    }
+
+    /// These fonts, after those in `files`: of two fonts with the same name,
+    /// the first is used. Files that are not fonts are left out.
+    #[must_use]
+    pub fn with_files_first(&self, files: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        let mut database = FontDatabase::new();
+        for file in files {
+            database.load_font_data(file);
+        }
+        if database.is_empty() {
+            return self.clone();
+        }
+        for face in self.database.faces() {
+            database.push_face_info(face.clone());
+        }
+        Self::new(database)
+    }
+
+    /// The fonts.
+    pub fn database(&self) -> &FontDatabase {
+        &self.database
+    }
+
+    /// The fonts, to change them. The set gets a new id, and other copies of
+    /// it keep the fonts they have.
+    pub fn database_mut(&mut self) -> &mut FontDatabase {
+        self.id = new_id();
+        self.names = Arc::default();
+        Arc::make_mut(&mut self.database)
+    }
+
+    /// The names of the fonts, which are read the first time they are needed.
+    pub(crate) fn names(&self) -> &NameIndex {
+        self.names.get_or_init(|| NameIndex::of(&self.database))
+    }
+
+    /// A number that sets with different fonts never share.
+    pub const fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+fn new_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(SYSTEM_ID + 1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_that_are_not_fonts_are_left_out() {
+        let fonts = FontSet::system();
+        let same = fonts.with_files_first([Vec::new(), b"not a font".to_vec()]);
+        assert_eq!(same.id(), fonts.id());
+    }
+
+    #[test]
+    fn a_changed_copy_leaves_the_original_alone() {
+        let original = FontSet::system();
+        let mut copy = original.clone();
+        let count = original.database().len();
+        copy.database_mut().load_font_data(Vec::new());
+        copy.database_mut().set_serif_family("Other");
+        assert_ne!(copy.id(), original.id());
+        assert_eq!(copy.database().len(), count);
+        assert_ne!(
+            original.database().family_name(&fontdb::Family::Serif),
+            "Other"
+        );
+    }
+}

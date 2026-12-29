@@ -25,6 +25,32 @@ impl ShapedText {
         self.width + spacing * clusters as f32
     }
 
+    /// Let the last letter of `text`, which was shaped, take as much room as
+    /// its outline covers if its advance and `spacing` are less, and move what
+    /// follows along. Like libass, leave a letter alone that is part of a
+    /// ligature or carries marks of its own.
+    pub fn make_room_for_last_letter(&mut self, text: &str, spacing: f32) {
+        let Some((start, _)) = text.char_indices().rfind(|(_, ch)| !ch.is_whitespace()) else {
+            return;
+        };
+        let in_letter = |glyph: &ShapedGlyph| usize::try_from(glyph.cluster) == Ok(start);
+        let Some(first) = self.glyphs.iter().position(in_letter) else {
+            return;
+        };
+        let last = self.glyphs.iter().rposition(in_letter).unwrap_or(first);
+        let letter = &self.glyphs[first..=last];
+        let advance: f32 = letter.iter().map(|glyph| glyph.x_advance).sum();
+        let covered = letter[0].ink.map_or(0.0, |(_, right)| right);
+        let room = covered - advance - spacing;
+        if room > 0.0 {
+            self.glyphs[last].x_advance += room;
+            for glyph in &mut self.glyphs[last + 1..] {
+                glyph.x_position += room;
+            }
+            self.width += room;
+        }
+    }
+
     /// The glyphs with their x positions once `spacing` is put between the
     /// characters (the glyphs of a cluster stay together).
     pub fn spaced_glyphs(&self, spacing: f32) -> impl Iterator<Item = (&ShapedGlyph, f32)> {
@@ -43,7 +69,7 @@ impl ShapedText {
 #[cfg(test)]
 mod tests {
     use super::run_stretch;
-    use crate::pipeline::font_loader::shared_system_fonts;
+    use crate::pipeline::font_set::FontSet;
     use crate::pipeline::shaping::shape_text;
 
     #[test]
@@ -55,7 +81,7 @@ mod tests {
 
     #[test]
     fn marks_get_no_spacing_of_their_own() {
-        let shape = |text| shape_text(text, "Arial", 40.0, &shared_system_fonts()).expect("shape");
+        let shape = |text| shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
         let shaped = shape("Hx\u{301}H");
         assert!((shaped.spaced_width(10.0) - shaped.width - 30.0).abs() < 1e-3);
         assert_eq!(shape("").spaced_width(10.0), 0.0);

@@ -1,97 +1,158 @@
-//! Text-layer glyph drawing for the software backend.
+//! Text runs for the software backend.
 //!
-//! A text layer is rendered in passes: a shared per-run setup
-//! ([`SoftwareBackend::prepare_text_run`]) resolves the positioned glyph
-//! outlines, transform, colours and effect parameters (and takes the cached
-//! coverage / blur-tile fast paths), then the sharp shadow, outline, main fill
-//! and decorations are drawn in order. The main fill dispatches to one of three
-//! paths — blurred text (temp pixmap + blur + composite), swept/binary
-//! karaoke, or plain sharp text — kept separate here from the parent module's
-//! layer compositing.
+//! A run becomes up to three kinds of bitmap, its shadow, its border and its
+//! fill, for the three passes that draw its event ([`passes`]). Their coverage
+//! comes from the masks of [`run_masks`], which are cached by the run's shape;
+//! its colours, position, karaoke and clips are applied here in every frame.
 
-use tiny_skia::Transform;
+use std::rc::Rc;
 
-use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::TextData;
+use crate::backends::coverage::clip::{clip_bitmap, split_bitmap};
+use crate::backends::coverage::{ops::Positioned, RenderBitmap};
+use crate::pipeline::shaping::{shape_text_cached, ShapeStyle, ShapedText};
+use crate::pipeline::{DrawPass, TextData};
 use crate::utils::RenderError;
 
-mod blur;
-mod blur_cache;
-mod blur_karaoke;
-mod blur_layers;
-mod blur_paint;
-mod clip_mask;
-mod decorations;
-mod fills;
-mod prepare;
+use super::clip_masks::clip_mask;
 
-/// Resolved per-run drawing state shared by the shadow, outline, main-fill
-/// (blur / karaoke / sharp) and decoration passes. Built once by
-/// [`SoftwareBackend::prepare_text_run`] so every pass reads the same positioned
-/// glyph outlines, transform, colours and effect parameters.
-struct TextRun {
-    /// Positioned glyph outlines (already projected for `\frx`/`\fry`).
-    paths: Vec<tiny_skia::Path>,
-    /// Base affine transform baking translation, rotation, scale and shear.
-    base_transform: Transform,
-    /// Baseline Y (`data.y + shaped.baseline`).
-    baseline_y: f32,
-    /// Shaped run metrics (width/height/ascent/descent/baseline).
-    shaped: ShapedText,
-    /// Rectangular `\clip`/`\iclip` mask, or `None` when unclipped.
-    clip_mask: Option<tiny_skia::Mask>,
-    /// `\blur` radius, or `None` when the text is sharp.
-    blur_radius: Option<f32>,
-    /// Outline colour and per-axis width (`\bord`/`\xbord`/`\ybord`).
-    outline_info: Option<([u8; 4], f32, f32)>,
-    /// Shadow colour and offset (`\shad`).
-    shadow_info: Option<([u8; 4], f32, f32)>,
-    /// `\be` box-blur passes (0 when there is no edge blur).
-    edge_blur: u32,
-    /// Karaoke `(progress, style, secondary colour)`.
-    karaoke_info: Option<(f32, u8, [u8; 4])>,
-    /// Glyph outlines merged once under `base_transform` (sharp/non-`\blur` path).
-    merged_base: Option<tiny_skia::Path>,
-    /// Fill paint in the primary colour.
-    text_paint: tiny_skia::Paint<'static>,
-    bold: bool,
-    italic: bool,
-    underline: bool,
-    strikethrough: bool,
-}
+mod effects;
+mod passes;
+mod placement;
+mod run_masks;
+mod tilt;
+mod window;
 
-impl TextRun {
-    /// Whether the run is drawn through the blurred-text pass (`\blur` or
-    /// `\be`), where shadow, outline and fill share one softened temp pixmap.
-    fn blurred(&self) -> bool {
-        self.blur_radius.is_some() || self.edge_blur > 0
+use effects::{Colour, RunEffects};
+pub(super) use passes::EventPasses;
+use placement::Placement;
+use run_masks::{RunKey, RunMasks};
+use window::Window;
+
+impl super::SoftwareBackend {
+    /// Add the bitmaps of a text run to the `passes` of its event.
+    pub(super) fn draw_run(
+        &mut self,
+        data: &TextData,
+        passes: &mut EventPasses,
+    ) -> Result<(), RenderError> {
+        let run = RunEffects::of(data);
+        let shaped = self.shaped_run(data, &run)?;
+        let baseline = data.y + shaped.baseline;
+        let placement = Placement::new(&run, &shaped, (data.x, baseline));
+        let masks = self.run_masks(data, &run, &shaped, &placement)?;
+
+        let pixel = placement.pixel;
+        let sweep_width = || (shaped.spaced_width(data.spacing) - data.spacing) * run.stretch;
+        if let Some((colour, x, y)) = run.shadow {
+            let shadow = masks.shadow((x, y), data.shadow_under_fill);
+            let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));
+            passes.extend(DrawPass::Shadow, self.clipped(bitmap, &run));
+        }
+        if let Some((colour, _, _)) = run.border {
+            let border = masks.border(data.border_under_fill);
+            let bitmap = border.map(|mask| coloured(mask, pixel, colour));
+            passes.extend(DrawPass::Border, self.clipped(bitmap, &run));
+        }
+        if let Some(mask) = &masks.fill {
+            let fill = |colour| coloured(mask, pixel, colour);
+            let (sung, unsung) = match run.karaoke {
+                Some((progress, unsung)) if progress <= 0.0 => (None, Some(fill(unsung))),
+                Some((progress, unsung)) if progress < 1.0 => {
+                    let reached = (masks.left + progress * sweep_width()).round() as i32;
+                    let column = pixel.0.saturating_add(reached);
+                    let sung = split_bitmap(fill(data.color), column).0;
+                    (sung, split_bitmap(fill(unsung), column).1)
+                }
+                _ => (Some(fill(data.color)), None),
+            };
+            let bitmaps = sung.into_iter().chain(unsung);
+            passes.extend(data.fill_pass, self.clipped(bitmaps, &run));
+        }
+        Ok(())
+    }
+
+    /// The run's glyphs, from the cache that the pipeline filled while it laid
+    /// out the text.
+    fn shaped_run(&self, data: &TextData, run: &RunEffects) -> Result<ShapedText, RenderError> {
+        if let Some(shape) = &data.drawing {
+            return Ok(shape.shaped());
+        }
+        let style = ShapeStyle {
+            weight: run.weight,
+            italic: run.italic,
+            kerning: data.kerning,
+            spaced: data.spacing != 0.0,
+        };
+        shape_text_cached(
+            &data.text,
+            &data.font_family,
+            data.font_size,
+            style,
+            &self.fonts,
+        )
+    }
+
+    /// The run's masks, from the cache or rasterized now.
+    fn run_masks(
+        &mut self,
+        data: &TextData,
+        run: &RunEffects,
+        shaped: &ShapedText,
+        placement: &Placement,
+    ) -> Result<Rc<RunMasks>, RenderError> {
+        let key = RunKey::new(self.fonts.id(), data, run, placement);
+        let frame = (self.pixmap.width(), self.pixmap.height());
+        let window = Window::new(run, placement.pixel, frame);
+        if let Some(masks) = run_masks::cached(&key, &window) {
+            return Ok(masks);
+        }
+        let glyphs = match &data.drawing {
+            Some(shape) => vec![shape.path.clone()],
+            None => self.glyph_renderer.render_shaped_text(
+                shaped,
+                self.fonts.database(),
+                data.spacing,
+                data.lines(),
+            )?,
+        };
+        let masks = Rc::new(RunMasks::new(&glyphs, run, placement, &window));
+        run_masks::store(key, &masks);
+        Ok(masks)
+    }
+
+    /// What the run's clips keep of its `bitmaps`.
+    fn clipped(
+        &self,
+        bitmaps: impl IntoIterator<Item = RenderBitmap>,
+        run: &RunEffects,
+    ) -> Vec<RenderBitmap> {
+        let mut bitmaps: Vec<_> = bitmaps.into_iter().collect();
+        let frame = (self.pixmap.width(), self.pixmap.height());
+        if let Some(clip) = &run.clip {
+            bitmaps = bitmaps
+                .into_iter()
+                .flat_map(|bitmap| clip_bitmap(bitmap, clip, frame))
+                .collect();
+        }
+        if let Some(shape) = &run.clip_shape {
+            let mask = clip_mask(shape, frame);
+            bitmaps = bitmaps
+                .into_iter()
+                .filter_map(|bitmap| mask.clip_bitmap(bitmap, shape.inverse))
+                .collect();
+        }
+        bitmaps
     }
 }
 
-impl super::SoftwareBackend {
-    pub(super) fn draw_text_layer(&mut self, data: &TextData) -> Result<(), RenderError> {
-        let Some(run) = self.prepare_text_run(data)? else {
-            return Ok(());
-        };
-
-        // Apply effects in order: shadow, outline, then main text. The sharp
-        // shadow and outline are skipped when \blur or \be is active (they are
-        // folded into the blur temp so they soften together).
-        self.draw_text_shadow(&run);
-
-        // Draw outline if present
-        self.draw_text_outline(data, &run);
-
-        if run.blurred() {
-            self.draw_blurred_text(data, &run);
-        } else if let Some(karaoke) = run.karaoke_info {
-            self.draw_karaoke_text(data, &run, karaoke);
-        } else {
-            self.draw_plain_text(&run);
-        }
-
-        self.draw_text_decorations(data, &run);
-
-        Ok(())
+/// A run's `mask` in one colour, with the run's anchor in `pixel`.
+fn coloured((tile, x, y): &Positioned, pixel: (i32, i32), color: Colour) -> RenderBitmap {
+    RenderBitmap::Coverage {
+        width: tile.width,
+        height: tile.height,
+        coverage: tile.data.clone(),
+        x: pixel.0 + x,
+        y: pixel.1 + y,
+        color,
     }
 }

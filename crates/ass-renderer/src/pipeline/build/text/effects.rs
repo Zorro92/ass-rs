@@ -4,6 +4,7 @@
 use super::border::RunBorder;
 use super::clip::clip_effect;
 use super::types::{RunCtx, TextDefaults};
+use crate::pipeline::shaping::REGULAR;
 use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
 
 impl super::super::SoftwarePipeline {
@@ -21,14 +22,14 @@ impl super::super::SoftwarePipeline {
         let default_scale_y = defaults.scale_y;
 
         // Get formatting with inheritance from style
-        let bold = tags.formatting.bold.unwrap_or(defaults.bold);
+        let weight = tags.formatting.weight.unwrap_or(defaults.weight);
         let italic = tags.formatting.italic.unwrap_or(defaults.italic);
         let underline = tags.formatting.underline.unwrap_or(defaults.underline);
         let strikeout = tags.formatting.strikeout.unwrap_or(defaults.strikeout);
 
         // Add effects
-        if bold {
-            layer.effects.push(TextEffect::Bold);
+        if weight != REGULAR {
+            layer.effects.push(TextEffect::Weight(weight));
         }
         if italic {
             layer.effects.push(TextEffect::Italic);
@@ -69,7 +70,7 @@ impl super::super::SoftwarePipeline {
         // Add rotation effects if present
         let rotation_x = tags.font.rotation_x.unwrap_or(0.0);
         let rotation_y = tags.font.rotation_y.unwrap_or(0.0);
-        let rotation_z = tags.font.rotation_z.or(tags.font.angle).unwrap_or(0.0);
+        let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
         if rotation_x != 0.0 || rotation_y != 0.0 || rotation_z != 0.0 {
             // As in VSFilter and libass, a run with a shadow turns about a
             // point that lies the shadow's offset up and to the left of the
@@ -107,7 +108,7 @@ impl super::super::SoftwarePipeline {
             });
         }
 
-        if let Some(clip) = clip_effect(tags, ctx) {
+        if let Some(clip) = clip_effect(ctx) {
             layer.effects.push(clip);
         }
         if let Some(shape) = &ctx.clip_shape {

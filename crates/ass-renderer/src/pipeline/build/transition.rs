@@ -12,7 +12,7 @@
 use ass_core::parser::Event;
 
 use crate::renderer::RenderContext;
-use crate::utils::c_atoi;
+use crate::utils::{c_atoi, EventTimes};
 
 impl super::SoftwarePipeline {
     /// The transition of `event` at `time_cs`, if its Effect field has one.
@@ -22,7 +22,7 @@ impl super::SoftwarePipeline {
         time_cs: u32,
         context: &RenderContext,
     ) -> Option<Transition> {
-        let elapsed_cs = time_cs.saturating_sub(event.start_time_cs().unwrap_or(0));
+        let elapsed_ms = EventTimes::of(event).elapsed_ms(time_cs);
         let (layout_x, layout_y) = self
             .layout_res
             .unwrap_or((context.storage_res_x(), context.storage_res_y()));
@@ -30,7 +30,7 @@ impl super::SoftwarePipeline {
             f64::from(layout_x) / f64::from(self.play_res_x),
             f64::from(layout_y) / f64::from(self.play_res_y),
         );
-        Transition::parse(event.effect, f64::from(elapsed_cs) * 10.0, layout_per_play)
+        Transition::parse(event.effect, f64::from(elapsed_ms), layout_per_play)
     }
 }
 
@@ -84,6 +84,11 @@ impl Transition {
             shift: shift as f32,
         })
     }
+}
+
+/// Whether an event's `effect` moves it with time.
+pub(crate) fn is_transition_effect(effect: &str) -> bool {
+    Transition::parse(effect, 0.0, (1.0, 1.0)).is_some()
 }
 
 /// The delay VSFilter uses, back in layout pixels: `delay` converted to

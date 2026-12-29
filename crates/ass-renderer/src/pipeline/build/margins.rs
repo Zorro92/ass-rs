@@ -50,15 +50,3 @@ impl Margins {
         play_res_x - self.left as f32 - self.right as f32
     }
 }
-
-impl super::SoftwarePipeline {
-    /// Margins of `event`, with its style looked up like the text path does
-    /// (the default style when the event's style is unknown).
-    pub(super) fn event_margins(&self, event: &Event) -> Margins {
-        let style = self
-            .styles_map
-            .get(event.style)
-            .or(self.default_style.as_ref());
-        Margins::resolve(event, style)
-    }
-}

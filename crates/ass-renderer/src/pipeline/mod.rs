@@ -12,19 +12,19 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::String, sync::Arc, vec::Vec};
 
-pub mod animation;
 pub mod compositing;
 pub mod drawing;
 pub mod edge_blur;
 pub mod font_loader;
+pub mod font_set;
 pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;
 pub mod text_segmenter;
-pub mod transform;
 pub mod validation;
 
 mod build;
+pub(crate) use build::is_transition_effect;
 pub use build::SoftwarePipeline;
 
 /// Pipeline trait for processing events
@@ -152,8 +152,26 @@ pub struct StrokeInfo {
     pub width: f32,
 }
 
+/// The passes an event is drawn in, one after the other: a run's border never
+/// covers the text of the run before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawPass {
+    /// The shadows of all the event's runs
+    Shadow,
+    /// Their borders and opaque boxes
+    Border,
+    /// Their fills
+    Fill,
+}
+
 /// Text layer data
 pub struct TextData {
+    /// Which of the frame's events the run belongs to, in drawing order. The
+    /// neighbouring layers of an event are drawn together, by [`DrawPass`].
+    pub event: usize,
+    /// The pass that draws the run's fill: `Fill`, `Border` for an opaque box
+    /// behind a run, or `Shadow` for a box behind the event
+    pub fill_pass: DrawPass,
     /// Text content
     pub text: String,
     /// Font family
@@ -184,6 +202,46 @@ pub struct TextData {
 }
 
 impl TextData {
+    /// `shape` in `color` at the point `(x, y)` on the screen, drawn in
+    /// `pass`, without effects.
+    pub(crate) fn of_shape(
+        shape: drawing::DrawingShape,
+        color: [u8; 4],
+        (x, y): (f32, f32),
+        pass: DrawPass,
+    ) -> Self {
+        Self {
+            event: 0,
+            fill_pass: pass,
+            text: String::new(),
+            font_family: String::new(),
+            font_size: shape.ascent + shape.descent,
+            color,
+            x,
+            y,
+            effects: SmallVec::new(),
+            spacing: 0.0,
+            kerning: false,
+            border_under_fill: true,
+            shadow_under_fill: true,
+            drawing: Some(shape),
+        }
+    }
+
+    /// The underline and strikeout of the text.
+    #[must_use]
+    pub fn lines(&self) -> shaping::TextLines {
+        let mut effects = self.effects.iter();
+        shaping::TextLines {
+            underline: effects
+                .clone()
+                .any(|effect| matches!(effect, TextEffect::Underline)),
+            strikeout: effects.any(|effect| matches!(effect, TextEffect::Strikethrough)),
+        }
+    }
+}
+
+impl TextData {
     /// The run's width: a drawing's advance, or half the font size per
     /// character of text.
     #[must_use]
@@ -198,8 +256,8 @@ impl TextData {
 /// Text effect enumeration
 #[derive(Clone, Debug)]
 pub enum TextEffect {
-    /// Bold text
-    Bold,
+    /// Font weight, where it is not the regular 400
+    Weight(u16),
     /// Italic text
     Italic,
     /// Underline
@@ -225,8 +283,10 @@ pub enum TextEffect {
     /// (a whole number, 1 to 127). Like `\blur`, it softens the border and
     /// shadow, and the fill only when the text has no border.
     EdgeBlur { radius: f32 },
-    /// Karaoke effect. `secondary` is the not-yet-sung (secondary) colour;
-    /// the sung colour is the layer's primary `color`.
+    /// Karaoke effect. The left part of the run, as wide as `progress` (0 to 1)
+    /// of it, has the layer's `color` and the rest `secondary`: the sung and
+    /// the unsung colour, or the other way round for text that reads from
+    /// the right.
     Karaoke {
         progress: f32,
         style: u8,

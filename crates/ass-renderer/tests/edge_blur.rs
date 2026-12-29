@@ -156,5 +156,5 @@ fn tag_processor_rounds_be() {
     let (tags, _) = process_event_tags("{\\be1.6}x", None).expect("tags");
     assert_eq!(tags.formatting.blur_edges, Some(2.0));
     let (tags, _) = process_event_tags("{\\be3\\be}x", None).expect("tags");
-    assert_eq!(tags.formatting.blur_edges, Some(0.0));
+    assert_eq!(tags.formatting.blur_edges, None);
 }

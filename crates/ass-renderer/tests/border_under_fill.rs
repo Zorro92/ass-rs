@@ -115,8 +115,11 @@ fn fading_fill_cuts_border_under_it() {
 
 #[test]
 fn translucent_fill_cuts_border_under_it() {
-    let under = border_under_solid_fill(&script(r"\1a&H80&", 3, 0), 500);
-    assert!(under.iter().all(|&c| c == 0));
+    for tags in ["", r"\blur1", r"\be1", r"\frx30", r"\fry-20\blur1"] {
+        let translucent = script(&format!(r"\1a&H80&{tags}"), 3, 0);
+        let under = border_under_solid_fill(&translucent, 500);
+        assert!(under.iter().all(|&c| c == 0), "{tags}");
+    }
 }
 
 #[test]

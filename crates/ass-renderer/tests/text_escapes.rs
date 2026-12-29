@@ -6,6 +6,7 @@
 
 use ass_core::parser::Script;
 use ass_renderer::backends::BackendType;
+use ass_renderer::pipeline::tag_processor::TagContext;
 use ass_renderer::pipeline::text_segmenter::segment_text_with_tags;
 use ass_renderer::renderer::{RenderContext, Renderer};
 
@@ -129,7 +130,7 @@ fn a_backslash_that_escapes_nothing_is_text() {
         (r"H\\{\b1}M", r"H\{\b1}M"),
         (r"\x", r"\x"),
     ] {
-        let segments = segment_text_with_tags(text, 0, false).expect("segments");
+        let segments = segment_text_with_tags(text, &TagContext::default(), false);
         assert_eq!(segments.len(), 1, "{text}");
         assert_eq!(segments[0].text, read);
     }

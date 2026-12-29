@@ -95,19 +95,6 @@ fn event_tags_read_alpha_into_every_colour() {
 }
 
 #[test]
-fn transforms_read_colour_alphas_and_colours() {
-    use ass_renderer::pipeline::transform::{AnimatableTag, TransformAnimation};
-    let animation = TransformAnimation::parse(r"(\2a&H80&\4c&HFF0000&)").expect("transform");
-    assert!(matches!(
-        animation.target_tags.as_slice(),
-        [
-            AnimatableTag::SecondaryAlpha(0x80),
-            AnimatableTag::ShadowColor([0, 0, 255, _])
-        ]
-    ));
-}
-
-#[test]
 fn alpha_values_keep_their_low_byte() {
     assert_eq!(alphas(r"\1a&H1FF&", 0)[0], 0);
     assert_eq!(alphas(r"\1a&H180&", 0)[0], 127);

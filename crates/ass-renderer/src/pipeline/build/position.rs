@@ -1,70 +1,13 @@
 //! Position, alignment, and margin resolution for the software pipeline.
 
-use crate::collision::BoundingBox;
-use crate::pipeline::{
-    animation::calculate_move_progress, tag_processor::ProcessedTags, IntermediateLayer, TextEffect,
-};
-use crate::renderer::RenderContext;
 use ass_core::parser::Event;
 
+use super::margins::Margins;
+use crate::pipeline::{tag_processor::ProcessedTags, IntermediateLayer, TextEffect};
+use crate::renderer::RenderContext;
+use crate::utils::EventTimes;
+
 impl super::SoftwarePipeline {
-    /// Whether an event pins its own position (`\pos`/`\move`).
-    pub(super) fn event_is_positioned(event: &Event) -> bool {
-        event.text.contains("\\pos") || event.text.contains("\\move")
-    }
-
-    /// Whether an event is exempt from collision stacking: one that pins its
-    /// own position, or its rotation centre with `\org`.
-    pub(super) fn event_is_pinned(event: &Event) -> bool {
-        Self::event_is_positioned(event) || event.text.contains("\\org")
-    }
-
-    /// Effective vertical-alignment row for collision: an inline `\an` override
-    /// wins over the style alignment (default 2 = bottom-centre).
-    pub(super) fn effective_alignment(&self, event: &Event) -> u8 {
-        if let Some(idx) = event.text.find("\\an") {
-            if let Some(d) = event.text[idx + 3..]
-                .chars()
-                .next()
-                .and_then(|c| c.to_digit(10))
-            {
-                if (1..=9).contains(&d) {
-                    return d as u8;
-                }
-            }
-        }
-        self.styles_map
-            .get(event.style)
-            .and_then(|s| s.alignment.parse::<u8>().ok())
-            .filter(|a| (1..=9).contains(a))
-            .unwrap_or(2)
-    }
-
-    /// Event vertical margin in render-pixel space (see [`Self::event_margins`]).
-    pub(super) fn event_margin_v(&self, event: &Event, scale_y: f32) -> f32 {
-        self.event_margins(event).vertical as f32 * scale_y
-    }
-
-    /// Approximate the rendered bounding box of an event from its text layers.
-    /// Per-line height uses the font size, which matches libass's
-    /// baseline-to-baseline line box used for stacking.
-    pub(super) fn event_bounding_box(&self, layers: &[IntermediateLayer]) -> Option<BoundingBox> {
-        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        let mut found = false;
-        for layer in layers {
-            if let IntermediateLayer::Text(text) = layer {
-                let line_height = text.font_size;
-                let width = text.approx_width();
-                min_x = min_x.min(text.x);
-                min_y = min_y.min(text.y);
-                max_x = max_x.max(text.x + width);
-                max_y = max_y.max(text.y + line_height);
-                found = true;
-            }
-        }
-        found.then(|| BoundingBox::new(min_x, min_y, max_x - min_x, max_y - min_y))
-    }
-
     /// Shift every layer of an event vertically by `dy`, along with the points
     /// they turn about (used after collision resolution moves the event to a
     /// free slot).
@@ -97,7 +40,8 @@ impl super::SoftwarePipeline {
         event: &Event,
         context: &RenderContext,
         time_cs: u32,
-        default_alignment: u8,
+        alignment: u8,
+        margins: Margins,
     ) -> (f32, f32) {
         // Calculate scaling factors
         let scale_x = context.width() as f32 / self.play_res_x;
@@ -111,20 +55,22 @@ impl super::SoftwarePipeline {
 
         // Check for movement
         if let Some((x1, y1, x2, y2, t1, t2)) = tags.movement {
-            // Movement times are relative to event start
-            let event_start_cs = event.start_time_cs().unwrap_or(0);
-            let event_end_cs = event.end_time_cs().unwrap_or(u32::MAX);
-
-            // t1/t2 already arrive in centiseconds: the \move parser converted the
-            // tag's milliseconds once. With both zero the movement spans the whole
-            // event duration (libass default).
-            let (move_start_cs, move_end_cs) = if t1 == 0 && t2 == 0 {
-                (event_start_cs, event_end_cs)
+            // Movement times are relative to event start. With both zero the
+            // movement spans the whole event duration (libass default).
+            let times = EventTimes::of(event);
+            let (start, end) = if t1 == 0 && t2 == 0 {
+                (0.0, f64::from(times.duration_ms()))
             } else {
-                (event_start_cs + t1, event_start_cs + t2)
+                (f64::from(t1), f64::from(t2))
             };
-
-            let progress = calculate_move_progress(time_cs, move_start_cs, move_end_cs);
+            let now = f64::from(times.elapsed_ms(time_cs));
+            let progress = if now <= start {
+                0.0
+            } else if now >= end {
+                1.0
+            } else {
+                ((now - start) / (end - start)) as f32
+            };
             let x = x1 + (x2 - x1) * progress;
             let y = y1 + (y2 - y1) * progress;
 
@@ -133,14 +79,13 @@ impl super::SoftwarePipeline {
         }
 
         // Calculate based on alignment
-        let alignment = tags.formatting.alignment.unwrap_or(default_alignment);
-        self.calculate_position_from_alignment(alignment, event, context)
+        self.calculate_position_from_alignment(alignment, margins, context)
     }
 
     pub(super) fn calculate_position_from_alignment(
         &self,
         alignment: u8,
-        event: &Event,
+        margins: Margins,
         context: &RenderContext,
     ) -> (f32, f32) {
         let width = context.width() as f32;
@@ -149,8 +94,6 @@ impl super::SoftwarePipeline {
         // Calculate scaling factors for margins
         let scale_x = width / self.play_res_x;
         let scale_y = height / self.play_res_y;
-
-        let margins = self.event_margins(event);
 
         // ASS alignment uses numpad layout
         // SubStation numpad-style alignment:

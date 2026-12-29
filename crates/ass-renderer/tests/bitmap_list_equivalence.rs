@@ -58,21 +58,7 @@ fn bitmap_list_matches_direct_frame() {
 
     assert_eq!(direct.len(), from_bitmaps.len());
 
-    let mut max_diff = 0u8;
-    let mut differing = 0usize;
-    for (a, b) in direct.iter().zip(from_bitmaps.iter()) {
-        let d = a.abs_diff(*b);
-        max_diff = max_diff.max(d);
-        if d != 0 {
-            differing += 1;
-        }
-    }
-
-    // Coverage layers are bit-identical; vector (blur) layers go through an extra
-    // premultiplied crop+composite, which may round by at most 1 per channel.
-    assert!(max_diff <= 2, "max per-channel diff too high: {max_diff}");
-    let frac = differing as f64 / direct.len() as f64;
-    assert!(frac < 0.02, "too many differing channels: {frac:.4}");
+    assert!(direct == from_bitmaps, "the frame is the blended list");
     // Sanity: something was actually drawn.
     assert!(direct.iter().any(|&v| v != 0), "frame was empty");
 }

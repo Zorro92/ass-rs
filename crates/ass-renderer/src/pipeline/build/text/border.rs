@@ -4,6 +4,8 @@
 use super::super::OwnedStyle;
 use super::types::{RunCtx, TextDefaults};
 use crate::pipeline::tag_processor::ProcessedTags;
+use crate::renderer::RenderContext;
+use crate::utils::c_atoi;
 
 /// The border and shadow of one run, sized in frame pixels per axis.
 pub(super) struct RunBorder {
@@ -34,23 +36,49 @@ impl super::super::SoftwarePipeline {
         (outline_color, shadow_color): ([u8; 4], [u8; 4]),
     ) -> RunBorder {
         let scale = self.border_scale(ctx.context);
-        let format = &tags.formatting;
-        let border = format.border.unwrap_or(defaults.outline);
-        let shadow = format.shadow.unwrap_or(defaults.shadow);
+        let shadow = script_shadow(tags, defaults);
         RunBorder {
             outline_color,
             shadow_color,
-            width: (
-                format.border_x.unwrap_or(border) * scale.0,
-                format.border_y.unwrap_or(border) * scale.1,
-            ),
-            shadow: (
-                format.shadow_x.unwrap_or(shadow) * scale.0,
-                format.shadow_y.unwrap_or(shadow) * scale.1,
-            ),
-            boxed: style
-                .and_then(|s| s.border_style.trim().parse::<u8>().ok())
-                .is_some_and(|border_style| border_style == 3),
+            width: self.border_width(tags, defaults, ctx.context),
+            shadow: (shadow.0 * scale.0, shadow.1 * scale.1),
+            boxed: border_style(style) == 3,
         }
     }
+
+    /// The border width of a run with `tags` per axis, in frame pixels.
+    pub(super) fn border_width(
+        &self,
+        tags: &ProcessedTags,
+        defaults: &TextDefaults,
+        context: &RenderContext,
+    ) -> (f32, f32) {
+        let scale = self.border_scale(context);
+        let border = script_border(tags, defaults);
+        (border.0 * scale.0, border.1 * scale.1)
+    }
+}
+
+/// The `BorderStyle` of `style`: 3 for opaque boxes, 4 for a box behind the
+/// event, else an outline.
+pub(super) fn border_style(style: Option<&OwnedStyle>) -> i32 {
+    style.map_or(1, |style| c_atoi(&style.border_style))
+}
+
+/// The border width of a run with `tags` per axis, in script values.
+pub(super) fn script_border(tags: &ProcessedTags, defaults: &TextDefaults) -> (f32, f32) {
+    let format = &tags.formatting;
+    (
+        format.border_x.unwrap_or(defaults.outline),
+        format.border_y.unwrap_or(defaults.outline),
+    )
+}
+
+/// The shadow offset of a run with `tags` per axis, in script values.
+pub(super) fn script_shadow(tags: &ProcessedTags, defaults: &TextDefaults) -> (f32, f32) {
+    let format = &tags.formatting;
+    (
+        format.shadow_x.unwrap_or(defaults.shadow),
+        format.shadow_y.unwrap_or(defaults.shadow),
+    )
 }

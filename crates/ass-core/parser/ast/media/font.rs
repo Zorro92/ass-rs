@@ -1,6 +1,6 @@
 //! Embedded font AST node for the `[Fonts]` section.
 //!
-//! Defines the [`Font`] struct with lazy UU-decoding helpers and zero-copy
+//! Defines the [`Font`] struct with lazy decoding helpers and zero-copy
 //! spans over the original ASS source text.
 
 #[cfg(not(feature = "std"))]
@@ -13,7 +13,8 @@ use core::ops::Range;
 
 /// Embedded font from `[Fonts\]` section
 ///
-/// Represents a font file embedded in the ASS script using UU-encoding.
+/// Represents a font file embedded in the ASS script as text (see
+/// [`decode_embedded_data`](crate::utils::decode_embedded_data)).
 /// Provides lazy decoding to avoid processing overhead unless the font
 /// data is actually needed.
 ///
@@ -24,7 +25,7 @@ use core::ops::Range;
 ///
 /// let font = Font {
 ///     filename: "custom.ttf",
-///     data_lines: vec!["begin 644 custom.ttf", "M'XL..."],
+///     data_lines: vec!["1W&U", "1W&U"],
 ///     span: Span::new(0, 0, 0, 0),
 /// };
 ///
@@ -38,7 +39,7 @@ pub struct Font<'a> {
     /// Font filename as it appears in the `[Fonts\]` section
     pub filename: &'a str,
 
-    /// UU-encoded font data lines as zero-copy spans
+    /// Encoded font data lines as zero-copy spans
     pub data_lines: Vec<&'a str>,
 
     /// Span in source text where this font is defined
@@ -46,18 +47,18 @@ pub struct Font<'a> {
 }
 
 impl Font<'_> {
-    /// Decode UU-encoded font data with lazy evaluation
+    /// Decode the font data with lazy evaluation
     ///
-    /// Converts the UU-encoded data lines to raw binary font data.
+    /// Converts the encoded data lines to raw binary font data.
     /// This is expensive so it's only done when explicitly requested.
     ///
     /// # Returns
     ///
-    /// Decoded binary font data on success, error if UU-decoding fails
+    /// Decoded binary font data on success, error if decoding fails
     ///
     /// # Errors
     ///
-    /// Returns an error if the UU-encoded data is malformed or cannot be decoded.
+    /// Returns an error if the encoded data is incomplete.
     ///
     /// # Examples
     ///
@@ -70,7 +71,7 @@ impl Font<'_> {
     /// }
     /// ```
     pub fn decode_data(&self) -> Result<Vec<u8>, crate::utils::CoreError> {
-        crate::utils::decode_uu_data(self.data_lines.iter().copied())
+        crate::utils::decode_embedded_data(self.data_lines.iter().copied())
     }
 
     /// Convert font to ASS string representation
@@ -83,12 +84,12 @@ impl Font<'_> {
     /// # use ass_core::parser::ast::{Font, Span};
     /// let font = Font {
     ///     filename: "custom.ttf",
-    ///     data_lines: vec!["begin 644 custom.ttf", "M'XL...", "end"],
+    ///     data_lines: vec!["1W&U", "1W&U"],
     ///     span: Span::new(0, 0, 0, 0),
     /// };
     /// let ass_string = font.to_ass_string();
     /// assert!(ass_string.starts_with("fontname: custom.ttf\n"));
-    /// assert!(ass_string.contains("M'XL..."));
+    /// assert!(ass_string.contains("1W&U"));
     /// ```
     #[must_use]
     pub fn to_ass_string(&self) -> alloc::string::String {

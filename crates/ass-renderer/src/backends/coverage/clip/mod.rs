@@ -43,28 +43,6 @@ impl ClipRect {
         }
     }
 
-    /// A `frame`-sized mask of 255 for the pixels the clip keeps and 0 for
-    /// the others.
-    #[must_use]
-    pub fn frame_mask(&self, (width, height): (u32, u32)) -> Vec<u8> {
-        let clamped = |edge: i32, size: u32| u32::try_from(edge).unwrap_or(0).min(size) as usize;
-        let columns = clamped(self.x0, width)..clamped(self.x1, width);
-        let rows = clamped(self.y0, height)..clamped(self.y1, height);
-        let (inside, outside) = if self.inverse { (0, 255) } else { (255, 0) };
-        let mut mask = vec![outside; width as usize * height as usize];
-        if columns.is_empty() {
-            return mask;
-        }
-        for row in mask
-            .chunks_exact_mut(width as usize)
-            .take(rows.end)
-            .skip(rows.start)
-        {
-            row[columns.clone()].fill(inside);
-        }
-        mask
-    }
-
     /// The parts of a `width` by `height` bitmap placed at `(x, y)` that stay
     /// visible in a `frame`-sized picture.
     fn visible(
@@ -85,7 +63,8 @@ impl ClipRect {
                 y1.min(frame_h - y),
             )
         };
-        let (cx0, cy0, cx1, cy1) = (self.x0 - x, self.y0 - y, self.x1 - x, self.y1 - y);
+        let (cx0, cx1) = (self.x0.clamp(0, frame_w) - x, self.x1.clamp(0, frame_w) - x);
+        let (cy0, cy1) = (self.y0.clamp(0, frame_h) - y, self.y1.clamp(0, frame_h) - y);
         let pieces = if self.inverse {
             vec![
                 (0, 0, cx0.min(width), height),
@@ -177,6 +156,25 @@ pub fn clip_bitmap(bitmap: RenderBitmap, clip: &ClipRect, frame: (u32, u32)) -> 
         .into_iter()
         .map(|region| cut(&bitmap, region))
         .collect()
+}
+
+/// `bitmap` cut in two at the frame's `column`: what is left of it, and the
+/// rest. A side without pixels is `None`.
+#[must_use]
+pub fn split_bitmap(
+    bitmap: RenderBitmap,
+    column: i32,
+) -> (Option<RenderBitmap>, Option<RenderBitmap>) {
+    let (x, _, width, height) = placement(&bitmap);
+    let at = column.saturating_sub(x);
+    if at <= 0 {
+        (None, Some(bitmap))
+    } else if at >= width {
+        (Some(bitmap), None)
+    } else {
+        let left = cut(&bitmap, (0, 0, at, height));
+        (Some(left), Some(cut(&bitmap, (at, 0, width, height))))
+    }
 }
 
 #[cfg(test)]

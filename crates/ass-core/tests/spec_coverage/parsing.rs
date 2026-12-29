@@ -90,15 +90,11 @@ Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,Test with embedded media.
 
 [Fonts]
 fontname: test.ttf
-#0V%T
-`
-end
+1W&U
 
 [Graphics]
 filename: test.png
-#0V%T
-`
-end
+1W&U
 ";
 
     let script = Script::parse(script_text).expect("Failed to parse embedded media script");
@@ -109,7 +105,7 @@ end
         assert_eq!(fonts[0].filename, "test.ttf");
 
         let decoded = fonts[0].decode_data().expect("Failed to decode font data");
-        assert_eq!(decoded, b"Cat"); // Known UU-encoded data
+        assert_eq!(decoded, b"Cat");
     } else {
         panic!("Fonts section should be present");
     }
@@ -122,7 +118,7 @@ end
         let decoded = graphics[0]
             .decode_data()
             .expect("Failed to decode graphic data");
-        assert_eq!(decoded, b"Cat"); // Known working UU-encoded data
+        assert_eq!(decoded, b"Cat");
     } else {
         panic!("Graphics section should be present");
     }

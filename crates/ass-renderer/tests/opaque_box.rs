@@ -103,7 +103,7 @@ fn the_box_turns_with_the_text() {
 fn the_box_shears_with_the_text() {
     let frame = render(r"{\fax0.5}H");
     let [x0, x1, ..] = extent(&frame, Part::Box);
-    assert_near([x0, x1, 0, 0], [194, 200 + H + 25, 0, 0], "columns");
+    assert_near([x0, x1, 0, 0], [195, 200 + H + 24, 0, 0], "columns");
 }
 
 /// libass scales the box by `\fscx`/`\fscy` once more than the text, as

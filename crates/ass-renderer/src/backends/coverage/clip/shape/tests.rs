@@ -89,16 +89,3 @@ fn a_shape_is_kept_only_inside_the_frame() {
     assert_eq!(rectangle(10.0, 0.0, 20.0, 5.0).size(), 0);
     assert_eq!(ShapeMask::new(None, (10, 10)).size(), 0);
 }
-
-#[test]
-fn a_frame_mask_is_cut_like_a_bitmap() {
-    let mask = rectangle(1.0, 1.0, 2.5, 2.0);
-    let mut kept = vec![255; 100];
-    mask.clip_frame_mask(&mut kept, (10, 10), false);
-    let mut rest = vec![255; 100];
-    mask.clip_frame_mask(&mut rest, (10, 10), true);
-    assert_eq!((kept[11], kept[12]), (255, 128));
-    assert_eq!((rest[11], rest[12]), (0, 127));
-    assert_eq!(kept.iter().filter(|&&value| value > 0).count(), 2);
-    assert_eq!(rest.iter().filter(|&&value| value == 255).count(), 98);
-}

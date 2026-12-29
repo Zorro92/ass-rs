@@ -3,14 +3,15 @@
 
 use super::super::OwnedStyle;
 use super::types::TextDefaults;
+use crate::pipeline::shaping::{BOLD, REGULAR};
+use crate::pipeline::tag_processor::StyleValues;
 
 impl super::super::SoftwarePipeline {
     /// Resolve the style-derived defaults (font, size, colours, and formatting)
     /// shared by every segment of the event.
-    pub(super) fn resolve_text_defaults<'a>(
+    pub(in super::super) fn resolve_text_defaults<'a>(
         &self,
         style: Option<&'a OwnedStyle>,
-        scale_y: f32,
     ) -> TextDefaults<'a> {
         // Get base style properties
         let default_font_name = style.map(|s| s.fontname.as_ref()).unwrap_or("Arial");
@@ -18,7 +19,7 @@ impl super::super::SoftwarePipeline {
             .map(|s| s.fontsize.parse::<f32>().unwrap_or(48.0))
             .unwrap_or(48.0);
         let flag = |field: fn(&OwnedStyle) -> &str| style.is_some_and(|s| style_flag(field(s)));
-        let default_bold = flag(|s| &s.bold);
+        let default_weight = if flag(|s| &s.bold) { BOLD } else { REGULAR };
         let default_italic = flag(|s| &s.italic);
         let default_underline = flag(|s| &s.underline);
         let default_strikeout = flag(|s| &s.strikeout);
@@ -64,7 +65,7 @@ impl super::super::SoftwarePipeline {
         TextDefaults {
             font_name: default_font_name,
             font_size_base: default_font_size_base,
-            bold: default_bold,
+            weight: default_weight,
             italic: default_italic,
             underline: default_underline,
             strikeout: default_strikeout,
@@ -80,6 +81,31 @@ impl super::super::SoftwarePipeline {
             alignment: default_alignment,
             angle: default_angle,
             kerning: self.kerning,
+        }
+    }
+}
+
+impl TextDefaults<'_> {
+    /// The style's ScaleX and ScaleY, in percent.
+    pub(super) fn scale(&self) -> (f32, f32) {
+        (self.scale_x, self.scale_y)
+    }
+
+    /// The values tags start from when they change them step by step.
+    pub(in super::super) fn style_values(&self) -> StyleValues {
+        StyleValues {
+            font_size: self.font_size_base,
+            scale: (self.scale_x, self.scale_y),
+            spacing: self.spacing,
+            angle: self.angle,
+            border: self.outline,
+            shadow: self.shadow,
+            colors: [
+                self.primary_color,
+                self.secondary_color,
+                self.outline_color,
+                self.back_color,
+            ],
         }
     }
 }

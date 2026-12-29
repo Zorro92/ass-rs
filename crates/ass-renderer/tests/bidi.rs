@@ -4,14 +4,14 @@
 //! left-to-right text are reversed in place.
 #![cfg(feature = "software-backend")]
 
-use ass_renderer::pipeline::font_loader::shared_system_fonts;
+use ass_renderer::pipeline::font_set::FontSet;
 use ass_renderer::pipeline::shaping::shape_text;
 
 /// The characters of `text` in the order its glyphs are drawn, left to
 /// right. Glyph order does not depend on which font covers the script, so
 /// this holds whatever fonts the system has.
 fn display_order(text: &str) -> String {
-    let shaped = shape_text(text, "Arial", 40.0, &shared_system_fonts()).expect("shape");
+    let shaped = shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
     let mut order = String::new();
     let mut last = None;
     for glyph in &shaped.glyphs {
@@ -66,7 +66,7 @@ fn hebrew_alone_is_reversed() {
 #[test]
 fn mark_offsets_are_placed_at_the_pen_and_scaled() {
     let text = "بِسْمِ اللَّهِ";
-    let fonts = shared_system_fonts();
+    let fonts = FontSet::system();
     let small = shape_text(text, "Noto Sans Arabic", 40.0, &fonts).expect("shape");
     let large = shape_text(text, "Noto Sans Arabic", 80.0, &fonts).expect("shape");
     let mut pen = (0.0_f32, 0.0_f32);

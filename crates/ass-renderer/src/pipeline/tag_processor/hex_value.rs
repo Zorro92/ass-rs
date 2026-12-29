@@ -5,39 +5,29 @@
 //! the full number, so an animation past `FF` wraps around. A colour is the
 //! same kind of number read as `BBGGRR`, so `&0000FF&` and `&HFF&` are red.
 
-use super::parse::strip_to_ampersand_hex;
-
 /// Read the hexadecimal number of a colour or alpha tag the way libass
-/// does: optional sign, optional `0x`, then hex digits, clamped to the
-/// `i32` range. `None` when there is no number.
-pub(super) fn parse_tag_hex(args: &str) -> Option<i32> {
-    let text = strip_to_ampersand_hex(args)
-        .trim_start_matches(['&', 'H', 'h'])
-        .trim_start();
+/// does: any `&` and `H`, then an optional sign, an optional `0x` and hex
+/// digits, clamped to the `i32` range. 0 when there is no number.
+#[must_use]
+pub fn parse_ass_alpha(args: &str) -> i32 {
+    let text = args.trim_start_matches(['&', 'H']).trim_start();
     let (negative, unsigned) = match text.as_bytes().first() {
         Some(b'-') => (true, &text[1..]),
         Some(b'+') => (false, &text[1..]),
         _ => (false, text),
     };
-    let prefixed = unsigned
+    let digits = unsigned
         .strip_prefix("0x")
-        .or_else(|| unsigned.strip_prefix("0X"));
-    let digits = prefixed.unwrap_or(unsigned);
-    let mut value: i64 = 0;
-    let mut has_digits = prefixed.is_some();
-    for digit in digits.chars().map_while(|c| c.to_digit(16)) {
-        value = value.saturating_mul(16).saturating_add(i64::from(digit));
-        has_digits = true;
-    }
-    has_digits.then(|| {
-        let signed = if negative { -value } else { value };
-        i32::try_from(signed).unwrap_or(if negative { i32::MIN } else { i32::MAX })
-    })
-}
-
-/// Parse the value of an alpha tag into an ASS alpha (255 transparent).
-pub fn parse_ass_alpha(args: &str) -> Option<i32> {
-    parse_tag_hex(args)
+        .or_else(|| unsigned.strip_prefix("0X"))
+        .unwrap_or(unsigned);
+    let magnitude = digits
+        .chars()
+        .map_while(|c| c.to_digit(16))
+        .fold(0_i64, |value, digit| {
+            value.saturating_mul(16).saturating_add(i64::from(digit))
+        });
+    let value = if negative { -magnitude } else { magnitude };
+    i32::try_from(value).unwrap_or(if negative { i32::MIN } else { i32::MAX })
 }
 
 /// Turn an ASS alpha (255 transparent) of any size into an opacity (255
@@ -50,13 +40,15 @@ pub fn ass_alpha_to_opacity(ass_alpha: i32) -> u8 {
 /// Parse the value of a colour tag into RGBA bytes, the alpha byte being
 /// the number's top byte as in `&HAABBGGRR&`. Like libass, the number is
 /// clamped first, so a top byte above `7F` gives `0x7FFFFFFF`.
-pub fn parse_color(args: &str) -> Option<[u8; 4]> {
-    parse_tag_hex(args).map(i32::to_le_bytes)
+#[must_use]
+pub fn parse_color(args: &str) -> [u8; 4] {
+    parse_ass_alpha(args).to_le_bytes()
 }
 
 /// Parse alpha arguments from ASS alpha tags into an opacity (255 opaque).
-pub fn parse_alpha(args: &str) -> Option<u8> {
-    parse_ass_alpha(args).map(ass_alpha_to_opacity)
+#[must_use]
+pub fn parse_alpha(args: &str) -> u8 {
+    ass_alpha_to_opacity(parse_ass_alpha(args))
 }
 
 #[cfg(test)]
@@ -65,30 +57,32 @@ mod tests {
 
     #[test]
     fn reads_values_like_libass() {
-        assert_eq!(parse_ass_alpha("&H80&"), Some(0x80));
-        assert_eq!(parse_ass_alpha("1FF"), Some(0x1FF));
-        assert_eq!(parse_ass_alpha("&H-1&"), Some(-1));
-        assert_eq!(parse_ass_alpha("&H0x10&"), Some(0x10));
-        assert_eq!(parse_ass_alpha("&H0xZ&"), Some(0));
-        assert_eq!(parse_ass_alpha("&HFFFFFFFFFFFF&"), Some(i32::MAX));
-        assert_eq!(parse_ass_alpha("-FFFFFFFFFFFF"), Some(i32::MIN));
-        assert_eq!(parse_ass_alpha("&HZZ&"), None);
+        assert_eq!(parse_ass_alpha("&H80&"), 0x80);
+        assert_eq!(parse_ass_alpha("1FF"), 0x1FF);
+        assert_eq!(parse_ass_alpha("&H-1&"), -1);
+        assert_eq!(parse_ass_alpha("&H0x10&"), 0x10);
+        assert_eq!(parse_ass_alpha("&H0xZ&"), 0);
+        assert_eq!(parse_ass_alpha("&HFFFFFFFFFFFF&"), i32::MAX);
+        assert_eq!(parse_ass_alpha("-FFFFFFFFFFFF"), i32::MIN);
+        assert_eq!(parse_ass_alpha("&HZZ&"), 0);
+        assert_eq!(parse_ass_alpha("H&H20&"), 0x20);
+        assert_eq!(parse_ass_alpha("&h20&"), 0);
     }
 
     #[test]
     fn keeps_the_low_byte() {
-        assert_eq!(parse_alpha("&H1FF&"), Some(0));
-        assert_eq!(parse_alpha("&H-1&"), Some(0));
-        assert_eq!(parse_alpha("&H00&"), Some(255));
+        assert_eq!(parse_alpha("&H1FF&"), 0);
+        assert_eq!(parse_alpha("&H-1&"), 0);
+        assert_eq!(parse_alpha("&H00&"), 255);
     }
 
     #[test]
     fn reads_colours_of_any_length() {
-        assert_eq!(parse_color("&H0000FF&"), Some([255, 0, 0, 0]));
-        assert_eq!(parse_color("&FF0000&"), Some([0, 0, 255, 0]));
-        assert_eq!(parse_color("&HFF&"), Some([255, 0, 0, 0]));
-        assert_eq!(parse_color("&H7FFF0000&"), Some([0, 0, 255, 0x7F]));
-        assert_eq!(parse_color("&H80FF0000&"), Some([255, 255, 255, 0x7F]));
-        assert_eq!(parse_color("&Hxyz&"), None);
+        assert_eq!(parse_color("&H0000FF&"), [255, 0, 0, 0]);
+        assert_eq!(parse_color("&FF0000&"), [0, 0, 255, 0]);
+        assert_eq!(parse_color("&HFF&"), [255, 0, 0, 0]);
+        assert_eq!(parse_color("&H7FFF0000&"), [0, 0, 255, 0x7F]);
+        assert_eq!(parse_color("&H80FF0000&"), [255, 255, 255, 0x7F]);
+        assert_eq!(parse_color("&Hxyz&"), [0; 4]);
     }
 }

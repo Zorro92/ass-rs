@@ -1,6 +1,4 @@
-//! UU-encoded binary data decoding for ASS `[Fonts]`/`[Graphics]` sections.
-//!
-//! Decodes Unix-to-Unix encoded binary payloads embedded as ASCII text.
+//! Decoding of uuencoded (Unix-to-Unix encoded) data.
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -9,10 +7,12 @@ use std::vec::Vec;
 
 use super::CoreError;
 
-/// Decode UU-encoded data commonly found in ASS `[Fonts]` and `[Graphics]` sections
+/// Decode uuencoded data
 ///
 /// UU-encoding (Unix-to-Unix encoding) embeds binary data as ASCII text.
-/// Each line starts with a length character followed by encoded data.
+/// Each line starts with a length character followed by encoded data. The
+/// `[Fonts]` and `[Graphics]` sections of a script use another encoding: see
+/// [`decode_embedded_data`](super::decode_embedded_data).
 ///
 /// # Arguments
 ///

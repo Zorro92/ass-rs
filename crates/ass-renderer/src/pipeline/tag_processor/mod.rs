@@ -1,31 +1,41 @@
-//! Tag processing for events using ass-core's tag parsing
+//! Reading the override tags of events the way libass does (see `reader`).
 
 mod alignment;
-mod alpha;
 mod clip;
+mod colors;
+mod context;
+mod event_tags;
+mod fade;
 mod hex_value;
-mod parse;
+mod karaoke;
+mod reader;
+mod reset;
+mod split;
+mod step;
+mod timing;
 mod types;
 
 pub use alignment::parse_alignment_tag;
-pub use clip::{parse_clip_drawing, ClipDrawing};
+pub use clip::ClipDrawing;
+pub use context::{StyleValues, TagContext};
+pub(crate) use fade::faded;
 pub use hex_value::{ass_alpha_to_opacity, parse_alpha, parse_ass_alpha, parse_color};
-pub use parse::{parse_clip_args, parse_fade_args, parse_move_args, parse_pos_args};
+pub use karaoke::{KaraokeData, KaraokeStyle};
+pub(crate) use reader::TagReader;
 pub use types::{
-    ClipData, ColorOverrides, FadeData, FontOverrides, FormattingOverrides, KaraokeData,
-    KaraokeStyle, LineBreakType, ProcessedTags, TransformData,
+    ClipData, ColorOverrides, FontOverrides, FormattingOverrides, LineBreakType, ProcessedTags,
 };
 
-use crate::pipeline::transform::TransformAnimation;
 use crate::utils::RenderError;
 #[cfg(feature = "nostd")]
 use alloc::string::{String, ToString};
-use ass_core::analysis::events::{OverrideTag, TextAnalysis};
+use ass_core::analysis::events::TextAnalysis;
 use ass_core::ExtensionRegistry;
 #[cfg(not(feature = "nostd"))]
 use std::string::{String, ToString};
 
-/// Process tags from event text
+/// The state all the tags of an event leave at its end, read at its start in
+/// the default style, and its text without them.
 pub fn process_event_tags(
     text: &str,
     _registry: Option<&ExtensionRegistry>,
@@ -39,12 +49,15 @@ pub fn process_event_tags(
     let analysis =
         TextAnalysis::analyze(text).map_err(|e| RenderError::InvalidScript(e.to_string()))?;
 
-    let mut processed = ProcessedTags::default();
-
-    // Process each tag
-    for tag in analysis.override_tags() {
-        process_single_tag(tag, &mut processed)?;
+    let context = TagContext::default();
+    let mut reader = TagReader::new(&context);
+    let mut rest = text;
+    while let Some((_, after)) = rest.split_once('{') {
+        let (block, after) = after.split_once('}').unwrap_or_default();
+        reader.read_block(block);
+        rest = after;
     }
+    let mut processed = reader.tags;
 
     // Process line breaks and special characters
     // Note: ass-core's TextAnalysis already converts \N, \n, \h to actual characters
@@ -74,289 +87,4 @@ pub fn process_event_tags(
     }
 
     Ok((processed, clean_text))
-}
-
-fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Result<(), RenderError> {
-    match tag.name() {
-        // Position tags
-        "pos" => {
-            if let Some((x, y)) = parse_pos_args(tag.args()) {
-                processed.position = Some((x, y));
-            }
-        }
-        "move" => {
-            if let Some(data) = parse_move_args(tag.args()) {
-                processed.movement = Some(data);
-            }
-        }
-        "org" => {
-            if let Some((x, y)) = parse_pos_args(tag.args()) {
-                processed.origin = Some((x, y));
-            }
-        }
-
-        // Color tags
-        "c" | "1c" => {
-            if let Some(color) = parse_color(tag.args()) {
-                processed.colors.primary = Some(color);
-            }
-        }
-        "2c" => {
-            if let Some(color) = parse_color(tag.args()) {
-                processed.colors.secondary = Some(color);
-            }
-        }
-        "3c" => {
-            if let Some(color) = parse_color(tag.args()) {
-                processed.colors.outline = Some(color);
-            }
-        }
-        "4c" => {
-            if let Some(color) = parse_color(tag.args()) {
-                processed.colors.shadow = Some(color);
-            }
-        }
-        "alpha" => {
-            if let Some(alpha) = parse_alpha(tag.args()) {
-                processed.colors.set_alpha(alpha);
-            }
-        }
-        "1a" => {
-            if let Some(alpha) = parse_alpha(tag.args()) {
-                processed.colors.alpha1 = Some(alpha);
-            }
-        }
-        "2a" => {
-            if let Some(alpha) = parse_alpha(tag.args()) {
-                processed.colors.alpha2 = Some(alpha);
-            }
-        }
-        "3a" => {
-            if let Some(alpha) = parse_alpha(tag.args()) {
-                processed.colors.alpha3 = Some(alpha);
-            }
-        }
-        "4a" => {
-            if let Some(alpha) = parse_alpha(tag.args()) {
-                processed.colors.alpha4 = Some(alpha);
-            }
-        }
-
-        // Font tags
-        "fn" => {
-            processed.font.name = Some(tag.args().trim().to_string());
-        }
-        "fs" => {
-            if let Ok(size) = tag.args().parse::<f32>() {
-                processed.font.size = Some(size);
-            }
-        }
-        "fscx" => {
-            if let Ok(scale) = tag.args().parse::<f32>() {
-                processed.font.scale_x = Some(scale); // Keep as percentage
-            }
-        }
-        "fscy" => {
-            if let Ok(scale) = tag.args().parse::<f32>() {
-                processed.font.scale_y = Some(scale); // Keep as percentage
-            }
-        }
-        "fsp" => {
-            if let Ok(spacing) = tag.args().parse::<f32>() {
-                processed.font.spacing = Some(spacing);
-            }
-        }
-        "frz" | "fr" => {
-            if let Ok(angle) = tag.args().parse::<f32>() {
-                processed.font.angle = Some(angle);
-                processed.font.rotation_z = Some(angle);
-            }
-        }
-        "frx" => {
-            if let Ok(angle) = tag.args().parse::<f32>() {
-                processed.font.rotation_x = Some(angle);
-            }
-        }
-        "fry" => {
-            if let Ok(angle) = tag.args().parse::<f32>() {
-                processed.font.rotation_y = Some(angle);
-            }
-        }
-        "fax" => {
-            if let Ok(shear) = tag.args().parse::<f32>() {
-                processed.shear_x = Some(shear);
-            }
-        }
-        "fay" => {
-            if let Ok(shear) = tag.args().parse::<f32>() {
-                processed.shear_y = Some(shear);
-            }
-        }
-        "fe" => {
-            if let Ok(encoding) = tag.args().parse::<u8>() {
-                processed.font.encoding = Some(encoding);
-            }
-        }
-
-        // Formatting tags
-        "b" => {
-            processed.formatting.bold = Some(tag.args() != "0");
-        }
-        "i" => {
-            processed.formatting.italic = Some(tag.args() != "0");
-        }
-        "u" => {
-            processed.formatting.underline = Some(tag.args() != "0");
-        }
-        "s" => {
-            processed.formatting.strikeout = Some(tag.args() != "0");
-        }
-        "bord" => {
-            if let Ok(width) = tag.args().parse::<f32>() {
-                processed.formatting.border = Some(width);
-            }
-        }
-        "xbord" => {
-            if let Ok(width) = tag.args().parse::<f32>() {
-                processed.formatting.border_x = Some(width);
-            }
-        }
-        "ybord" => {
-            if let Ok(width) = tag.args().parse::<f32>() {
-                processed.formatting.border_y = Some(width);
-            }
-        }
-        "shad" => {
-            if let Ok(depth) = tag.args().parse::<f32>() {
-                processed.formatting.shadow = Some(depth);
-            }
-        }
-        "xshad" => {
-            if let Ok(depth) = tag.args().parse::<f32>() {
-                processed.formatting.shadow_x = Some(depth);
-            }
-        }
-        "yshad" => {
-            if let Ok(depth) = tag.args().parse::<f32>() {
-                processed.formatting.shadow_y = Some(depth);
-            }
-        }
-        "be" => {
-            if let Some(passes) = crate::pipeline::edge_blur::parse_arg(tag.args()) {
-                processed.formatting.blur_edges = Some(passes);
-            }
-        }
-        "blur" => {
-            if let Ok(blur) = tag.args().parse::<f32>() {
-                processed.formatting.blur = Some(blur);
-            }
-        }
-        "a" | "an" => {
-            if let Some(align) = parse_alignment_tag(tag.name(), tag.args()) {
-                processed.formatting.alignment = Some(align);
-            }
-        }
-        "q" => {
-            if let Ok(wrap) = tag.args().parse::<u8>() {
-                processed.formatting.wrap_style = Some(wrap);
-            }
-        }
-        "r" => {
-            // Reset to style
-            processed.reset = Some(tag.args().trim().to_string());
-        }
-        "pbo" => {
-            // Baseline offset
-            if let Ok(offset) = tag.args().parse::<f32>() {
-                processed.baseline_offset = Some(offset);
-            }
-        }
-
-        // Drawing mode
-        "p" => {
-            if let Ok(level) = tag.args().parse::<u8>() {
-                processed.drawing_mode = Some(level);
-            }
-        }
-
-        // Clipping
-        "clip" | "iclip" => processed.set_clip(tag.args(), tag.name() == "iclip"),
-
-        // Fade effects
-        "fad" | "fade" => {
-            if let Some(fade) = parse_fade_args(tag.args()) {
-                processed.fade = Some(fade);
-            }
-        }
-
-        // Karaoke (durations are already in centiseconds in ASS format)
-        "k" => {
-            if let Ok(duration) = tag.args().parse::<u32>() {
-                processed.karaoke = Some(KaraokeData {
-                    duration, // Already in centiseconds
-                    style: KaraokeStyle::Basic,
-                    start_time: None,
-                });
-            }
-        }
-        "kf" => {
-            if let Ok(duration) = tag.args().parse::<u32>() {
-                processed.karaoke = Some(KaraokeData {
-                    duration, // Already in centiseconds
-                    style: KaraokeStyle::Fill,
-                    start_time: None,
-                });
-            }
-        }
-        "ko" => {
-            if let Ok(duration) = tag.args().parse::<u32>() {
-                processed.karaoke = Some(KaraokeData {
-                    duration, // Already in centiseconds
-                    style: KaraokeStyle::Outline,
-                    start_time: None,
-                });
-            }
-        }
-        "K" => {
-            // Capital K is sweep karaoke
-            if let Ok(duration) = tag.args().parse::<u32>() {
-                processed.karaoke = Some(KaraokeData {
-                    duration, // Already in centiseconds
-                    style: KaraokeStyle::Sweep,
-                    start_time: None,
-                });
-            }
-        }
-        "kt" => {
-            // Karaoke syllable start time
-            if let Ok(start_time) = tag.args().parse::<u32>() {
-                if let Some(ref mut karaoke) = processed.karaoke {
-                    karaoke.start_time = Some(start_time);
-                } else {
-                    processed.karaoke = Some(KaraokeData {
-                        duration: 0,
-                        style: KaraokeStyle::Basic,
-                        start_time: Some(start_time),
-                    });
-                }
-            }
-        }
-
-        // Transform animation
-        "t" => {
-            // Parse transform animation
-            if let Some(transform) = TransformAnimation::parse(tag.args()) {
-                // Add transform to list (can have multiple)
-                processed.transforms.push(TransformData {
-                    animation: transform,
-                });
-            }
-        }
-
-        _ => {
-            // Unknown tag or handled by plugin
-        }
-    }
-
-    Ok(())
 }

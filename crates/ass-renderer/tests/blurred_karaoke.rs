@@ -39,7 +39,7 @@ fn solid_colours(frame: &[u8]) -> Vec<(usize, bool)> {
 
 #[test]
 fn unsung_blurred_syllables_use_the_secondary_colour() {
-    let text = r"{\blur2\k100}H{\k100}IM";
+    let text = r"{\blur2\k10\k90}H{\k100}IM";
     let reds = |time_cs| {
         solid_colours(&render(text, time_cs))
             .iter()

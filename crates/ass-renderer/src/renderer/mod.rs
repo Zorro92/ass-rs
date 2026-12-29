@@ -13,8 +13,10 @@ use std::boxed::Box;
 mod context;
 mod event_selector;
 mod frame;
+mod frame_cache;
 mod metrics;
 mod probing;
+mod script_fonts;
 mod time_index;
 
 pub use context::RenderContext;
@@ -29,11 +31,8 @@ pub struct Renderer {
     backend: Box<dyn RenderBackend>,
     pipeline: Box<dyn Pipeline>,
     event_selector: event_selector::EventSelector,
-    /// Cache of the last fully-static rendered frame, keyed by the active events'
-    /// text spans. Reused (data copied, timestamp updated) when no active event is
-    /// animated and the active set is unchanged — the common case of a subtitle
-    /// shown across many frames. Animated frames (`\t`/`\move`/`\k`/`\fad`) skip it.
-    frame_cache: Option<(Vec<(usize, usize)>, Frame)>,
+    frame_cache: frame_cache::FrameCache,
+    script_fonts: script_fonts::ScriptFonts,
 }
 
 impl Renderer {
@@ -51,7 +50,8 @@ impl Renderer {
             backend,
             pipeline,
             event_selector: event_selector::EventSelector::new(),
-            frame_cache: None,
+            frame_cache: frame_cache::FrameCache::default(),
+            script_fonts: script_fonts::ScriptFonts::default(),
         })
     }
 
@@ -67,7 +67,8 @@ impl Renderer {
             backend,
             pipeline,
             event_selector: event_selector::EventSelector::new(),
-            frame_cache: None,
+            frame_cache: frame_cache::FrameCache::default(),
+            script_fonts: script_fonts::ScriptFonts::default(),
         })
     }
 
@@ -89,6 +90,16 @@ impl Renderer {
         self.context.set_playback_resolution(play_x, play_y);
     }
 
+    /// The context with the fonts embedded in the script before its own.
+    fn script_context(&mut self, script: &Script) -> RenderContext {
+        let mut context = self.context.clone();
+        let fonts = self
+            .script_fonts
+            .with_embedded(script, self.context.fonts());
+        context.set_fonts(fonts);
+        context
+    }
+
     /// Render a frame for the given script at the specified time
     pub fn render_frame(&mut self, script: &Script, time_cs: u32) -> Result<Frame, RenderError> {
         self.update_playback_resolution(script);
@@ -104,33 +115,18 @@ impl Renderer {
             ));
         }
 
-        // Frame cache: when no active event is animated, the rendered output is
-        // identical for every time the same events are active, so reuse the last
-        // render (copying its pixels with the current timestamp) instead of
-        // re-shaping and re-rasterizing. Animated frames bypass and clear it.
-        let animated = events.iter().any(|e| Self::event_is_animated(e.text));
-        let cache_key: Option<Vec<(usize, usize)>> = (!animated).then(|| {
-            events
-                .iter()
-                .map(|e| (e.text.as_ptr() as usize, e.text.len()))
-                .collect()
-        });
-        if let (Some(key), Some((cached_key, cached))) =
-            (cache_key.as_ref(), self.frame_cache.as_ref())
-        {
-            if cached_key == key {
-                return Ok(cached.with_timestamp(time_cs));
-            }
+        let context = self.script_context(script);
+        let key = self.frame_cache.key(script, &events, &context);
+        if let Some(frame) = self.frame_cache.get(key, time_cs) {
+            return Ok(frame);
         }
 
         // The pipeline does not consume a ScriptAnalysis, so it is not computed
         // here — analysing the whole script every frame was pathologically slow on
         // large files (tens of seconds for a full episode).
         self.pipeline.prepare_script(script, None)?;
-        let layers = self
-            .pipeline
-            .process_events(&events, time_cs, &self.context)?;
-        let frame_data = self.backend.composite_layers(&layers, &self.context)?;
+        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
+        let frame_data = self.backend.composite_layers(&layers, &context)?;
 
         let frame = Frame::new(
             frame_data,
@@ -138,7 +134,7 @@ impl Renderer {
             self.context.height(),
             time_cs,
         );
-        self.frame_cache = cache_key.map(|key| (key, frame.clone()));
+        self.frame_cache.store(key, &frame);
         Ok(frame)
     }
 
@@ -163,23 +159,10 @@ impl Renderer {
             return Ok(Vec::new());
         }
 
+        let context = self.script_context(script);
         self.pipeline.prepare_script(script, None)?;
-        let layers = self
-            .pipeline
-            .process_events(&events, time_cs, &self.context)?;
-        self.backend
-            .render_layers_to_bitmaps(&layers, &self.context)
-    }
-
-    /// Whether an event's text carries a time-dependent override (`\t`, `\move`,
-    /// karaoke `\k`/`\K`, or `\fad`), meaning its output changes between frames
-    /// and must not be served from the static frame cache.
-    fn event_is_animated(text: &str) -> bool {
-        text.contains("\\t")
-            || text.contains("\\move")
-            || text.contains("\\fad")
-            || text.contains("\\k")
-            || text.contains("\\K")
+        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
+        self.backend.render_layers_to_bitmaps(&layers, &context)
     }
 
     /// Render frame incrementally (dirty regions only)
@@ -199,15 +182,14 @@ impl Renderer {
             return Ok(previous_frame.clone());
         }
 
+        let context = self.script_context(script);
         self.pipeline.prepare_script(script, None)?;
-        let layers = self
-            .pipeline
-            .process_events(&events, time_cs, &self.context)?;
+        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
         let frame_data = self.backend.composite_layers_incremental(
             &layers,
             &dirty_regions,
             previous_frame.data(),
-            &self.context,
+            &context,
         )?;
 
         Ok(Frame::new(

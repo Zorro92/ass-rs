@@ -26,6 +26,7 @@ pub mod hashers;
 pub mod utf8;
 
 mod color;
+mod embedded;
 mod fields;
 mod math;
 mod spans;
@@ -54,6 +55,7 @@ pub use hashers::{create_hash_map, create_hash_map_with_capacity, create_hasher,
 pub use utf8::{detect_encoding, normalize_line_endings, recover_utf8, strip_bom, validate_utf8};
 
 pub use color::parse_bgr_color;
+pub use embedded::decode_embedded_data;
 pub use fields::{normalize_field_value, parse_numeric, validate_ass_name};
 pub use math::eval_cubic_bezier;
 pub use spans::Spans;

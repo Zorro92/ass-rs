@@ -1,7 +1,7 @@
 //! Media AST nodes for embedded fonts and graphics
 //!
 //! Contains Font and Graphic structs representing embedded media from the
-//! [Fonts] and [Graphics] sections with zero-copy design and UU-decoding.
+//! [Fonts] and [Graphics] sections with zero-copy design and lazy decoding.
 
 mod font;
 mod graphic;

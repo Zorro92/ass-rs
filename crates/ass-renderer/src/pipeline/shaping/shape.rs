@@ -5,15 +5,16 @@ use alloc::{string::ToString, vec, vec::Vec};
 
 use core::ops::Range;
 
+use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
-use fontdb::Database as FontDatabase;
 use rustybuzz::Direction;
 
 use super::charmap::Charmap;
 use super::face_runs::face_runs;
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char, has_glyph};
-use super::sized_face::{ink_extents, RunFeatures, SizedFace};
+use super::ink::ink_extents;
+use super::sized_face::{RunFeatures, SizedFace};
 use super::vertical::is_vertical_family;
 use super::{ShapeStyle, ShapedText};
 
@@ -22,42 +23,35 @@ pub fn shape_text(
     text: &str,
     font_family: &str,
     font_size: f32,
-    font_database: &FontDatabase,
+    fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
-    shape_text_with_style(
-        text,
-        font_family,
-        font_size,
-        ShapeStyle::default(),
-        font_database,
-    )
+    shape_text_with_style(text, font_family, font_size, ShapeStyle::default(), fonts)
 }
 
 /// Shape text with style, caching the result per thread keyed by
-/// (text, font, size, style).
+/// (fonts, text, font, size, style).
 ///
 /// Avoids re-shaping the same run within a frame — the pipeline shapes for layout
 /// and the backend re-shapes for rasterization — and across frames for content
-/// whose glyphs do not change (e.g. transform-animated or karaoke text). The
-/// shaped result depends only on the font outlines, so it is valid across the
-/// pipeline's and backend's (equivalent) system-font databases.
+/// whose glyphs do not change (e.g. transform-animated or karaoke text).
 pub fn shape_text_cached(
     text: &str,
     font_family: &str,
     font_size: f32,
     style: ShapeStyle,
-    font_database: &FontDatabase,
+    fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
     #[cfg(not(feature = "nostd"))]
     {
         use std::cell::RefCell;
         use std::collections::HashMap;
-        // (text, font family, font size bits, style)
-        type ShapeCacheKey = (String, String, u32, ShapeStyle);
+        // (font set, text, font family, font size bits, style)
+        type ShapeCacheKey = (u64, String, String, u32, ShapeStyle);
         thread_local! {
             static CACHE: RefCell<HashMap<ShapeCacheKey, ShapedText>> = RefCell::new(HashMap::new());
         }
         let key = (
+            fonts.id(),
             text.to_string(),
             font_family.to_string(),
             font_size.to_bits(),
@@ -66,7 +60,7 @@ pub fn shape_text_cached(
         if let Some(shaped) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
             return Ok(shaped);
         }
-        let shaped = shape_text_with_style(text, font_family, font_size, style, font_database)?;
+        let shaped = shape_text_with_style(text, font_family, font_size, style, fonts)?;
         CACHE.with(|c| {
             let mut map = c.borrow_mut();
             // Bound memory: drop the whole cache if it grows large (re-shaping a
@@ -80,7 +74,7 @@ pub fn shape_text_cached(
     }
     #[cfg(feature = "nostd")]
     {
-        shape_text_with_style(text, font_family, font_size, style, font_database)
+        shape_text_with_style(text, font_family, font_size, style, fonts)
     }
 }
 
@@ -96,12 +90,13 @@ pub fn shape_text_with_style(
     font_family: &str,
     font_size: f32,
     style: ShapeStyle,
-    font_database: &FontDatabase,
+    fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
-    let ShapeStyle { bold, italic, .. } = style;
+    let ShapeStyle { weight, italic, .. } = style;
+    let font_database = fonts.database();
     let primary = LoadedFace::load(
         font_database,
-        find_font(font_database, font_family, bold, italic)?,
+        find_font(fonts, font_family, weight, italic)?,
     )?;
     let runs = {
         let face = primary.ttf()?;
@@ -111,7 +106,7 @@ pub fn shape_text_with_style(
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
             |id, ch| has_glyph(font_database, id, Some(ch)),
-            |ch| find_font_for_char(font_database, font_family, bold, italic, ch),
+            |ch| find_font_for_char(fonts, font_family, weight, italic, ch),
         )
     };
     let mut loaded = vec![primary];
@@ -122,7 +117,7 @@ pub fn shape_text_with_style(
     }
     let faces = loaded
         .iter()
-        .map(|face| SizedFace::new(face, font_size))
+        .map(|face| SizedFace::new(face, font_size, style))
         .collect::<Result<Vec<_>, _>>()?;
 
     let vertical = is_vertical_family(font_family);
@@ -173,7 +168,7 @@ pub fn shape_text_with_style(
     let descent = used()
         .map(|face| face.descent)
         .fold(f32::INFINITY, f32::min);
-    let (ink_min, ink_max) = ink_extents(&glyphs, &faces).unwrap_or((0.0, width));
+    let (ink_min, ink_max) = ink_extents(&glyphs).unwrap_or((0.0, width));
 
     Ok(ShapedText {
         width,

@@ -63,10 +63,9 @@ fn media_inequality() {
 
 #[test]
 fn font_decode_data_valid() {
-    // Valid UU-encoded data for "Cat" (test with known encoding)
     let font = Font {
         filename: "test.ttf",
-        data_lines: vec!["#0V%T", "`"],
+        data_lines: vec!["1W&U"],
         span: Span::new(0, 0, 0, 0),
     };
     let decoded = font.decode_data().unwrap();
@@ -96,62 +95,25 @@ fn font_decode_data_whitespace_lines() {
 }
 
 #[test]
-fn font_decode_data_with_end_marker() {
-    let font = Font {
-        filename: "test.ttf",
-        data_lines: vec!["#0V%T", "end"],
-        span: Span::new(0, 0, 0, 0),
-    };
-    let decoded = font.decode_data().unwrap();
-    assert_eq!(decoded, b"Cat");
-}
-
-#[test]
-fn font_decode_data_zero_length_line() {
-    let font = Font {
-        filename: "test.ttf",
-        data_lines: vec!["#0V%T", " "],
-        span: Span::new(0, 0, 0, 0),
-    };
-    let decoded = font.decode_data().unwrap();
-    assert_eq!(decoded, b"Cat");
-}
-
-#[test]
 fn font_decode_data_multiline() {
-    // Multi-line UU-encoded data
     let font = Font {
         filename: "test.ttf",
-        data_lines: vec!["$4F3\"", "$4F3\""],
+        data_lines: vec!["1W&U", "1W&U"],
         span: Span::new(0, 0, 0, 0),
     };
     let decoded = font.decode_data().unwrap();
-    // Should decode both lines and concatenate results
-    assert_eq!(decoded.len(), 6); // 3 bytes per line
+    assert_eq!(decoded, b"CatCat");
 }
 
 #[test]
 fn font_decode_data_handles_malformed_gracefully() {
-    // UU decoding should not panic on malformed data but may return unexpected results
+    // Decoding should not panic on characters outside the encoding
     let font = Font {
         filename: "test.ttf",
         data_lines: vec!["invalid-characters-here"],
         span: Span::new(0, 0, 0, 0),
     };
-    // Should not panic, result depends on UU decoder implementation
     let _result = font.decode_data();
-}
-
-#[test]
-fn font_decode_data_length_validation() {
-    // Test that length encoding in first character is respected
-    let font = Font {
-        filename: "test.ttf",
-        data_lines: vec!["!    "], // '!' encodes length 1, but provides more data
-        span: Span::new(0, 0, 0, 0),
-    };
-    let decoded = font.decode_data().unwrap();
-    assert_eq!(decoded.len(), 1); // Should be truncated to declared length
 }
 
 #[cfg(debug_assertions)]

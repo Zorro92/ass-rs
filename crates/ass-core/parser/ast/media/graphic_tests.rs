@@ -64,10 +64,9 @@ fn empty_data_lines() {
 
 #[test]
 fn graphic_decode_data_valid() {
-    // Valid UU-encoded data for "PNG" (test with known encoding)
     let graphic = Graphic {
         filename: "test.png",
-        data_lines: vec!["#4$Y'"],
+        data_lines: vec!["5%Z("],
         span: Span::new(0, 0, 0, 0),
     };
     let decoded = graphic.decode_data().unwrap();
@@ -86,21 +85,10 @@ fn graphic_decode_data_empty_lines() {
 }
 
 #[test]
-fn graphic_decode_data_with_end_marker() {
-    let graphic = Graphic {
-        filename: "test.png",
-        data_lines: vec!["#4$Y'", "end"],
-        span: Span::new(0, 0, 0, 0),
-    };
-    let decoded = graphic.decode_data().unwrap();
-    assert_eq!(decoded, b"PNG");
-}
-
-#[test]
 fn graphic_decode_data_whitespace_handling() {
     let graphic = Graphic {
         filename: "test.png",
-        data_lines: vec!["#4$Y'  ", "\t\n", ""],
+        data_lines: vec!["5%Z(  ", "\t\n", ""],
         span: Span::new(0, 0, 0, 0),
     };
     let decoded = graphic.decode_data().unwrap();
@@ -109,26 +97,13 @@ fn graphic_decode_data_whitespace_handling() {
 
 #[test]
 fn graphic_decode_data_handles_malformed_gracefully() {
-    // UU decoding should not panic on malformed data but may return unexpected results
+    // Decoding should not panic on characters outside the encoding
     let graphic = Graphic {
         filename: "test.png",
         data_lines: vec!["!@#$%^&*()"],
         span: Span::new(0, 0, 0, 0),
     };
-    // Should not panic, result depends on UU decoder implementation
     let _result = graphic.decode_data();
-}
-
-#[test]
-fn graphic_decode_data_length_validation() {
-    // Test that length encoding in first character is respected
-    let graphic = Graphic {
-        filename: "test.png",
-        data_lines: vec!["\"````"], // '"' encodes length 2, provides padding
-        span: Span::new(0, 0, 0, 0),
-    };
-    let decoded = graphic.decode_data().unwrap();
-    assert_eq!(decoded.len(), 2); // Should be truncated to declared length
 }
 
 #[cfg(debug_assertions)]

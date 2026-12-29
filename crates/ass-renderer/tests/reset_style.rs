@@ -92,7 +92,7 @@ fn plain_reset_returns_to_the_event_style() {
 #[test]
 fn unknown_or_differently_cased_names_reset_to_the_event_style() {
     let plain = render("Default", "Reset");
-    for tag in ["\\rMissing", "\\ralt", "\\rALT", "\\r Alt"] {
+    for tag in ["\\rMissing", "\\ralt", "\\rALT", "\\r Alt", "\\rAlt(1)"] {
         assert_same(
             &render("Default", &format!("{{\\fs80{tag}}}Reset")),
             &plain,
@@ -102,9 +102,9 @@ fn unknown_or_differently_cased_names_reset_to_the_event_style() {
 }
 
 #[test]
-fn style_name_ends_at_trailing_spaces_and_parentheses() {
+fn blanks_and_empty_parentheses_after_a_style_name_do_not_count() {
     let alt = render("Alt", "Reset");
-    for tag in ["\\rAlt ", "\\rAlt  ", "\\rAlt(1)"] {
+    for tag in ["\\rAlt ", "\\rAlt  ", "\\rAlt( )", "\\r(Alt)"] {
         assert_same(
             &render("Default", &format!("{{{tag}}}Reset")),
             &alt,

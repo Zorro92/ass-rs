@@ -27,7 +27,7 @@ use super::{EventType, Span};
 ///
 /// assert!(event.is_dialogue());
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Event<'a> {
     /// Event type (Dialogue, Comment, etc.)

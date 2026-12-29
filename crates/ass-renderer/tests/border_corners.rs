@@ -1,6 +1,7 @@
 //! A border reaches the same distance from the glyph in every direction, as in
 //! libass: it goes round outer corners instead of filling them out, along an
-//! ellipse when `\xbord` and `\ybord` differ.
+//! ellipse when `\xbord` and `\ybord` differ. It belongs to the glyph, which is
+//! sheared, turned and tilted with it.
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
@@ -97,5 +98,45 @@ fn text_borders_are_round_however_they_are_drawn() {
         let widths = row_widths(&render(&format!(r"\bord20{style}}}l")));
         let full = widths[40];
         assert!(widths[0] + 20 < full, "{style}: {} of {full}", widths[0]);
+    }
+}
+
+/// The first and last ink of `row`.
+fn ink(frame: &[u8], row: usize) -> (usize, usize) {
+    let mut covered = (0..W).filter(|&x| alpha(frame, (x, row)) > 127);
+    let first = covered.next().expect("ink");
+    (first, covered.next_back().unwrap_or(first))
+}
+
+/// How far the border sticks out of a drawing on the left of `row`.
+fn left_border(tags: &str, row: usize) -> usize {
+    let bare = render(&format!("{tags}{BOX}"));
+    let bordered = render(&format!(r"\bord20{tags}{BOX}"));
+    ink(&bare, row).0 - ink(&bordered, row).0
+}
+
+#[test]
+fn a_border_is_sheared_with_the_text() {
+    assert_eq!(left_border("", 250), 20);
+    let sheared = left_border(r"\fax1", 250);
+    assert!((19..=21).contains(&sheared), "{sheared}, not 28");
+}
+
+#[test]
+fn a_border_with_two_widths_turns_with_the_text() {
+    let turned = render(&format!(r"\org(250,250)\frz90\xbord40\ybord0.1{BOX}"));
+    assert_eq!(alpha(&turned, (250, 161)), 255, "40 px above");
+    assert_eq!(alpha(&turned, (197, 250)), 0, "3 px to the left");
+}
+
+/// Turned by 60 degrees about its middle, the box ends 29 px left of it and
+/// 20 px of border another 14 px further.
+#[test]
+fn a_border_is_tilted_with_the_text() {
+    let tilted = left_border(r"\org(250,250)\fry60", 250);
+    assert!((13..=15).contains(&tilted), "{tilted}, not 20");
+    for soft in [r"\blur1", r"\be1"] {
+        let soft = left_border(&format!(r"\org(250,250)\fry60{soft}"), 250);
+        assert!(soft.abs_diff(tilted) <= 1, "{soft} {tilted}");
     }
 }

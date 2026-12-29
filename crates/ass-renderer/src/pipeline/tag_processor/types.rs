@@ -1,7 +1,7 @@
 //! Processed tag data structures used during rendering
 
 use super::clip::ClipDrawing;
-use crate::pipeline::transform::TransformAnimation;
+use super::karaoke::KaraokeData;
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
@@ -12,8 +12,9 @@ use std::{string::String, vec::Vec};
 pub struct ProcessedTags {
     /// Position override (x, y)
     pub position: Option<(f32, f32)>,
-    /// Move command (x1, y1, x2, y2, t1, t2)
-    pub movement: Option<(f32, f32, f32, f32, u32, u32)>,
+    /// Move command (x1, y1, x2, y2, t1, t2), its times in milliseconds after
+    /// the start of the event, both 0 for the whole event
+    pub movement: Option<(f32, f32, f32, f32, i32, i32)>,
     /// Origin point for rotation (x, y)
     pub origin: Option<(f32, f32)>,
     /// Color overrides (primary, secondary, outline, shadow)
@@ -22,17 +23,17 @@ pub struct ProcessedTags {
     pub font: FontOverrides,
     /// Text formatting overrides
     pub formatting: FormattingOverrides,
-    /// Transform/animation - can have multiple transforms
-    pub transforms: Vec<TransformData>,
+    /// Whether the event has a `\t`, even one that animates nothing
+    pub has_transform: bool,
     /// Drawing mode level
     pub drawing_mode: Option<u8>,
     /// Clipping region
     pub clip: Option<ClipData>,
     /// Clipping shape, which applies together with `clip`
     pub clip_drawing: Option<ClipDrawing>,
-    /// Fade effects
-    pub fade: Option<FadeData>,
-    /// Karaoke timing
+    /// ASS alpha (0 opaque) of a `\fad` or `\fade` at the moment
+    pub fade: Option<i32>,
+    /// Karaoke tags before the text
     pub karaoke: Option<KaraokeData>,
     /// Reset style
     pub reset: Option<String>,
@@ -76,38 +77,32 @@ pub struct FontOverrides {
     pub scale_x: Option<f32>,
     pub scale_y: Option<f32>,
     pub spacing: Option<f32>,
-    pub angle: Option<f32>,
     pub rotation_x: Option<f32>, // \frx
     pub rotation_y: Option<f32>, // \fry
     pub rotation_z: Option<f32>, // \frz
-    pub encoding: Option<u8>,    // \fe
 }
 
 #[derive(Debug, Clone, Default)]
 /// Text formatting override settings
 pub struct FormattingOverrides {
-    pub bold: Option<bool>,
+    /// Font weight: 400 for `\b0`, 700 for `\b1`
+    pub weight: Option<u16>,
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub strikeout: Option<bool>,
-    pub border: Option<f32>,
     pub border_x: Option<f32>, // \xbord
     pub border_y: Option<f32>, // \ybord
-    pub shadow: Option<f32>,
     pub shadow_x: Option<f32>, // \xshad
     pub shadow_y: Option<f32>, // \yshad
     pub blur: Option<f32>,
     pub blur_edges: Option<f32>, // \be (edge blur)
     pub alignment: Option<u8>,
+    /// Whether an `\an` or `\a` was read, even one with an invalid value
+    pub alignment_read: bool,
     pub margin_l: Option<f32>, // \q
     pub margin_r: Option<f32>,
     pub margin_v: Option<f32>,
     pub wrap_style: Option<u8>, // \q
-}
-
-#[derive(Debug, Clone)]
-pub struct TransformData {
-    pub animation: TransformAnimation,
 }
 
 #[derive(Debug, Clone)]
@@ -117,42 +112,6 @@ pub struct ClipData {
     pub x2: f32,
     pub y2: f32,
     pub inverse: bool,
-}
-
-#[derive(Debug, Clone)]
-pub struct FadeData {
-    pub alpha_start: u8,
-    pub alpha_end: u8,
-    pub time_start: u32,
-    pub time_end: u32,
-    /// For complex fade with 7 parameters
-    pub alpha_middle: Option<u8>,
-    pub time_fade_in: Option<u32>,
-    pub time_fade_out: Option<u32>,
-}
-
-#[derive(Debug, Clone)]
-/// Karaoke timing and style data
-pub struct KaraokeData {
-    /// Duration of karaoke effect in centiseconds
-    pub duration: u32,
-    /// Style of karaoke effect
-    pub style: KaraokeStyle,
-    /// Karaoke syllable start time in centiseconds (for \kt)
-    pub start_time: Option<u32>,
-}
-
-#[derive(Debug, Clone)]
-/// Karaoke effect styles
-pub enum KaraokeStyle {
-    /// Basic karaoke effect
-    Basic,
-    /// Fill-based karaoke effect
-    Fill,
-    /// Outline-based karaoke effect
-    Outline,
-    /// Sweep karaoke effect (\K capital K)
-    Sweep,
 }
 
 #[derive(Debug, Clone)]

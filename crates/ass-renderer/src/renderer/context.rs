@@ -1,18 +1,18 @@
 //! Rendering context with fonts, resolution, and backend configuration
 
+#[cfg(feature = "nostd")]
+use alloc::vec::Vec;
+
 use fontdb::Database as FontDatabase;
 
-#[cfg(feature = "nostd")]
-use alloc::sync::Arc;
-#[cfg(not(feature = "nostd"))]
-use std::sync::Arc;
+use crate::pipeline::font_set::FontSet;
 
 /// Rendering context containing fonts, resolution, and configuration
 #[derive(Clone)]
 pub struct RenderContext {
     width: u32,
     height: u32,
-    font_database: Arc<FontDatabase>,
+    fonts: FontSet,
     playback_res_x: u32,
     playback_res_y: u32,
     storage_res_x: u32,
@@ -24,28 +24,20 @@ pub struct RenderContext {
 impl RenderContext {
     /// Create a new render context with the given dimensions
     pub fn new(width: u32, height: u32) -> Self {
-        let mut font_database = FontDatabase::new();
-        font_database.load_system_fonts();
-
-        Self {
-            width,
-            height,
-            font_database: Arc::new(font_database),
-            playback_res_x: width,
-            playback_res_y: height,
-            storage_res_x: width,
-            storage_res_y: height,
-            frame_rate: 24.0,
-            par: 1.0,
-        }
+        Self::with_fonts(width, height, FontSet::system())
     }
 
-    /// Create context with custom font database
+    /// Create context with custom font database, which is used instead of the
+    /// installed fonts
     pub fn with_font_database(width: u32, height: u32, font_database: FontDatabase) -> Self {
+        Self::with_fonts(width, height, FontSet::new(font_database))
+    }
+
+    fn with_fonts(width: u32, height: u32, fonts: FontSet) -> Self {
         Self {
             width,
             height,
-            font_database: Arc::new(font_database),
+            fonts,
             playback_res_x: width,
             playback_res_y: height,
             storage_res_x: width,
@@ -89,12 +81,28 @@ impl RenderContext {
 
     /// Get font database
     pub fn font_database(&self) -> &FontDatabase {
-        &self.font_database
+        self.fonts.database()
     }
 
-    /// Get mutable font database
+    /// Get mutable font database. Of two fonts with the same name, the one
+    /// loaded first is used: see [`add_fonts`](Self::add_fonts).
     pub fn font_database_mut(&mut self) -> &mut FontDatabase {
-        Arc::get_mut(&mut self.font_database).expect("Font database has multiple references")
+        self.fonts.database_mut()
+    }
+
+    /// Add font files, such as those that come with a video. They are used
+    /// before the context's other fonts, as libass does with the fonts it is
+    /// given; files that are not fonts are left out.
+    pub fn add_fonts(&mut self, files: impl IntoIterator<Item = Vec<u8>>) {
+        self.fonts = self.fonts.with_files_first(files);
+    }
+
+    pub(crate) const fn fonts(&self) -> &FontSet {
+        &self.fonts
+    }
+
+    pub(crate) fn set_fonts(&mut self, fonts: FontSet) {
+        self.fonts = fonts;
     }
 
     /// Get playback resolution X

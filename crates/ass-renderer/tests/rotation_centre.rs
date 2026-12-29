@@ -106,6 +106,24 @@ fn a_perspective_turn_uses_the_shadowed_centre() {
     assert_eq!(alpha(&frame, 190, 160), 0, "turned about \\pos");
 }
 
+/// The columns with ink in them.
+fn columns(frame: &[u8]) -> (usize, usize) {
+    let ink = || (0..W).filter(|&x| (0..360).any(|y| alpha(frame, x, y) > 127));
+    (ink().min().expect("ink"), ink().max().expect("ink"))
+}
+
+/// The text is seen from behind on the other side of the frame's middle.
+#[test]
+fn a_perspective_turn_of_stretched_text_keeps_the_centre() {
+    let text = |tags: &str| {
+        let frame = render(&format!(r"\an5\pos(320,180)\fscx200{tags}}}HOH{{\1a&HFF&"));
+        columns(&frame)
+    };
+    let ((left, right), (l, r)) = (text(""), text(r"\fry180"));
+    assert!((left + r).abs_diff(W - 1) <= 1, "{left} {r}");
+    assert!((right + l).abs_diff(W - 1) <= 1, "{right} {l}");
+}
+
 /// Both boxes turn about (150, 125), though only the second one has the tag.
 #[test]
 fn org_holds_for_the_whole_event_and_the_first_one_wins() {

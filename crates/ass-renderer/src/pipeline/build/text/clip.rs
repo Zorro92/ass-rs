@@ -1,14 +1,14 @@
-//! The clip rectangle of a run: its `\clip`/`\iclip`, cut to a `Scroll`
+//! The clip rectangle of an event: its `\clip`/`\iclip`, cut to a `Scroll`
 //! effect's band.
 
 use super::super::transition::Transition;
 use super::types::RunCtx;
-use crate::pipeline::{tag_processor::ProcessedTags, TextEffect};
+use crate::pipeline::TextEffect;
 
-/// The run's `\clip`/`\iclip` rectangle in screen pixels, cut on top and
+/// The event's `\clip`/`\iclip` rectangle in screen pixels, cut on top and
 /// bottom to a `Scroll` effect's band as libass cuts it (the band rounded
 /// to whole pixels; the whole frame width when there is no `\clip`).
-pub(super) fn clip_effect(tags: &ProcessedTags, ctx: &RunCtx) -> Option<TextEffect> {
+pub(super) fn clip_effect(ctx: &RunCtx) -> Option<TextEffect> {
     let (scale_x, scale_y) = (ctx.scale_x, ctx.scale_y);
     let band = match ctx.transition {
         Some(Transition::Scroll { top, bottom, .. }) => {
@@ -16,7 +16,7 @@ pub(super) fn clip_effect(tags: &ProcessedTags, ctx: &RunCtx) -> Option<TextEffe
         }
         _ => None,
     };
-    let clip = tags.clip.as_ref().map(|clip| TextEffect::Clip {
+    let clip = ctx.clip.as_ref().map(|clip| TextEffect::Clip {
         x1: clip.x1 * scale_x,
         y1: clip.y1 * scale_y,
         x2: clip.x2 * scale_x,

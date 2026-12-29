@@ -14,7 +14,7 @@ const FORMATS: &str = "Format: Name, Fontname, Fontsize, PrimaryColour, Secondar
 /// `event_margins` the event's.
 fn render(style_margins: &str, event_margins: &str, text: &str) -> Vec<u8> {
     let script_text = format!(
-        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n\n[V4+ Styles]\n{FORMATS}\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,{style_margins},1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,{event_margins},,{text}\n"
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\n\n[V4+ Styles]\n{FORMATS}\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,{style_margins},1\nStyle: Other,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,60,20,90,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,{event_margins},,{text}\n"
     );
     let script = Script::parse(&script_text).expect("parse");
     let mut renderer =
@@ -75,6 +75,24 @@ fn vertical_margin_moves_top_and_bottom_rows() {
     let bottom = render("0,0,0", "0,0,20", "Margins");
     let bottom_moved = render("0,0,0", "0,0,120", "Margins");
     assert_eq!(ink(&bottom).3 - ink(&bottom_moved).3, 100);
+}
+
+#[test]
+fn the_last_named_style_sets_the_margins_of_the_event() {
+    let other = render("60,20,90", "0,0,0", "Margins");
+    let default = render("0,0,0", "0,0,0", "Margins");
+    assert_ne!(other, default);
+    for (text, expected) in [
+        (r"{\rOther}Margins", &other),
+        (r"Mar{\rOther}gins", &other),
+        (r"Margins{\rOther}", &other),
+        (r"{\rOther}Mar{\r}gins", &default),
+        (r"{\rNone}Margins", &default),
+    ] {
+        assert!(render("0,0,0", "0,0,0", text) == *expected, "{text}");
+    }
+    let own = render("0,0,0", "9,9,9", "Margins");
+    assert!(render("0,0,0", "9,9,9", r"{\rOther}Margins") == own);
 }
 
 #[test]

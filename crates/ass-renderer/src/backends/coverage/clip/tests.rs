@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{clip_bitmap, ClipRect, RenderBitmap};
+use super::{clip_bitmap, split_bitmap, ClipRect, RenderBitmap};
 
 fn numbered(width: u32, height: u32) -> RenderBitmap {
     RenderBitmap::Coverage {
@@ -107,18 +107,21 @@ fn rgba_bitmaps_are_cropped_four_bytes_a_pixel() {
 }
 
 #[test]
-fn a_frame_mask_keeps_what_the_clip_keeps() {
-    let mask = |x1, y1, x2, y2, inverse| {
-        ClipRect::from_corners(x1, y1, x2, y2, inverse).frame_mask((3, 2))
+fn a_bitmap_splits_at_a_column_of_the_frame() {
+    let sides = |column| {
+        let (left, right) = split_bitmap(numbered(4, 3), column);
+        let parts = |side: Option<RenderBitmap>| parts(side.as_slice());
+        (parts(left), parts(right))
     };
-    assert_eq!(mask(1.0, 0.0, 9.0, 1.0, false), [0, 255, 255, 0, 0, 0]);
+    let whole = parts(&[numbered(4, 3)]);
     assert_eq!(
-        mask(1.0, -4.0, 2.0, 1.0, true),
-        [255, 0, 255, 255, 255, 255]
+        sides(11),
+        (
+            vec![(10, 20, 1, 3, vec![0, 4, 8])],
+            vec![(11, 20, 3, 3, vec![1, 2, 3, 5, 6, 7, 9, 10, 11])],
+        )
     );
-    assert_eq!(
-        mask(2.0, 0.0, 1.0, 2.0, false),
-        [0; 6],
-        "corners the wrong way round"
-    );
+    assert_eq!(sides(10), (vec![], whole.clone()));
+    assert_eq!(sides(i32::MIN), (vec![], whole.clone()));
+    assert_eq!(sides(14), (whole, vec![]));
 }

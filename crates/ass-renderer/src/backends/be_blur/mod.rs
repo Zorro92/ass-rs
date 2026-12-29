@@ -13,7 +13,7 @@ use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use crate::backends::coverage::CoverageTile;
+use crate::backends::coverage::ops::{pad, Positioned};
 
 /// Pixels of padding libass adds on each side of a bitmap before blurring it
 /// with `passes` passes: the pass count up to 3, then 4 up to 7, then 5.
@@ -79,34 +79,15 @@ fn blur_pass(buf: &mut [u8], rows: &mut [u16], stride: usize, channels: usize) {
 /// the padding so the tile still lines up with the unblurred one. With zero
 /// passes the tile is returned unchanged.
 #[must_use]
-pub fn blur_tile(tile: (CoverageTile, i32, i32), passes: u32) -> (CoverageTile, i32, i32) {
+pub fn blur_tile(tile: Positioned, passes: u32) -> Positioned {
     if passes == 0 {
         return tile;
     }
-    let (tile, x, y) = tile;
-    let pad = padding(passes) as usize;
+    let (mut tile, x, y) = pad(&tile, padding(passes));
     let (width, height) = (tile.width as usize, tile.height as usize);
-    let padded_width = width + 2 * pad;
-    let padded_height = height + 2 * pad;
-    let mut data = vec![0u8; padded_width * padded_height];
-    for (src, dst) in tile
-        .data
-        .chunks_exact(width.max(1))
-        .zip(data.chunks_exact_mut(padded_width).skip(pad))
-    {
-        dst[pad..pad + width].copy_from_slice(src);
-    }
-    blur(&mut data, padded_width, padded_height, 1, passes);
-    let offset = i32::try_from(pad).unwrap_or(0);
-    (
-        CoverageTile {
-            width: u32::try_from(padded_width).unwrap_or(u32::MAX),
-            height: u32::try_from(padded_height).unwrap_or(u32::MAX),
-            data: Arc::new(data),
-        },
-        x - offset,
-        y - offset,
-    )
+    let data = Arc::make_mut(&mut tile.data);
+    blur(data, width, height, 1, passes);
+    (tile, x, y)
 }
 
 #[cfg(test)]
