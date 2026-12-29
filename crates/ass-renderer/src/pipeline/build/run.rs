@@ -23,7 +23,7 @@ impl super::SoftwarePipeline {
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
         // Get text segments with their individual tags
-        let segments = segment_text_with_tags(event.text, None)?;
+        let segments = segment_text_with_tags(event.text)?;
 
         if segments.is_empty() {
             return Ok(Vec::new());
