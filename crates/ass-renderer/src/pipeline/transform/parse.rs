@@ -1,4 +1,4 @@
-//! Parsing and easing helpers for transform (`\t`) animations.
+//! Parsing the tags inside a transform (`\t`).
 
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
@@ -7,41 +7,6 @@ use std::{string::String, vec::Vec};
 
 use super::AnimatableTag;
 use crate::pipeline::tag_processor::{parse_ass_alpha, parse_color};
-
-/// Apply acceleration curve to linear progress
-///
-/// Implements various easing functions based on acceleration value:
-/// - accel = 1.0: Linear interpolation
-/// - accel < 1.0: Ease-out (fast start, slow end)
-/// - accel > 1.0: Ease-in (slow start, fast end)
-/// - Special handling for common values like 0.5, 2.0, 3.0
-pub(super) fn apply_acceleration_curve(t: f32, accel: f32) -> f32 {
-    // Clamp t to [0, 1]
-    let t = t.clamp(0.0, 1.0);
-
-    if (accel - 1.0).abs() < 0.001 {
-        // Linear interpolation
-        t
-    } else if (accel - 0.5).abs() < 0.001 {
-        // Strong ease-out (quadratic)
-        1.0 - (1.0 - t).powi(2)
-    } else if (accel - 2.0).abs() < 0.001 {
-        // Quadratic ease-in
-        t * t
-    } else if (accel - 3.0).abs() < 0.001 {
-        // Cubic ease-in
-        t * t * t
-    } else if accel < 0.0 {
-        // Negative acceleration: bounce or elastic effect
-        // Simplified bounce for negative values
-        let bounce = (t * core::f32::consts::PI).sin();
-        t + bounce * 0.1 * accel.abs()
-    } else {
-        // General exponential easing
-        // Uses pow for custom acceleration curves
-        t.powf(accel)
-    }
-}
 
 /// Parse tags that can be animated
 pub(super) fn parse_animatable_tags(tag_string: &str) -> Vec<AnimatableTag> {

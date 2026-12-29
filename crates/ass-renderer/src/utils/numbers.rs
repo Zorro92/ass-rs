@@ -19,14 +19,54 @@ pub(crate) fn c_atoi(text: &str) -> i32 {
     i32::try_from(value).unwrap_or(if negative { i32::MIN } else { i32::MAX })
 }
 
+/// C `atof` for decimal numbers: leading whitespace, then the longest number
+/// the text starts with; 0 when there is none.
+pub(crate) fn c_atof(text: &str) -> f64 {
+    let text = text.trim_start();
+    let digits_from = |start: usize| {
+        let digits = text.as_bytes()[start..].iter();
+        start + digits.take_while(|byte| byte.is_ascii_digit()).count()
+    };
+    let mut end = digits_from(usize::from(text.starts_with(['+', '-'])));
+    if text[end..].starts_with('.') {
+        end = digits_from(end + 1);
+    }
+    if text[end..].starts_with(['e', 'E']) {
+        let power = end + 1 + usize::from(text[end + 1..].starts_with(['+', '-']));
+        if digits_from(power) > power {
+            end = digits_from(power);
+        }
+    }
+    text[..end].parse().unwrap_or(0.0)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::c_atoi;
+    use super::{c_atof, c_atoi};
 
     #[test]
     fn reads_values_like_atoi() {
         assert_eq!(c_atoi(" 25px"), 25);
         assert_eq!(c_atoi("-3"), -3);
         assert_eq!(c_atoi("x"), 0);
+    }
+
+    #[test]
+    fn reads_values_like_atof() {
+        for (text, value) in [
+            (" 1.5x", 1.5),
+            ("-.25)", -0.25),
+            ("+3.", 3.0),
+            ("2e3", 2000.0),
+            ("2e-1e", 0.2),
+            ("2e+", 2.0),
+            ("7é", 7.0),
+            ("inf", 0.0),
+            ("-", 0.0),
+            (".", 0.0),
+            ("", 0.0),
+        ] {
+            assert_eq!(c_atof(text), value, "{text}");
+        }
     }
 }

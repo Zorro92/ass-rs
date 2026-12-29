@@ -40,7 +40,9 @@ impl super::SoftwarePipeline {
             };
 
             // Calculate animation progress (expects milliseconds)
-            let progress = animation.calculate_progress(relative_time_ms, full_duration_ms);
+            let progress = animation
+                .timing
+                .progress(relative_time_ms, full_duration_ms) as f32;
 
             // If animation hasn't started or has finished, we might not need to interpolate
             if progress <= 0.0 || progress >= 1.0 {
