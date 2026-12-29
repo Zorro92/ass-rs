@@ -60,8 +60,7 @@ impl Pipeline for super::SoftwarePipeline {
         #[cfg(feature = "analysis-integration")] analysis: Option<&ScriptAnalysis>,
         #[cfg(not(feature = "analysis-integration"))] _analysis: Option<()>,
     ) -> Result<(), RenderError> {
-        // Load embedded and referenced fonts from the script
-        super::super::font_loader::load_script_fonts(script, &mut self.font_database);
+        super::super::font_loader::load_embedded_fonts(script, &mut self.font_database);
 
         // Clear and rebuild styles map
         self.styles_map.clear();
