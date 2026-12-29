@@ -11,8 +11,8 @@ use smallvec::SmallVec;
 
 use super::OwnedStyle;
 use crate::pipeline::{
-    shaping::shape_text_cached, tag_processor::KaraokeStyle, text_segmenter::TextSegment,
-    IntermediateLayer, TextData, TextEffect,
+    tag_processor::KaraokeStyle, text_segmenter::TextSegment, IntermediateLayer, TextData,
+    TextEffect,
 };
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
@@ -25,12 +25,15 @@ mod line_measure;
 mod position;
 mod reset_style;
 mod rotation_origin;
+mod run_font;
 mod types;
+mod wrap;
 
 use super::transition::Transition;
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use line_measure::LineMeasure;
 use rotation_origin::{set_default_rotation_origin, EventBox};
+use run_font::RunFont;
 use types::{EffectColors, LineLayout, Pen, RunCtx};
 
 impl super::SoftwarePipeline {
@@ -99,14 +102,8 @@ impl super::SoftwarePipeline {
             for line in logical_lines {
                 wrapped.extend(self.wrap_segments(
                     &line,
-                    defaults.font_name,
-                    defaults.font_size_base,
-                    defaults.scale_y,
-                    defaults.bold,
-                    defaults.italic,
-                    defaults.spacing,
-                    defaults.scale_x,
-                    scale_y,
+                    &defaults,
+                    (scale_x, scale_y),
                     available,
                     balance,
                 ));
@@ -156,7 +153,6 @@ impl super::SoftwarePipeline {
             let mut karaoke_accumulated_time = 0u32; // Track cumulative karaoke time for this line
 
             let layout = LineLayout {
-                is_multi_segment: line_segments.len() > 1,
                 line_width: measure.width,
                 block_height,
                 block_width,
@@ -174,13 +170,9 @@ impl super::SoftwarePipeline {
                     .or(style);
 
                 // Shape the text first to get dimensions for proper alignment
-                // Get base font size and scale factors
-                let base_font_size = tags.font.size.unwrap_or(defaults.font_size_base); // Use unscaled base size
+                let font = RunFont::resolve(&tags, &defaults, (scale_x, scale_y));
                 let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0;
-                let actual_font_size = base_font_size * scale_y * font_scale_y;
-
-                let font_to_use = tags.font.name.as_deref().unwrap_or(defaults.font_name);
 
                 let drawing = self.drawing_shape(
                     line_text,
@@ -193,14 +185,7 @@ impl super::SoftwarePipeline {
                 }
                 let shaped = match &drawing {
                     Some(shape) => shape.shaped(),
-                    None => shape_text_cached(
-                        line_text,
-                        font_to_use,
-                        actual_font_size,
-                        tags.formatting.bold.unwrap_or(defaults.bold),
-                        tags.formatting.italic.unwrap_or(defaults.italic),
-                        &self.font_database,
-                    )?,
+                    None => font.shape(line_text, &self.font_database)?,
                 };
 
                 // Calculate position for this segment
@@ -213,17 +198,11 @@ impl super::SoftwarePipeline {
                     defaults.alignment,
                 );
 
-                // Get font information with proper inheritance
-                let font_family = tags.font.name.as_deref().unwrap_or(defaults.font_name);
-                // Font size was already calculated above for shaping
-                // Use the same value here for consistency
                 let font_size = if drawing.is_some() {
                     shaped.height
                 } else {
-                    actual_font_size
+                    font.size
                 };
-
-                // Note: 'shaped' was already created above for alignment calculation
 
                 // Resolve colours, alpha overrides, and fade for this run.
                 let RunColors {
@@ -234,22 +213,23 @@ impl super::SoftwarePipeline {
                     shadow_under_fill,
                 } = resolve_run_colors(&tags, &defaults, &run_ctx);
 
-                // Get spacing value (from tags or default style). `\fsp`/style
-                // spacing is in script units; scale it to screen like positions so
-                // the rendered run width (and thus wrapping) matches libass, which
-                // applies fsp * scale. Unscaled, spaced text drew ~2% too wide.
-                let spacing = tags.font.spacing.unwrap_or(defaults.spacing) * scale_x;
+                // As in libass, letter spacing does not apply to drawings.
+                let (spacing, run_width) = match &drawing {
+                    Some(shape) => (0.0, shape.advance),
+                    None => (font.spacing, font.width(&shaped)),
+                };
 
                 // Create text layer
                 let mut layer = TextData {
                     text: line_text.to_string(),
-                    font_family: font_family.to_string(),
+                    font_family: font.family.to_string(),
                     font_size,
                     color,
                     x: segment_x,
                     y: segment_y,
                     effects: SmallVec::new(),
                     spacing,
+                    kerning: defaults.kerning,
                     border_under_fill,
                     shadow_under_fill,
                     drawing,
@@ -310,21 +290,8 @@ impl super::SoftwarePipeline {
                     karaoke_accumulated_time += karaoke.duration;
                 }
 
-                // Advance the pen to the end of this segment so the next run on the
-                // line continues right after it. Always use the real shaped advance:
-                // the old character-count estimate (used whenever alignment was set,
-                // including inherited `\an`) over-advanced and left gaps between the
-                // runs of a multi-segment line.
-                if let Some(shape) = &layer.drawing {
-                    pen.current_x += shape.advance;
-                } else if let Some(advance) = shaped.total_advance() {
-                    pen.current_x += advance * font_scale_x;
-                }
-
-                let run_width = layer
-                    .drawing
-                    .as_ref()
-                    .map_or(shaped.width * font_scale_x, |shape| shape.advance);
+                // The next run on the line starts where this one ends.
+                pen.current_x += run_width;
                 event_box.include(layer.x, layer.y, run_width, shaped.height);
                 all_layers.push(IntermediateLayer::Text(layer));
             }

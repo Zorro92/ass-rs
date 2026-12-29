@@ -29,6 +29,8 @@ pub(super) struct TextDefaults<'a> {
     pub(super) alignment: u8,
     /// The style's Angle: the `\frz` of runs that set none.
     pub(super) angle: f32,
+    /// Whether the script asks for kerning.
+    pub(super) kerning: bool,
 }
 
 /// Per-call rendering context shared by the per-segment helpers (constant
@@ -45,9 +47,7 @@ pub(super) struct RunCtx<'a, 'b> {
 
 /// Per-line layout constants consumed when positioning each segment.
 pub(super) struct LineLayout {
-    /// Whether the line has more than one run, so it aligns as one unit.
-    pub(super) is_multi_segment: bool,
-    /// Width of the whole line, used to align a multi-run line.
+    /// Width of the whole line, which aligns as one unit.
     pub(super) line_width: f32,
     /// Height of all the event's lines together.
     pub(super) block_height: f32,

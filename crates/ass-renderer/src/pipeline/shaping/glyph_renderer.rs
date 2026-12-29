@@ -39,7 +39,8 @@ impl GlyphRenderer {
         }
     }
 
-    /// Render shaped text to paths, each glyph from the face it was shaped with.
+    /// Render shaped text to paths, each glyph from the face it was shaped with,
+    /// with `spacing` between characters (the glyphs of a cluster stay together).
     pub fn render_shaped_text(
         &mut self,
         shaped: &ShapedText,
@@ -61,7 +62,11 @@ impl GlyphRenderer {
         let mut accumulated_spacing = 0.0;
 
         // Render each glyph
-        for (i, glyph) in shaped.glyphs.iter().enumerate() {
+        let mut cluster = shaped.glyphs.first().map(|glyph| glyph.cluster);
+        for glyph in &shaped.glyphs {
+            if cluster.replace(glyph.cluster) != Some(glyph.cluster) {
+                accumulated_spacing += spacing;
+            }
             let size_fixed = (glyph.font_size * 65536.0) as u32; // Convert to 16.16 fixed point
             let key = GlyphKey {
                 font_id: glyph.font_id,
@@ -70,7 +75,7 @@ impl GlyphRenderer {
                 turned: glyph.turned,
             };
 
-            // Apply spacing to x position (accumulated for all previous glyphs)
+            // Apply spacing to x position (accumulated for all previous clusters)
             let adjusted_x = glyph.x_position + accumulated_spacing;
 
             // Check cache first
@@ -80,10 +85,6 @@ impl GlyphRenderer {
                 let transform = tiny_skia::Transform::from_translate(adjusted_x, glyph.y_position);
                 if let Some(transformed) = cached_path.clone().transform(transform) {
                     paths.push(transformed);
-                }
-                // Add spacing for next glyph (spacing is added after each character)
-                if i < shaped.glyphs.len() - 1 {
-                    accumulated_spacing += spacing;
                 }
                 continue;
             }
@@ -163,11 +164,6 @@ impl GlyphRenderer {
                 if let Some(transformed) = path.transform(transform) {
                     paths.push(transformed);
                 }
-            }
-
-            // Add spacing for next glyph (spacing is added after each character)
-            if i < shaped.glyphs.len() - 1 {
-                accumulated_spacing += spacing;
             }
         }
 

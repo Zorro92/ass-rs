@@ -1,0 +1,49 @@
+//! The width of a shaped run in its line: its glyph advances and letter
+//! spacing, stretched by `\fscx`.
+
+use super::ShapedText;
+
+/// How much wider than its shaped glyphs a run is drawn. `\fscy` is part of
+/// the font size a run is shaped at, which scales both axes, so the width
+/// only needs `\fscx` over `\fscy` (both in percent).
+#[must_use]
+pub fn run_stretch(scale_x: f32, scale_y: f32) -> f32 {
+    if scale_y == 0.0 {
+        scale_x / 100.0
+    } else {
+        scale_x / scale_y
+    }
+}
+
+impl ShapedText {
+    /// Width with `spacing` after every character, the last one included, as
+    /// libass lays out `\fsp`. The glyphs of one cluster (a letter and its
+    /// marks) stay together. A drawing has no glyphs and gets no spacing.
+    #[must_use]
+    pub fn spaced_width(&self, spacing: f32) -> f32 {
+        let clusters = self.glyphs.chunk_by(|a, b| a.cluster == b.cluster).count();
+        self.width + spacing * clusters as f32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_stretch;
+    use crate::pipeline::font_loader::shared_system_fonts;
+    use crate::pipeline::shaping::shape_text;
+
+    #[test]
+    fn the_stretch_takes_fscy_out_of_the_width() {
+        assert_eq!(run_stretch(100.0, 100.0), 1.0);
+        assert_eq!(run_stretch(150.0, 50.0), 3.0);
+        assert_eq!(run_stretch(150.0, 0.0), 1.5);
+    }
+
+    #[test]
+    fn marks_get_no_spacing_of_their_own() {
+        let shape = |text| shape_text(text, "Arial", 40.0, &shared_system_fonts()).expect("shape");
+        let shaped = shape("Hx\u{301}H");
+        assert!((shaped.spaced_width(10.0) - shaped.width - 30.0).abs() < 1e-3);
+        assert_eq!(shape("").spaced_width(10.0), 0.0);
+    }
+}

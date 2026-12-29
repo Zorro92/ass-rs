@@ -20,7 +20,6 @@ mod scale;
 mod style;
 mod text;
 mod transition;
-mod wrap;
 use style::OwnedStyle;
 
 /// Software rendering pipeline with proper style inheritance
@@ -49,6 +48,8 @@ pub struct SoftwarePipeline {
     /// Script `WrapStyle` header (0 smart, 1 greedy, 2 none, 3 smart); the `\q`
     /// override takes precedence per event. Defaults to 0.
     wrap_style: u8,
+    /// Script `Kerning` header: whether text is kerned (libass default: no).
+    kerning: bool,
 }
 
 impl Default for SoftwarePipeline {
@@ -75,6 +76,7 @@ impl SoftwarePipeline {
             layout_res: None,
             scaled_border_and_shadow: false,
             wrap_style: 0,
+            kerning: false,
         }
     }
 
@@ -95,6 +97,7 @@ impl SoftwarePipeline {
             layout_res: None,
             scaled_border_and_shadow: false,
             wrap_style: 0,
+            kerning: false,
         }
     }
 }
