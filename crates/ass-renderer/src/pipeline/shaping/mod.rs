@@ -7,6 +7,7 @@ mod arabic_joining;
 mod arabic_pua;
 mod bidi;
 mod charmap;
+mod embolden;
 mod encodings;
 pub(crate) mod face_names;
 mod face_runs;
@@ -22,6 +23,7 @@ mod run_width;
 mod shape;
 mod shape_style;
 mod sized_face;
+mod synthetic_style;
 #[cfg(test)]
 mod test_font;
 mod vertical;
@@ -32,6 +34,7 @@ pub use glyph_renderer::GlyphRenderer;
 pub use run_width::run_stretch;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
 pub use shape_style::ShapeStyle;
+pub use synthetic_style::SyntheticStyle;
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
@@ -69,6 +72,8 @@ pub struct ShapedGlyph {
     /// Whether the glyph is turned a quarter turn anticlockwise, as an `@`
     /// font (vertical text) turns the glyphs of characters from U+02F1 up.
     pub turned: bool,
+    /// What is done to the outline because the face lacks the style.
+    pub synthetic: SyntheticStyle,
 }
 
 /// Shaped text result

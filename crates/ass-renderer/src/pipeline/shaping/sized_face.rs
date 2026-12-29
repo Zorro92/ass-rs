@@ -10,8 +10,9 @@ use rustybuzz::{Direction, Feature, UnicodeBuffer};
 use super::charmap::Charmap;
 use super::faces::LoadedFace;
 use super::legacy_layout::{legacy_units, GlyphUnits};
+use super::outline::glyph_outline;
 use super::vertical::{turned_ink_x, turns, vertical_advance};
-use super::{FontMetrics, ShapedGlyph};
+use super::{FontMetrics, ShapeStyle, ShapedGlyph, SyntheticStyle};
 
 /// What the runs of a text are shaped with, whichever face they use.
 pub(super) struct RunFeatures {
@@ -36,11 +37,17 @@ pub(super) struct SizedFace<'a> {
     pub(super) ascent: f32,
     /// Descender in pixels, negative below the baseline.
     pub(super) descent: f32,
+    /// What the face lacks of the style asked for.
+    synthetic: SyntheticStyle,
 }
 
 impl<'a> SizedFace<'a> {
-    /// Parse `face` and size it for `font_size`.
-    pub(super) fn new(face: &'a LoadedFace, font_size: f32) -> Result<Self, RenderError> {
+    /// Parse `face` and size it for `font_size`, to be drawn in `style`.
+    pub(super) fn new(
+        face: &'a LoadedFace,
+        font_size: f32,
+        style: ShapeStyle,
+    ) -> Result<Self, RenderError> {
         let ttf = face.ttf()?;
         let metrics = FontMetrics::from_face(&ttf);
         let em_size = metrics.em_size(font_size);
@@ -49,6 +56,7 @@ impl<'a> SizedFace<'a> {
             id: face.id,
             shaper: face.shaper()?,
             charmap: Charmap::of(&ttf),
+            synthetic: SyntheticStyle::missing(&ttf, style.bold, style.italic),
             ttf,
             em_size,
             scale,
@@ -104,6 +112,7 @@ impl<'a> SizedFace<'a> {
                 ascent: self.ascent,
                 descent: self.descent,
                 turned,
+                synthetic: self.synthetic,
             });
             cursor.0 += x_advance * scale;
             cursor.1 -= y_advance as f32 * scale;
@@ -148,6 +157,14 @@ pub(super) fn ink_extents(glyphs: &[ShapedGlyph], faces: &[SizedFace<'_>]) -> Op
             let id = ttf_parser::GlyphId(glyph.glyph_id as u16);
             let (min, max) = if glyph.turned {
                 turned_ink_x(&face.ttf, id)?
+            } else if glyph.synthetic != SyntheticStyle::default() {
+                let outline = glyph_outline(&face.ttf, id, face.scale)?;
+                let outline = glyph.synthetic.apply(outline, &face.ttf, face.em_size)?;
+                let ink = outline.bounds();
+                return Some((
+                    glyph.x_position + ink.left(),
+                    glyph.x_position + ink.right(),
+                ));
             } else {
                 let bbox = face.ttf.glyph_bounding_box(id)?;
                 (f32::from(bbox.x_min), f32::from(bbox.x_max))
@@ -164,7 +181,7 @@ pub(super) fn ink_extents(glyphs: &[ShapedGlyph], faces: &[SizedFace<'_>]) -> Op
 mod tests {
     use super::super::faces::LoadedFace;
     use super::super::test_font::{build, build_with_boxes, Name};
-    use super::super::ShapedGlyph;
+    use super::super::{ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace};
     use rustybuzz::Direction;
 
@@ -177,7 +194,7 @@ mod tests {
         db.load_font_data(font);
         let id = db.faces().next().expect("face").id;
         let loaded = LoadedFace::load(&db, id).expect("load");
-        let face = SizedFace::new(&loaded, 10.0).expect("size");
+        let face = SizedFace::new(&loaded, 10.0, ShapeStyle::default()).expect("size");
         let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
         let with = RunFeatures {
             features: Vec::new(),

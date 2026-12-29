@@ -113,7 +113,7 @@ pub fn shape_text_with_style(
     }
     let faces = loaded
         .iter()
-        .map(|face| SizedFace::new(face, font_size))
+        .map(|face| SizedFace::new(face, font_size, style))
         .collect::<Result<Vec<_>, _>>()?;
 
     let vertical = is_vertical_family(font_family);

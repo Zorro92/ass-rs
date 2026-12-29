@@ -11,7 +11,7 @@ use tiny_skia::Path;
 use super::faces::LoadedFace;
 use super::outline::glyph_outline;
 use super::vertical::turn_transform;
-use super::ShapedText;
+use super::{ShapedText, SyntheticStyle};
 
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
@@ -24,6 +24,7 @@ struct GlyphKey {
     glyph_id: u32,
     size: u32, // Font size in fixed point (16.16)
     turned: bool,
+    synthetic: SyntheticStyle,
 }
 
 impl Default for GlyphRenderer {
@@ -69,6 +70,7 @@ impl GlyphRenderer {
                 glyph_id: glyph.glyph_id,
                 size: size_fixed,
                 turned: glyph.turned,
+                synthetic: glyph.synthetic,
             };
 
             // Check cache first
@@ -89,6 +91,7 @@ impl GlyphRenderer {
             let glyph_id = ttf_parser::GlyphId(glyph.glyph_id as u16);
             let scale = glyph.font_size / f32::from(font.units_per_em());
             let path = glyph_outline(font, glyph_id, scale).and_then(|path| {
+                let path = glyph.synthetic.apply(path, font, glyph.font_size)?;
                 if glyph.turned {
                     path.transform(turn_transform(font, glyph_id, scale))
                 } else {
