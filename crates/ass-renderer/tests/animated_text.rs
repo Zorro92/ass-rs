@@ -1,4 +1,5 @@
-//! A `\t` animates from the values the text has without it, as in libass.
+//! A `\t` animates from the values the text has without it, and the text is
+//! laid out with the values it has at that moment, as in libass.
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
@@ -41,4 +42,19 @@ fn an_animation_starts_from_the_style() {
 fn an_animation_after_a_named_reset_starts_from_that_style() {
     let animated = render(r"{\bord2\rDefault\t(0,1000,\bord0)}Text", 50);
     assert!(animated == render(r"{\bord4}Text", 50));
+}
+
+#[test]
+fn text_wraps_at_the_width_it_is_animated_to() {
+    let words = "Words that fit on one line";
+    let animated = |time_cs| {
+        render(
+            &format!(r"{{\fscx60\t(1000,2000,\fscx200)}}{words}"),
+            time_cs,
+        )
+    };
+    let narrow = render(&format!(r"{{\fscx60}}{words}"), 0);
+    let wide = render(&format!(r"{{\fscx200}}{words}"), 0);
+    assert!(animated(50) == narrow, "before the animation");
+    assert!(animated(300) == wide, "after the animation");
 }

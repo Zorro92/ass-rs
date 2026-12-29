@@ -108,6 +108,13 @@ impl super::SoftwarePipeline {
         );
         let clip_shape = self.clip_shape(&segments[0].tags, (scale_x, scale_y));
 
+        for segment in &mut segments {
+            let tags = &mut segment.tags;
+            tags.font.rotation_z.get_or_insert(defaults.angle);
+            fill_animation_starts(tags, &defaults);
+            apply_transform_animations(tags, start_cs, end_cs, time_cs);
+        }
+
         // Restructure segments into logical lines
         let mut logical_lines = split_into_logical_lines(segments);
 
@@ -133,12 +140,6 @@ impl super::SoftwarePipeline {
 
         logical_lines.iter_mut().for_each(trim_spaces);
 
-        for segment in logical_lines.iter_mut().flatten() {
-            let tags = &mut segment.tags;
-            tags.font.rotation_z.get_or_insert(defaults.angle);
-            fill_animation_starts(tags, &defaults);
-            apply_transform_animations(tags, start_cs, end_cs, time_cs);
-        }
         let measures: Vec<LineMeasure> = logical_lines
             .iter()
             .map(|line| self.measure_line(line, &defaults, (scale_x, scale_y)))
