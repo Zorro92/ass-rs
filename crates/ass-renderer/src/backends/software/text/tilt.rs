@@ -33,8 +33,19 @@ impl Tilt {
         })
     }
 
-    /// Where the camera sees `point`.
+    /// Where the camera sees `point`, unless it is behind the camera.
+    pub(super) fn in_view(&self, point: Point) -> Option<Point> {
+        (self.seen(point).1 > 0.0).then(|| self.point(point))
+    }
+
+    /// Where the camera sees `point`, or something close to the camera if
+    /// `point` is behind it.
     fn point(&self, point: Point) -> Point {
+        self.seen(point).0
+    }
+
+    /// Where the camera sees `point`, and how far away.
+    fn seen(&self, point: Point) -> (Point, f32) {
         let (cx, cy) = self.centre;
         let (dx, dy) = (point.x - cx, point.y - cy);
         let ((sin_x, cos_x), (sin_y, cos_y)) = (self.about_x, self.about_y);
@@ -42,7 +53,7 @@ impl Tilt {
         let (x, y) = (dx * cos_y - depth * sin_y, dy * cos_x);
         let distance = dx * sin_y + depth * cos_y + CAMERA_DISTANCE;
         let scale = CAMERA_DISTANCE / distance.max(NEAREST);
-        Point::from_xy(cx + x * scale, cy + y * scale)
+        (Point::from_xy(cx + x * scale, cy + y * scale), distance)
     }
 
     /// `path` as the camera sees it, or `None` when nothing is left of it.

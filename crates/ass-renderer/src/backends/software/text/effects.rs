@@ -7,6 +7,11 @@ use crate::pipeline::drawing::ClipShape;
 use crate::pipeline::shaping::{run_stretch, REGULAR};
 use crate::pipeline::{TextData, TextEffect};
 
+/// The widest blur that is drawn, in screen pixels. libass's `\blur100` only
+/// passes it when the picture is ten times larger than the script's, and needs
+/// gigabytes when it is hundreds of times larger.
+const MAX_BLUR: f32 = 1024.0;
+
 /// A straight RGBA colour.
 pub(super) type Colour = [u8; 4];
 
@@ -45,6 +50,11 @@ pub(super) struct RunEffects {
 
 impl RunEffects {
     pub(super) fn of(data: &TextData) -> Self {
+        Self::with(&data.effects)
+    }
+
+    /// The effects of a run with these `effects`.
+    pub(super) fn with(effects: &[TextEffect]) -> Self {
         let mut run = Self {
             weight: REGULAR,
             italic: false,
@@ -59,7 +69,7 @@ impl RunEffects {
             clip: None,
             clip_shape: None,
         };
-        for effect in &data.effects {
+        for effect in effects {
             run.set(effect);
         }
         run
@@ -80,7 +90,7 @@ impl RunEffects {
                 x_offset,
                 y_offset,
             } => self.shadow = Some((color, x_offset, y_offset)),
-            TextEffect::Blur { radius } => self.blur = radius,
+            TextEffect::Blur { radius } => self.blur = radius.min(MAX_BLUR),
             TextEffect::EdgeBlur { radius } => {
                 self.edge_blur = crate::pipeline::edge_blur::passes(radius);
             }

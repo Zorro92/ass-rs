@@ -28,8 +28,8 @@ impl super::super::SoftwarePipeline {
 
         let left = f64::from(left) - f64::from(side) + 0.5;
         let top = f64::from(top) - f64::from(above);
-        let width = f64::from(size.0) + f64::from(2 * side) + 0.5;
-        let height = f64::from(size.1) + f64::from(above + below);
+        let width = f64::from(size.0) + 2.0 * f64::from(side) + 0.5;
+        let height = f64::from(size.1) + f64::from(above) + f64::from(below);
         let whole = |value: f64| value.trunc() as f32;
         let room = BoundingBox::new(whole(left), whole(top), whole(width), whole(height));
         (room.width > 0.0 && room.height > 0.0).then_some(room)

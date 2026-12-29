@@ -20,11 +20,13 @@ mod passes;
 mod placement;
 mod run_masks;
 mod tilt;
+mod window;
 
 use effects::{Colour, RunEffects};
 pub(super) use passes::EventPasses;
 use placement::Placement;
 use run_masks::{RunKey, RunMasks};
+use window::Window;
 
 impl super::SoftwareBackend {
     /// Add the bitmaps of a text run to the `passes` of its event.
@@ -99,7 +101,9 @@ impl super::SoftwareBackend {
         placement: &Placement,
     ) -> Result<Rc<RunMasks>, RenderError> {
         let key = RunKey::new(self.fonts.id(), data, run, placement);
-        if let Some(masks) = run_masks::cached(&key) {
+        let frame = (self.pixmap.width(), self.pixmap.height());
+        let window = Window::new(run, placement.pixel, frame);
+        if let Some(masks) = run_masks::cached(&key, &window) {
             return Ok(masks);
         }
         let glyphs = match &data.drawing {
@@ -111,7 +115,7 @@ impl super::SoftwareBackend {
                 data.lines(),
             )?,
         };
-        let masks = Rc::new(RunMasks::new(&glyphs, run, placement));
+        let masks = Rc::new(RunMasks::new(&glyphs, run, placement, &window));
         run_masks::store(key, &masks);
         Ok(masks)
     }

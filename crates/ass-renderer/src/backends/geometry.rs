@@ -10,8 +10,8 @@ use tiny_skia::Transform;
 /// non-overlapping glyphs (normal text) the merged Winding fill/stroke is
 /// pixel-identical to filling each glyph separately. Returns `None` if no glyph
 /// produced geometry.
-pub(crate) fn merge_transformed(
-    paths: &[tiny_skia::Path],
+pub(crate) fn merge_transformed<'a>(
+    paths: impl IntoIterator<Item = &'a tiny_skia::Path>,
     transform: Transform,
 ) -> Option<tiny_skia::Path> {
     let mut builder = tiny_skia::PathBuilder::new();

@@ -63,7 +63,8 @@ impl ClipRect {
                 y1.min(frame_h - y),
             )
         };
-        let (cx0, cy0, cx1, cy1) = (self.x0 - x, self.y0 - y, self.x1 - x, self.y1 - y);
+        let (cx0, cx1) = (self.x0.clamp(0, frame_w) - x, self.x1.clamp(0, frame_w) - x);
+        let (cy0, cy1) = (self.y0.clamp(0, frame_h) - y, self.y1.clamp(0, frame_h) - y);
         let pieces = if self.inverse {
             vec![
                 (0, 0, cx0.min(width), height),

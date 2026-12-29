@@ -1,0 +1,123 @@
+//! Tests of the masks that are cut to what shows of them.
+
+use tiny_skia::{Path, PathBuilder};
+
+use super::{RunEffects, Window};
+use crate::backends::coverage::ops::Positioned;
+use crate::backends::software::text::placement::Placement;
+use crate::backends::software::text::run_masks::RunMasks;
+use crate::pipeline::shaping::ShapedText;
+use crate::pipeline::TextEffect;
+
+const FRAME: (u32, u32) = (90, 60);
+
+/// The effects of a softened run with a border and a shadow.
+fn effects() -> RunEffects {
+    let color = [255; 4];
+    RunEffects::with(&[
+        TextEffect::Outline {
+            color,
+            width_x: 9.0,
+            width_y: 9.0,
+        },
+        TextEffect::Shadow {
+            color,
+            x_offset: 25.5,
+            y_offset: -14.0,
+        },
+        TextEffect::Blur { radius: 4.0 },
+    ])
+}
+
+/// A wheel with a hub, 800 pixels across.
+fn wheel() -> [Path; 1] {
+    let mut builder = PathBuilder::new();
+    builder.push_circle(400.0, 400.0, 400.0);
+    builder.push_circle(400.0, 400.0, 30.0);
+    [builder.finish().expect("wheel")]
+}
+
+/// The masks of the wheel at `(x, y)` in a `frame`-sized picture.
+fn masks((x, y): (f32, f32), frame: (u32, u32)) -> RunMasks {
+    let run = effects();
+    let shaped = ShapedText {
+        glyphs: Vec::new(),
+        width: 800.0,
+        height: 800.0,
+        baseline: 0.0,
+        font_size: 800.0,
+        ascent: 0.0,
+        descent: 800.0,
+        ink_min: 0.0,
+        ink_max: 800.0,
+    };
+    let placement = Placement::new(&run, &shaped, (x, y));
+    let window = Window::new(&run, placement.pixel, frame);
+    RunMasks::new(&wheel(), &run, &placement, &window)
+}
+
+/// What shows of `mask` in the frame when the run is placed from `pixel`.
+fn shown(mask: Option<&Positioned>, pixel: (i32, i32)) -> Vec<u8> {
+    let (width, height) = (FRAME.0 as i32, FRAME.1 as i32);
+    let coverage = |column: i32, row: i32| {
+        let (tile, x, y) = mask?;
+        let column = u32::try_from(column - pixel.0 - x).ok()?;
+        let row = u32::try_from(row - pixel.1 - y).ok()?;
+        let is_inside = column < tile.width && row < tile.height;
+        is_inside.then(|| tile.data[(row * tile.width + column) as usize])
+    };
+    (0..height)
+        .flat_map(|row| (0..width).map(move |column| (column, row)))
+        .map(|(column, row)| coverage(column, row).unwrap_or(0))
+        .collect()
+}
+
+/// One pixel may differ by more than rounding: the fill is cut out of a border
+/// where it is as dense, and only halved where the border is a hair denser.
+#[test]
+fn a_cut_mask_shows_what_the_whole_one_does() {
+    for (x, y) in [(-20, -30), (-355, -385), (40, 25), (-770, -300), (60, -790)] {
+        let place = (x as f32, y as f32);
+        let (cut, whole) = (masks(place, FRAME), masks(place, (4000, 4000)));
+        assert!(cut.cut.is_some() && whole.cut.is_none());
+        for (kind, under_fill) in [
+            ("fill", true),
+            ("border", true),
+            ("border", false),
+            ("shadow", true),
+        ] {
+            let mask = |masks: &RunMasks| match kind {
+                "fill" => masks.fill.clone(),
+                "border" => masks.border(under_fill).cloned(),
+                _ => masks.shadow((25.5, -14.0), under_fill),
+            };
+            let (got, want) = (mask(&cut), mask(&whole));
+            let got_size = got.as_ref().map_or(0, |(tile, ..)| tile.data.len());
+            assert!(
+                got_size < 200 * 200,
+                "{kind} at {place:?}: {got_size} pixels"
+            );
+            let (got, want) = (shown(got.as_ref(), (x, y)), shown(want.as_ref(), (x, y)));
+            let differ = got
+                .iter()
+                .zip(&want)
+                .filter(|(a, b)| a.abs_diff(**b) > 2)
+                .count();
+            assert!(
+                differ <= 1,
+                "{kind} at {place:?}, under the fill: {under_fill}: {differ} pixels differ"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_small_mask_is_whole_and_serves_every_window() {
+    let run = effects();
+    let window = |pixel| Window::new(&run, pixel, FRAME);
+    let whole = masks((0.0, 0.0), (4000, 4000)).cut;
+    assert!(whole.is_none() && window((7, 7)).shows(whole));
+    let cut = masks((0.0, 0.0), FRAME).cut;
+    assert!(window((0, 0)).shows(cut));
+    assert!(!window((1, 0)).shows(cut));
+}

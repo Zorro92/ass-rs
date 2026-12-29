@@ -22,7 +22,8 @@ pub struct GlyphRenderer {
 struct GlyphKey {
     font_id: FontId,
     glyph_id: u32,
-    size: u32, // Font size in fixed point (16.16)
+    /// The bits of the font size.
+    size: u32,
     turned: bool,
     synthetic: SyntheticStyle,
     lines: TextLines,
@@ -67,11 +68,10 @@ impl GlyphRenderer {
 
         // Render each glyph
         for (glyph, adjusted_x) in shaped.spaced_glyphs(spacing) {
-            let size_fixed = (glyph.font_size * 65536.0) as u32; // Convert to 16.16 fixed point
             let key = GlyphKey {
                 font_id: glyph.font_id,
                 glyph_id: glyph.glyph_id,
-                size: size_fixed,
+                size: glyph.font_size.to_bits(),
                 turned: glyph.turned,
                 synthetic: glyph.synthetic,
                 lines,

@@ -14,13 +14,14 @@ use std::sync::Arc;
 
 use tiny_skia::Path;
 
-use crate::backends::coverage::{ops, ops::Positioned, CoverageTile};
+use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
 use crate::backends::geometry::stroke_outline;
 use crate::backends::{be_blur, blur};
 use crate::pipeline::{shaping::TextLines, TextData};
 
 use super::effects::RunEffects;
-use super::placement::{Placement, PlacementKey};
+use super::placement::{Placement, PlacementKey, REACH};
+use super::window::{rasterize, Window};
 
 /// Runs kept before the cache is dropped wholesale, to bound its memory: a run
 /// whose shape is animated has new masks in every frame.
@@ -95,25 +96,35 @@ pub(super) struct RunMasks {
     /// The leftmost column of the glyphs' outline, where a karaoke sweep
     /// starts.
     pub(super) left: f32,
+    /// The part that was rasterized of a run too large for whole masks.
+    pub(super) cut: Option<PixelArea>,
 }
 
 impl RunMasks {
-    /// Rasterize the masks of `glyphs`. As in libass, the border grows before
-    /// the glyphs are sheared, turned and tilted.
-    pub(super) fn new(glyphs: &[Path], run: &RunEffects, placement: &Placement) -> Self {
+    /// Rasterize the masks of `glyphs`, or what shows of them in the `window`
+    /// if they are large. As in libass, the border grows before the glyphs are
+    /// sheared, turned and tilted.
+    pub(super) fn new(
+        glyphs: &[Path],
+        run: &RunEffects,
+        placement: &Placement,
+        window: &Window,
+    ) -> Self {
         let Some(stretched) = placement.stretched(glyphs) else {
             return Self::default();
         };
         let band = run
             .border
+            .filter(|(_, wx, wy)| wx.max(*wy) < REACH)
             .and_then(|(_, wx, wy)| stroke_outline(&stretched, wx, wy))
-            .and_then(|band| CoverageTile::rasterize(&placement.turned(band)?));
+            .and_then(|band| placement.turned(band));
         let Some(outline) = placement.turned(stretched) else {
             return Self::default();
         };
         let softened = |tile| be_blur::blur_tile(blur::blur_tile(tile, run.blur), run.edge_blur);
-        let fill = CoverageTile::rasterize(&outline);
-        let border = band.map(|band| {
+        let cut = window.cut(band.iter().chain([&outline]));
+        let fill = rasterize(&outline, cut);
+        let border = band.and_then(|band| rasterize(&band, cut)).map(|band| {
             softened(match &fill {
                 Some(fill) => ops::union(&band, fill),
                 None => band,
@@ -127,6 +138,7 @@ impl RunMasks {
             },
             border,
             left: outline.bounds().left(),
+            cut,
             ..Self::default()
         }
     }
@@ -191,9 +203,15 @@ std::thread_local! {
     static RUN_MASKS: RefCell<HashMap<RunKey, Rc<RunMasks>>> = RefCell::new(HashMap::new());
 }
 
-/// The cached masks for `key`, if any.
-pub(super) fn cached(key: &RunKey) -> Option<Rc<RunMasks>> {
-    RUN_MASKS.with(|cache| cache.borrow().get(key).cloned())
+/// The cached masks for `key`, if any that hold what shows in the `window`.
+pub(super) fn cached(key: &RunKey, window: &Window) -> Option<Rc<RunMasks>> {
+    RUN_MASKS.with(|cache| {
+        let cache = cache.borrow();
+        cache
+            .get(key)
+            .filter(|masks| window.shows(masks.cut))
+            .cloned()
+    })
 }
 
 /// Keep `masks` for `key`, dropping the whole cache first when it is full.

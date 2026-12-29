@@ -5,13 +5,22 @@
 //! part of a pixel counts, in eighths as in libass, so a run that moves comes
 //! back to the same placements.
 
-use tiny_skia::{Path, Transform};
+use tiny_skia::{Path, Point, Transform};
 
 use crate::backends::geometry::{merge_transformed, run_shear};
 use crate::pipeline::shaping::ShapedText;
 
 use super::effects::{Rotation, RunEffects};
 use super::tilt::Tilt;
+
+/// How far from its middle the edges of a glyph can lie for libass to draw it,
+/// in pixels (`quantize_transform`).
+pub(super) const REACH: f32 = 125_000.0;
+
+/// How far from the run's pixel a glyph is drawn: beyond this, coordinates
+/// no longer tell one pixel from the next. libass draws nothing at 125,000
+/// pixels from the frame's corner, where no glyph within `REACH` shows.
+const FARTHEST: f32 = 16_777_216.0;
 
 /// The way from a run's shaped glyphs to their shapes around the pixel that
 /// the anchor lies in.
@@ -72,12 +81,38 @@ impl Placement {
     }
 
     /// The run's glyphs as one outline of the width they are drawn with, or
-    /// `None` when there is nothing to draw.
+    /// `None` when there is nothing to draw. Glyphs beyond libass's limits are
+    /// left out.
     pub(super) fn stretched(&self, glyphs: &[Path]) -> Option<Path> {
         if self.stretch == 0.0 {
             return None;
         }
-        merge_transformed(glyphs, Transform::from_scale(self.stretch, 1.0))
+        let within_limits = glyphs.iter().filter(|glyph| self.is_within_limits(glyph));
+        merge_transformed(within_limits, Transform::from_scale(self.stretch, 1.0))
+    }
+
+    /// Whether libass draws `glyph` at this size. The place on the screen does
+    /// not count, as masks are kept without it.
+    fn is_within_limits(&self, glyph: &Path) -> bool {
+        let bounds = glyph.bounds();
+        let middle = |from: f32, to: f32| from / 2.0 + to / 2.0;
+        let mut centre = Point::from_xy(
+            middle(bounds.left(), bounds.right()) * self.stretch,
+            middle(bounds.top(), bounds.bottom()),
+        );
+        self.flat.map_point(&mut centre);
+        let seen = match &self.tilt {
+            Some(tilt) => tilt.in_view(centre),
+            None => Some(centre),
+        };
+        let is_near = |Point { x, y }| x.abs().max(y.abs()) < FARTHEST;
+        let across = bounds.width() / 2.0 * self.stretch + 1.0;
+        let down = bounds.height() / 2.0 + 1.0;
+        let Transform { sx, ky, kx, sy, .. } = self.flat;
+        let is_small = [sx * across, ky * across, kx * down, sy * down]
+            .iter()
+            .all(|side| side.abs() < REACH);
+        is_small && seen.is_some_and(is_near)
     }
 
     /// The outline of stretched glyphs, or of their border, around the pixel.

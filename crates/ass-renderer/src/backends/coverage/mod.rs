@@ -25,6 +25,10 @@ pub(crate) mod ops;
 
 pub use composite::{composite, composite_bitmap};
 
+/// An area of whole pixels: its first column and row, and the ones after its
+/// last.
+pub(crate) type PixelArea = (i32, i32, i32, i32);
+
 /// An 8-bit coverage tile: `width * height` alpha samples, row-major.
 ///
 /// The coverage is `Arc`-shared so a cached tile can be emitted as a
@@ -88,23 +92,29 @@ impl CoverageTile {
     /// unrasterizable path.
     #[must_use]
     pub fn rasterize(path: &Path) -> Option<(Self, i32, i32)> {
+        Self::rasterize_within(path, Self::area(path))
+    }
+
+    /// The pixels that `path` covers, and one more on every side so that
+    /// anti-aliased edges fit in.
+    pub(crate) fn area(path: &Path) -> PixelArea {
         let bounds = path.bounds();
-        // Pad by one pixel so anti-aliased edges are not clipped at the border.
-        let min_x = bounds.left().floor() as i32 - 1;
-        let min_y = bounds.top().floor() as i32 - 1;
-        let max_x = bounds.right().ceil() as i32 + 1;
-        let max_y = bounds.bottom().ceil() as i32 + 1;
-        Self::rasterize_within(path, (min_x, min_y, max_x, max_y))
+        (
+            (bounds.left().floor() as i32).saturating_sub(1),
+            (bounds.top().floor() as i32).saturating_sub(1),
+            (bounds.right().ceil() as i32).saturating_add(1),
+            (bounds.bottom().ceil() as i32).saturating_add(1),
+        )
     }
 
     /// Rasterize the part of `path` in the pixel columns `min_x..max_x` and
     /// rows `min_y..max_y` as [`Self::rasterize`] does.
     pub(crate) fn rasterize_within(
         path: &Path,
-        (min_x, min_y, max_x, max_y): (i32, i32, i32, i32),
+        (min_x, min_y, max_x, max_y): PixelArea,
     ) -> Option<(Self, i32, i32)> {
-        let width = u32::try_from((max_x - min_x).max(1)).ok()?;
-        let height = u32::try_from((max_y - min_y).max(1)).ok()?;
+        let width = u32::try_from(max_x.saturating_sub(min_x).max(1)).ok()?;
+        let height = u32::try_from(max_y.saturating_sub(min_y).max(1)).ok()?;
 
         // Feed the path's contours to the in-house scanline rasterizer, in tile
         // coordinates (origin at the padded bbox corner). Each contour is closed
