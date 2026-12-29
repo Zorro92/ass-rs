@@ -44,7 +44,7 @@ use rotation_origin::{set_rotation_centre, EventBox};
 use run_font::RunFont;
 use style_runs::join_runs;
 use trim::{has_visible_text, trim_spaces};
-use types::{LineLayout, Pen, RunCtx};
+use types::RunCtx;
 
 /// An event laid out where its tags and margins put it.
 pub(super) struct EventLayout {
@@ -82,15 +82,14 @@ impl super::SoftwarePipeline {
             .alignment
             .unwrap_or(defaults.alignment);
         let org = event_tags.origin.map(|(x, y)| (x * scale_x, y * scale_y));
-        let pos_anchor = event_tags.is_positioned().then(|| {
-            self.calculate_position_from_tags(
-                event_tags,
-                event,
-                context,
-                time_cs,
-                defaults.alignment,
-            )
-        });
+        let anchor = self.calculate_position_from_tags(
+            event_tags,
+            event,
+            context,
+            time_cs,
+            defaults.alignment,
+        );
+        let pos_anchor = event_tags.is_positioned().then_some(anchor);
         let is_pinned = event_tags.is_pinned();
         let mut event_box = EventBox::default();
 
@@ -144,42 +143,27 @@ impl super::SoftwarePipeline {
             .collect();
         let block_height: f32 = measures.iter().map(|m| m.ascent + m.descent).sum();
         let block_width = measures.iter().map(|m| m.width).fold(0.0, f32::max);
-        let mut line_top = 0.0;
-
-        let room = if is_pinned || transition.is_some() {
-            None
-        } else {
-            let (x, y) = self.calculate_position_from_alignment(event_alignment, event, context);
-            let size = (block_width, block_height);
-            let corner = self.apply_alignment_offset(x, y, size.0, size.1, event_alignment);
-            self.event_room(&logical_lines, &defaults, context, corner, size)
-        };
 
         let run_ctx = RunCtx {
-            event,
             context,
-            time_cs,
             scale_x,
             scale_y,
             transition,
             clip,
             clip_shape,
         };
+        let size = (block_width, block_height);
+        let block = self.place_block(size, anchor, event_alignment, &run_ctx);
+        let room = if is_pinned || run_ctx.transition.is_some() {
+            None
+        } else {
+            self.event_room(&logical_lines, &defaults, context, &block)
+        };
 
+        let mut line_top = block.top;
         for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
-            let mut pen = Pen {
-                current_x: 0.0,
-                needs_initial_position: true,
-            };
-
-            let layout = LineLayout {
-                line_width: measure.width,
-                block_height,
-                block_width,
-                line_top,
-                line_ascent: measure.ascent,
-            };
-
+            let mut pen_x = block.line_left(measure.width, event_alignment);
+            let baseline = line_top + measure.ascent;
             let line_is_visible = has_visible_text(&line_segments);
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
@@ -204,16 +188,6 @@ impl super::SoftwarePipeline {
                     Some(shape) => shape.shaped(),
                     None => font.shape_run(&segment, &self.fonts)?,
                 };
-
-                // Calculate position for this segment
-                let (segment_x, segment_y) = self.position_segment(
-                    &tags,
-                    &shaped,
-                    &layout,
-                    &mut pen,
-                    &run_ctx,
-                    defaults.alignment,
-                );
 
                 let font_size = if drawing.is_some() {
                     shaped.height
@@ -242,8 +216,8 @@ impl super::SoftwarePipeline {
                     font_family: font.family.to_string(),
                     font_size,
                     color: colors.fill,
-                    x: segment_x,
-                    y: segment_y,
+                    x: pen_x,
+                    y: baseline - shaped.baseline,
                     effects: SmallVec::new(),
                     spacing,
                     kerning: defaults.kerning,
@@ -277,7 +251,7 @@ impl super::SoftwarePipeline {
                 layer.effects.extend(karaoke);
 
                 // The next run on the line starts where this one ends.
-                pen.current_x += run_width;
+                pen_x += run_width;
                 event_box.include(layer.x, layer.y, run_width, shaped.height);
                 all_layers.push(IntermediateLayer::Text(layer));
             }

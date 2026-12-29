@@ -1,5 +1,5 @@
 //! Shared layout types for the software pipeline's text builder: style-derived
-//! defaults, per-call and per-line context, and pen state. Consumed by the
+//! defaults and per-call context. Consumed by the
 //! descendant `defaults`/`position`/`effects` modules and the orchestrator in
 //! the parent module.
 
@@ -7,8 +7,6 @@
 use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
-
-use ass_core::parser::Event;
 
 use super::super::transition::Transition;
 use crate::pipeline::{drawing::ClipShape, tag_processor::ClipData};
@@ -42,10 +40,8 @@ pub(in super::super) struct TextDefaults<'a> {
 
 /// Per-call rendering context shared by the per-segment helpers (constant
 /// across every line and segment of the event).
-pub(super) struct RunCtx<'a, 'b> {
-    pub(super) event: &'a Event<'b>,
+pub(super) struct RunCtx<'a> {
     pub(super) context: &'a RenderContext,
-    pub(super) time_cs: u32,
     pub(super) scale_x: f32,
     pub(super) scale_y: f32,
     /// The event's `Banner`/`Scroll` effect at this moment, if any.
@@ -54,24 +50,4 @@ pub(super) struct RunCtx<'a, 'b> {
     pub(super) clip: Option<ClipData>,
     /// The shape of the event's `\clip`/`\iclip` drawing, if any.
     pub(super) clip_shape: Option<Arc<ClipShape>>,
-}
-
-/// Per-line layout constants consumed when positioning each segment.
-pub(super) struct LineLayout {
-    /// Width of the whole line, which aligns as one unit.
-    pub(super) line_width: f32,
-    /// Height of all the event's lines together.
-    pub(super) block_height: f32,
-    /// Width of the event's widest line.
-    pub(super) block_width: f32,
-    /// Distance from the top of the event's lines to the top of this line.
-    pub(super) line_top: f32,
-    /// Tallest ascent on this line: its baseline lies this far below its top.
-    pub(super) line_ascent: f32,
-}
-
-/// Pen state carried across the segments of a single line.
-pub(super) struct Pen {
-    pub(super) current_x: f32,
-    pub(super) needs_initial_position: bool,
 }
