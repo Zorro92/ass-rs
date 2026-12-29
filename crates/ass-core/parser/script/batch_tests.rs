@@ -42,6 +42,7 @@ fn batch_add_styles() {
             margin_b: None,
             encoding: "1",
             relative_to: None,
+            alpha_level: None,
             span: Span::new(0, 0, 0, 0),
         },
         Style {
@@ -72,6 +73,7 @@ fn batch_add_styles() {
             margin_b: None,
             encoding: "1",
             relative_to: None,
+            alpha_level: None,
             span: Span::new(0, 0, 0, 0),
         },
     ];

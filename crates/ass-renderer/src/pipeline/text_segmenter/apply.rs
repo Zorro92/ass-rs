@@ -1,8 +1,8 @@
 //! Per-tag-name application that updates `ProcessedTags`
 
 use crate::pipeline::tag_processor::{
-    parse_alpha, parse_clip_args, parse_color, parse_fade_args, parse_move_args, parse_pos_args,
-    KaraokeData, KaraokeStyle, ProcessedTags, TransformData,
+    parse_alignment_tag, parse_alpha, parse_clip_args, parse_color, parse_fade_args,
+    parse_move_args, parse_pos_args, KaraokeData, KaraokeStyle, ProcessedTags, TransformData,
 };
 use crate::pipeline::transform::TransformAnimation;
 use crate::utils::RenderError;
@@ -214,8 +214,8 @@ pub(super) fn process_tag_block(
             "r" => super::reset::reset_overrides(current, super::reset::style_name(args)),
 
             // Alignment tags
-            "a" | "an" => {
-                if let Ok(align) = args.parse::<u8>() {
+            name @ ("a" | "an") => {
+                if let Some(align) = parse_alignment_tag(name, args) {
                     current.formatting.alignment = Some(align);
                 }
             }

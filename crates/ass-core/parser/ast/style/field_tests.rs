@@ -56,6 +56,7 @@ fn style_field_access_comprehensive() {
         margin_b: None,
         encoding: "2",
         relative_to: None,
+        alpha_level: None,
         span: Span::new(0, 0, 0, 0),
     };
 
@@ -115,6 +116,7 @@ fn style_empty_strings() {
         margin_b: None,
         encoding: "",
         relative_to: None,
+        alpha_level: None,
         span: Span::new(0, 0, 0, 0),
     };
 

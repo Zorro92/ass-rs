@@ -1,11 +1,20 @@
 //! Owned style storage plus ASS colour/alpha parsing for the software pipeline.
 
 #[cfg(feature = "nostd")]
-use alloc::string::{String, ToString};
+use alloc::{
+    format,
+    string::{String, ToString},
+};
 #[cfg(not(feature = "nostd"))]
-use std::string::{String, ToString};
+use std::{
+    format,
+    string::{String, ToString},
+};
 
 use ass_core::parser::Style;
+
+use crate::layout::convert_ssa_alignment;
+use crate::pipeline::script_res::parse_int_header;
 
 /// Owned style for storing in pipeline
 #[derive(Clone)]
@@ -38,8 +47,9 @@ pub(super) struct OwnedStyle {
 }
 
 impl OwnedStyle {
-    pub(super) fn from_style(style: &Style) -> Self {
-        Self {
+    /// Copy `style`, applying libass's rules for SSA styles when `ssa`.
+    pub(super) fn from_style(style: &Style, ssa: bool) -> Self {
+        let mut owned = Self {
             name: style.name.to_string(),
             fontname: style.fontname.to_string(),
             fontsize: style.fontsize.to_string(),
@@ -63,8 +73,43 @@ impl OwnedStyle {
             margin_r: style.margin_r.to_string(),
             margin_v: style.margin_v.to_string(),
             encoding: style.encoding.to_string(),
+        };
+        if ssa {
+            owned.apply_ssa_rules(style.alpha_level);
         }
+        owned
     }
+
+    /// libass's reading of an SSA style: the border takes the back colour,
+    /// `AlphaLevel` (clamped to 0-255) is the alpha of the primary, secondary
+    /// and border colours and the back colour's alpha is 0x80, and
+    /// `Alignment` is an SSA number, with 8 read as 3 and 4 as 11.
+    fn apply_ssa_rules(&mut self, alpha_level: Option<&str>) {
+        let front = alpha_level.map_or(0, parse_int_header).clamp(0, 255);
+        let front = u8::try_from(front).unwrap_or(u8::MAX);
+        self.outline_colour.clone_from(&self.back_colour);
+        for colour in [
+            &mut self.primary_colour,
+            &mut self.secondary_colour,
+            &mut self.outline_colour,
+        ] {
+            *colour = with_ass_alpha(colour, front);
+        }
+        self.back_colour = with_ass_alpha(&self.back_colour, 0x80);
+        let alignment = match parse_int_header(self.alignment.trim()) {
+            8 => 3,
+            4 => 11,
+            other => other & 15,
+        };
+        self.alignment =
+            convert_ssa_alignment(u8::try_from(alignment).unwrap_or_default()).to_string();
+    }
+}
+
+/// `colour` (`&H[AA]BBGGRR`) with its ASS alpha (0 opaque) set to `alpha`.
+fn with_ass_alpha(colour: &str, alpha: u8) -> String {
+    let [r, g, b, _] = super::SoftwarePipeline::parse_ass_color(colour);
+    format!("&H{alpha:02X}{b:02X}{g:02X}{r:02X}")
 }
 
 impl super::SoftwarePipeline {

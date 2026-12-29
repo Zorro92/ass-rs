@@ -86,6 +86,7 @@ fn style_serializes_optional_fields() {
         fontname: "Arial",
         fontsize: "20",
         relative_to: Some("video"),
+        alpha_level: None,
         ..Style::default()
     };
 

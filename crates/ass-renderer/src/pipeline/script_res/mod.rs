@@ -13,6 +13,8 @@ use ass_core::parser::{Script, Section};
 
 mod header;
 
+pub use header::is_ssa_script;
+
 #[cfg(test)]
 mod tests;
 

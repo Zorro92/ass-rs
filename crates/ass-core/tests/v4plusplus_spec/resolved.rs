@@ -42,6 +42,7 @@ fn test_resolved_style_margin_logic() {
         margin_b: None,
         encoding: "1",
         relative_to: None,
+        alpha_level: None,
         span: Span::new(0, 0, 0, 0),
     };
 
@@ -80,6 +81,7 @@ fn test_resolved_style_margin_logic() {
         margin_b: Some("25"),
         encoding: "1",
         relative_to: Some("1"),
+        alpha_level: None,
         span: Span::new(0, 0, 0, 0),
     };
 

@@ -90,6 +90,7 @@ fn style_to_ass_string_with_format() {
         margin_t: Some("15"),
         margin_b: Some("20"),
         relative_to: Some("video"),
+        alpha_level: None,
         ..Style::default()
     };
     let v4pp_format = vec![

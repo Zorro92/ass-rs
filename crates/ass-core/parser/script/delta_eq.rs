@@ -103,6 +103,7 @@ fn styles_equal_ignoring_span(old: &Style<'_>, new: &Style<'_>) -> bool {
         && old.margin_b == new.margin_b
         && old.encoding == new.encoding
         && old.relative_to == new.relative_to
+        && old.alpha_level == new.alpha_level
     // Note: explicitly NOT comparing span field
 }
 
