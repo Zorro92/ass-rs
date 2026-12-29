@@ -9,7 +9,7 @@ use std::{string::ToString, vec::Vec};
 use ass_core::parser::Event;
 use smallvec::SmallVec;
 
-use super::OwnedStyle;
+use super::{animation::apply_transform_animations, OwnedStyle};
 use crate::collision::BoundingBox;
 use crate::pipeline::{
     tag_processor::KaraokeStyle, text_segmenter::TextSegment, IntermediateLayer, TextData,
@@ -37,6 +37,7 @@ mod wrap;
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use line_measure::LineMeasure;
 use opaque_box::{BoxLayers, BoxedRun};
+use reset_style::fill_animation_starts;
 use rotation_origin::{set_rotation_centre, EventBox};
 use run_font::RunFont;
 use trim::{has_visible_text, trim_spaces};
@@ -132,22 +133,11 @@ impl super::SoftwarePipeline {
 
         logical_lines.iter_mut().for_each(trim_spaces);
 
-        let default_colors = (
-            defaults.primary_color,
-            defaults.secondary_color,
-            defaults.outline_color,
-            defaults.back_color,
-        );
         for segment in logical_lines.iter_mut().flatten() {
-            segment.tags.font.rotation_z.get_or_insert(defaults.angle);
-            self.apply_transform_animations(
-                &mut segment.tags,
-                start_cs,
-                end_cs,
-                time_cs,
-                default_colors,
-                defaults.font_size_base,
-            );
+            let tags = &mut segment.tags;
+            tags.font.rotation_z.get_or_insert(defaults.angle);
+            fill_animation_starts(tags, &defaults);
+            apply_transform_animations(tags, start_cs, end_cs, time_cs);
         }
         let measures: Vec<LineMeasure> = logical_lines
             .iter()

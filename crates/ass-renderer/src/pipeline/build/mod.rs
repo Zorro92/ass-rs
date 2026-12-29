@@ -10,7 +10,6 @@ use crate::pipeline::shaping::GlyphRenderer;
 use ahash::AHashMap;
 
 mod animation;
-mod animation_final;
 mod drawing;
 mod margins;
 mod position;
