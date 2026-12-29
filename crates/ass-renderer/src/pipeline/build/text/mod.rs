@@ -26,6 +26,7 @@ mod position;
 mod reset_style;
 mod rotation_origin;
 mod run_font;
+mod trim;
 mod types;
 mod wrap;
 
@@ -34,6 +35,7 @@ use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use line_measure::LineMeasure;
 use rotation_origin::{set_default_rotation_origin, EventBox};
 use run_font::RunFont;
+use trim::trim_spaces;
 use types::{EffectColors, LineLayout, Pen, RunCtx};
 
 impl super::SoftwarePipeline {
@@ -110,6 +112,8 @@ impl super::SoftwarePipeline {
             }
             logical_lines = wrapped;
         }
+
+        logical_lines.iter_mut().for_each(trim_spaces);
 
         let default_colors = (
             defaults.primary_color,
