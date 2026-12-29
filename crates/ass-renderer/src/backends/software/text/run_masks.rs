@@ -82,7 +82,7 @@ struct MovedShadow {
     mask: Positioned,
 }
 
-/// The masks of one run, placed from its anchor.
+/// The masks of one run, placed from the pixel its anchor lies in.
 #[derive(Default)]
 pub(super) struct RunMasks {
     pub(super) fill: Option<Positioned>,

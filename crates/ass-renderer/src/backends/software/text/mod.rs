@@ -36,24 +36,24 @@ impl super::SoftwareBackend {
         let placement = Placement::new(&run, &shaped, (data.x, baseline));
         let masks = self.run_masks(data, &run, &shaped, &placement)?;
 
-        let anchor = (data.x.round() as i32, baseline.round() as i32);
+        let pixel = placement.pixel;
         let sweep_width = || (shaped.spaced_width(data.spacing) - data.spacing) * run.stretch;
         let mut bitmaps = Vec::with_capacity(3);
         if let Some((colour, x, y)) = run.shadow {
             let shadow = masks.shadow((x, y), data.shadow_under_fill);
-            bitmaps.extend(shadow.map(|mask| coloured(&mask, anchor, colour)));
+            bitmaps.extend(shadow.map(|mask| coloured(&mask, pixel, colour)));
         }
         if let Some((colour, _, _)) = run.border {
             let border = masks.border(data.border_under_fill);
-            bitmaps.extend(border.map(|mask| coloured(mask, anchor, colour)));
+            bitmaps.extend(border.map(|mask| coloured(mask, pixel, colour)));
         }
         if let Some(fill) = &masks.fill {
-            let fill = |colour| coloured(fill, anchor, colour);
+            let fill = |colour| coloured(fill, pixel, colour);
             match run.karaoke {
                 Some((progress, unsung)) if progress <= 0.0 => bitmaps.push(fill(unsung)),
                 Some((progress, unsung)) if progress < 1.0 => {
                     let reached = (masks.left + progress * sweep_width()).round() as i32;
-                    let column = anchor.0.saturating_add(reached);
+                    let column = pixel.0.saturating_add(reached);
                     bitmaps.extend(split_bitmap(fill(data.color), column).0);
                     bitmaps.extend(split_bitmap(fill(unsung), column).1);
                 }
@@ -131,14 +131,14 @@ impl super::SoftwareBackend {
     }
 }
 
-/// A run's `mask` in one colour, with the run's anchor at `anchor`.
-fn coloured((tile, x, y): &Positioned, anchor: (i32, i32), color: Colour) -> RenderBitmap {
+/// A run's `mask` in one colour, with the run's anchor in `pixel`.
+fn coloured((tile, x, y): &Positioned, pixel: (i32, i32), color: Colour) -> RenderBitmap {
     RenderBitmap::Coverage {
         width: tile.width,
         height: tile.height,
         coverage: tile.data.clone(),
-        x: anchor.0 + x,
-        y: anchor.1 + y,
+        x: pixel.0 + x,
+        y: pixel.1 + y,
         color,
     }
 }
