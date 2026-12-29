@@ -87,3 +87,55 @@ fn ko_shows_the_opaque_box_once_the_text_is_sung() {
     assert_eq!(columns(&render(boxed, 99), BLUE), None);
     assert!(columns(&render(boxed, 100), BLUE).is_some());
 }
+
+/// Tags that take a run through each way of drawing it.
+const PATHS: [&str; 6] = [
+    r"\blur0",
+    r"\blur0.6",
+    r"\u1",
+    r"\u1\clip(0,0,640,360)",
+    r"\frx0.01",
+    r"\be1",
+];
+
+/// A sweep starts at the leftmost ink and crosses the advance width: the
+/// spaces after a letter are part of the way. (An underline would show it.)
+#[test]
+fn a_sweep_crosses_the_spaces_after_the_text() {
+    for tags in PATHS.into_iter().filter(|tags| !tags.contains(r"\u1")) {
+        let at = |time_cs| render(&format!(r"{{{tags}\kf100}}I     {{\k}}I"), time_cs);
+        let sides = |frame: Vec<u8>| {
+            let sung = columns(&frame, GREEN).expect("sung text");
+            (sung.1, columns(&frame, RED).expect("unsung text").0)
+        };
+        let (sung, unsung) = sides(at(4));
+        assert!(unsung <= sung + 1, "{tags}: inside the first I");
+        let (sung, unsung) = sides(at(30));
+        assert!(unsung > sung + 100, "{tags}: between the two");
+    }
+}
+
+/// An underline starts left of the first letter, and so does its sweep.
+#[test]
+fn a_sweep_stands_at_the_same_place_however_it_is_drawn() {
+    let edge = |tags: &str| {
+        let frame = render(&format!(r"{{{tags}\kf100}}MMMMM"), 45);
+        columns(&frame, GREEN).expect("sung text").1
+    };
+    for tags in PATHS {
+        let sharp = edge(if tags.contains(r"\u1") { r"\u1" } else { "" });
+        let edge = edge(tags);
+        assert!(edge.abs_diff(sharp) <= 1, "{tags}: {edge} {sharp}");
+    }
+}
+
+#[test]
+fn sung_text_has_no_trace_of_the_unsung_colour() {
+    for tags in PATHS {
+        let frame = render(&format!(r"{{{tags}\kf100}}OOO"), 60);
+        let (left, right) = columns(&frame, GREEN).expect("sung text");
+        let sung = |i: usize| (left..right).contains(&(i % WIDTH));
+        let mut pixels = frame.chunks_exact(4).enumerate();
+        assert!(!pixels.any(|(i, px)| sung(i) && px[0] > 8), "{tags}");
+    }
+}

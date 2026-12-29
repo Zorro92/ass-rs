@@ -87,9 +87,65 @@ pub fn cut_fill(border: &Positioned, fill: &Positioned) -> Positioned {
     )
 }
 
+/// `tile` with `pad` empty pixels added on every side, in the same place.
+#[must_use]
+pub fn pad((tile, x, y): &Positioned, pad: u32) -> Positioned {
+    let (width, height) = (tile.width + 2 * pad, tile.height + 2 * pad);
+    let (left, inner) = (pad as usize, tile.width as usize);
+    let mut data = vec![0u8; width as usize * height as usize];
+    for (from, to) in tile.data.chunks_exact(inner.max(1)).zip(
+        data.chunks_exact_mut((width as usize).max(1))
+            .skip(pad as usize),
+    ) {
+        to[left..left + inner].copy_from_slice(from);
+    }
+    let data = Arc::new(data);
+    let offset = i32::try_from(pad).unwrap_or(0);
+    let tile = CoverageTile {
+        width,
+        height,
+        data,
+    };
+    (tile, x - offset, y - offset)
+}
+
+/// `tile` moved right and down by `part` 64ths of a pixel, as libass moves a
+/// shadow (`ass_shift_bitmap`): every pixel hands that share of its coverage
+/// to the next one. The result is a pixel wider and taller.
+#[must_use]
+pub fn shift((tile, x, y): &Positioned, part: (u8, u8)) -> Positioned {
+    let share = |coverage: u8, part: u8| ((u16::from(coverage) * u16::from(part)) >> 6) as u8;
+    let (width, height) = (tile.width as usize + 1, tile.height as usize + 1);
+    let mut data = vec![0u8; width * height];
+    let rows = tile.data.chunks_exact((width - 1).max(1));
+    for (from, to) in rows.zip(data.chunks_exact_mut(width)) {
+        let mut handed = 0;
+        for (coverage, moved) in from.iter().chain(&[0]).zip(to) {
+            let next = share(*coverage, part.0);
+            *moved = coverage - next + handed;
+            handed = next;
+        }
+    }
+    let mut handed = vec![0u8; width];
+    for row in data.chunks_exact_mut(width) {
+        for (coverage, handed) in row.iter_mut().zip(&mut handed) {
+            let next = share(*coverage, part.1);
+            *coverage = *coverage - next + *handed;
+            *handed = next;
+        }
+    }
+    let data = Arc::new(data);
+    let tile = CoverageTile {
+        width: tile.width + 1,
+        height: tile.height + 1,
+        data,
+    };
+    (tile, *x, *y)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{cut_fill, union, Arc, CoverageTile};
+    use super::{cut_fill, pad, shift, union, Arc, CoverageTile};
 
     fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
         CoverageTile {
@@ -139,6 +195,25 @@ mod tests {
         let (t, x, y) = cut_fill(&border, &fill);
         assert_eq!((x, y), (0, 0));
         assert_eq!(t.data.as_slice(), &[255, 0, 255]);
+    }
+
+    #[test]
+    fn pad_adds_empty_pixels_around_the_tile() {
+        let (t, x, y) = pad(&(tile(2, 1, &[7, 9]), 5, -3), 1);
+        assert_eq!((t.width, t.height, x, y), (4, 3, 4, -4));
+        assert_eq!(t.data.as_slice(), &[0, 0, 0, 0, 0, 7, 9, 0, 0, 0, 0, 0]);
+        let (same, x, y) = pad(&(tile(2, 1, &[7, 9]), 5, -3), 0);
+        assert_eq!((same.data.as_slice(), x, y), (&[7, 9][..], 5, -3));
+    }
+
+    #[test]
+    fn shift_hands_part_of_each_pixel_to_the_next() {
+        let source = (tile(2, 1, &[255, 100]), 3, 4);
+        let (t, x, y) = shift(&source, (16, 0));
+        assert_eq!((t.width, t.height, x, y), (3, 2, 3, 4));
+        assert_eq!(t.data.as_slice(), &[192, 138, 25, 0, 0, 0]);
+        let (t, _, _) = shift(&source, (0, 32));
+        assert_eq!(t.data.as_slice(), &[128, 50, 0, 127, 50, 0]);
     }
 
     #[test]

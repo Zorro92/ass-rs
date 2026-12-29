@@ -103,20 +103,25 @@ fn transparent_fill_without_border_casts_no_blurred_shadow() {
 }
 
 /// Distance in pixels, along the frame's middle row, from where the text's
-/// left edge first reaches 2% alpha to where it reaches 50%.
-fn left_edge_spread(frame: &[u8]) -> usize {
+/// left edge first reaches 2% alpha to where it reaches 50%, between pixels.
+fn left_edge_spread(frame: &[u8]) -> f32 {
     let row = (H / 2) as usize * W as usize * 4;
     let alphas: Vec<u8> = frame[row..row + W as usize * 4]
         .chunks_exact(4)
         .map(|px| px[3])
         .collect();
-    let first = |min: u8| alphas.iter().position(|&a| a >= min).expect("text on row");
-    first(128) - first(5)
+    let reaches = |level: f32| {
+        let at = alphas.iter().position(|&a| f32::from(a) >= level);
+        let at = at.expect("text on row");
+        let (before, after) = (f32::from(alphas[at - 1]), f32::from(alphas[at]));
+        at as f32 - (after - level) / (after - before)
+    };
+    reaches(127.5) - reaches(5.1)
 }
 
 #[test]
 fn blur_spreads_edges_by_the_libass_radius_scale() {
-    assert!(left_edge_spread(&render("", 0, 0, 500)) <= 1);
+    assert!(left_edge_spread(&render("", 0, 0, 500)) < 1.5);
     let spread = left_edge_spread(&render(r"\blur4", 0, 0, 500));
-    assert!((6..=7).contains(&spread), "2%-50% spread {spread}");
+    assert!((6.7..7.3).contains(&spread), "2%-50% spread {spread}");
 }

@@ -80,27 +80,6 @@ impl ShapeMask {
         Some(clipped)
     }
 
-    /// Cut a `frame`-sized mask to the shape, or to what lies outside it
-    /// (`inverse`).
-    pub fn clip_frame_mask(&self, mask: &mut [u8], frame: (u32, u32), inverse: bool) {
-        let size = (
-            i32::try_from(frame.0).unwrap_or(i32::MAX),
-            i32::try_from(frame.1).unwrap_or(i32::MAX),
-        );
-        if !inverse {
-            let (x0, y0, x1, y1) = self.overlap((0, 0), size).unwrap_or_default();
-            for (y, row) in (0..).zip(mask.chunks_exact_mut(frame.0 as usize)) {
-                if (y0..y1).contains(&y) {
-                    row[..x0 as usize].fill(0);
-                    row[x1 as usize..].fill(0);
-                } else {
-                    row.fill(0);
-                }
-            }
-        }
-        self.multiply(mask, 1, (0, 0), size, inverse);
-    }
-
     /// The part of the bitmap at `(x, y)` that lies under the mask's tile, in
     /// the bitmap's own pixels.
     fn overlap(&self, (x, y): (i32, i32), (width, height): (i32, i32)) -> Option<Region> {

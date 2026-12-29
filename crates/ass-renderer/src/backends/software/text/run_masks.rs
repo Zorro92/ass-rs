@@ -1,0 +1,219 @@
+//! The coverage masks of a text run and their cache.
+//!
+//! The masks are what libass composes for a run (`ass_composite_construct`):
+//! the glyphs' fill, the whole bordered glyphs, and a shadow that is a moved
+//! copy of the border, or of the fill without one. `\blur` and `\be` soften
+//! the border, and the fill only when there is no border. Colour, alpha and
+//! position are left out, so a run that moves, fades or changes colour is
+//! rasterized once.
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use tiny_skia::Path;
+
+use crate::backends::coverage::{ops, ops::Positioned, CoverageTile};
+use crate::backends::geometry::stroke_outline;
+use crate::backends::{be_blur, blur};
+use crate::pipeline::{shaping::TextLines, TextData};
+
+use super::effects::RunEffects;
+use super::placement::Placement;
+
+/// Runs kept before the cache is dropped wholesale, to bound its memory: a run
+/// whose shape is animated has new masks in every frame.
+const MAX_ENTRIES: usize = 512;
+
+/// Everything a run's masks depend on.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) struct RunKey {
+    /// The font set that `font` is a family of.
+    fonts: u64,
+    text: String,
+    font: String,
+    size: u32,
+    spacing: u32,
+    kerning: bool,
+    bold: bool,
+    italic: bool,
+    lines: TextLines,
+    blur: u32,
+    edge_blur: u32,
+    border: Option<(u32, u32)>,
+    placement: ([u32; 6], Option<[u32; 4]>),
+    /// The outline of a `\p` drawing, which replaces the shaped text.
+    drawing: Option<Arc<[u32]>>,
+}
+
+impl RunKey {
+    pub(super) fn new(
+        fonts: u64,
+        data: &TextData,
+        run: &RunEffects,
+        placement: &Placement,
+    ) -> Self {
+        Self {
+            fonts,
+            text: data.text.clone(),
+            font: data.font_family.clone(),
+            size: data.font_size.to_bits(),
+            spacing: data.spacing.to_bits(),
+            kerning: data.kerning,
+            bold: run.bold,
+            italic: run.italic,
+            lines: data.lines(),
+            blur: run.blur.to_bits(),
+            edge_blur: run.edge_blur,
+            border: run.border.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
+            placement: placement.key(),
+            drawing: data.drawing.as_ref().map(|shape| Arc::clone(&shape.key)),
+        }
+    }
+}
+
+/// A shadow moved by part of a pixel.
+struct MovedShadow {
+    /// 64ths of a pixel to the right and down.
+    part: (u8, u8),
+    /// Whether it keeps the area under the fill.
+    under_fill: bool,
+    mask: Positioned,
+}
+
+/// The masks of one run, placed from its anchor.
+#[derive(Default)]
+pub(super) struct RunMasks {
+    pub(super) fill: Option<Positioned>,
+    /// The bordered glyphs, with the area under the fill.
+    border: Option<Positioned>,
+    /// `border` with the fill cut out of it, once it is needed.
+    cut_border: OnceCell<Option<Positioned>>,
+    /// The last shadow that was moved by part of a pixel.
+    shadow: RefCell<Option<MovedShadow>>,
+    /// The leftmost column of the glyphs' outline, where a karaoke sweep
+    /// starts.
+    pub(super) left: f32,
+}
+
+impl RunMasks {
+    /// Rasterize the masks of the glyphs with the outline `glyphs`.
+    pub(super) fn new(glyphs: &Path, run: &RunEffects) -> Self {
+        let softened = |tile| be_blur::blur_tile(blur::blur_tile(tile, run.blur), run.edge_blur);
+        let fill = CoverageTile::rasterize(glyphs);
+        let border = run.border.and_then(|(_, wx, wy)| {
+            let band = CoverageTile::rasterize(&stroke_outline(glyphs, wx, wy)?)?;
+            Some(softened(match &fill {
+                Some(fill) => ops::union(&band, fill),
+                None => band,
+            }))
+        });
+        Self {
+            fill: if border.is_none() {
+                fill.map(softened)
+            } else {
+                fill
+            },
+            border,
+            left: glyphs.bounds().left(),
+            ..Self::default()
+        }
+    }
+
+    /// The border, with the fill cut out unless it stays `under_fill`.
+    pub(super) fn border(&self, under_fill: bool) -> Option<&Positioned> {
+        if under_fill {
+            return self.border.as_ref();
+        }
+        self.cut_border
+            .get_or_init(|| {
+                let border = self.border.as_ref()?;
+                Some(match &self.fill {
+                    Some(fill) => ops::cut_fill(border, fill),
+                    None => border.clone(),
+                })
+            })
+            .as_ref()
+    }
+
+    /// The shadow at `offset` from the run, with the fill cut out unless it
+    /// stays `under_fill`. Without a border and the area under the fill there
+    /// is none.
+    pub(super) fn shadow(&self, offset: (f32, f32), under_fill: bool) -> Option<Positioned> {
+        let source = match &self.border {
+            Some(_) => self.border(under_fill)?,
+            None if under_fill => self.fill.as_ref()?,
+            None => return None,
+        };
+        let (x, part_x) = shadow_offset(offset.0);
+        let (y, part_y) = shadow_offset(offset.1);
+        let part = (part_x, part_y);
+        let (tile, left, top) = if part == (0, 0) {
+            source.clone()
+        } else {
+            let mut last = self.shadow.borrow_mut();
+            let is_same =
+                |moved: &MovedShadow| (moved.part, moved.under_fill) == (part, under_fill);
+            if !last.as_ref().is_some_and(is_same) {
+                *last = None;
+            }
+            last.get_or_insert_with(|| MovedShadow {
+                part,
+                under_fill,
+                mask: ops::shift(source, part),
+            })
+            .mask
+            .clone()
+        };
+        Some((tile, left + x, top + y))
+    }
+}
+
+/// A shadow offset in whole pixels and the 64ths of a pixel left over, to the
+/// nearest eighth of a pixel as in libass.
+fn shadow_offset(offset: f32) -> (i32, u8) {
+    let eighths = ((offset * 64.0).round() as i32).saturating_add(3) >> 3;
+    (eighths >> 3, (eighths & 7) as u8 * 8)
+}
+
+std::thread_local! {
+    static RUN_MASKS: RefCell<HashMap<RunKey, Rc<RunMasks>>> = RefCell::new(HashMap::new());
+}
+
+/// The cached masks for `key`, if any.
+pub(super) fn cached(key: &RunKey) -> Option<Rc<RunMasks>> {
+    RUN_MASKS.with(|cache| cache.borrow().get(key).cloned())
+}
+
+/// Keep `masks` for `key`, dropping the whole cache first when it is full.
+pub(super) fn store(key: RunKey, masks: &Rc<RunMasks>) {
+    RUN_MASKS.with(|cache| {
+        let mut map = cache.borrow_mut();
+        if map.len() >= MAX_ENTRIES {
+            map.clear();
+        }
+        map.insert(key, Rc::clone(masks));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shadow_offset;
+
+    #[test]
+    fn a_shadow_offset_is_a_whole_number_of_eighths() {
+        for (offset, expected) in [
+            (0.0, (0, 0)),
+            (2.0, (2, 0)),
+            (2.5, (2, 32)),
+            (-0.25, (-1, 48)),
+            (0.0625, (0, 0)),
+            (0.08, (0, 8)),
+            (0.96, (1, 0)),
+            (-3.0, (-3, 0)),
+        ] {
+            assert_eq!(shadow_offset(offset), expected, "{offset}");
+        }
+    }
+}

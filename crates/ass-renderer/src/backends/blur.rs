@@ -4,19 +4,37 @@
 //! The sigma/`blur_scale` mapping is backend-agnostic (it mirrors libass's
 //! `blur_radius_scale`).
 
+use std::sync::Arc;
+
 use tiny_skia::Pixmap;
 
 use super::cascade_blur::gaussian_blur_in_place;
+use super::coverage::ops::{pad, Positioned};
+
+/// The standard deviation of a `\blur` with `radius` in screen pixels
+/// (libass's `blur_radius_scale`, `2 / sqrt(ln 256)`).
+pub(crate) fn blur_sigma(radius: f32) -> f32 {
+    radius * 2.0 / 256.0_f32.ln().sqrt()
+}
+
+/// `tile` softened by a `\blur` with `radius` in screen pixels, and grown by
+/// the three radii that the blur can spread.
+pub(crate) fn blur_tile(tile: Positioned, radius: f32) -> Positioned {
+    if radius <= 0.0 {
+        return tile;
+    }
+    let (mut tile, x, y) = pad(&tile, (radius * 3.0).ceil() as u32);
+    let (width, height) = (tile.width as usize, tile.height as usize);
+    let data = Arc::make_mut(&mut tile.data);
+    gaussian_blur_channels(data, width, height, 1, blur_sigma(radius));
+    (tile, x, y)
+}
 
 /// Apply a Gaussian blur of standard deviation `sigma` (screen pixels) to a
 /// pixmap, keeping its size.
 ///
-/// Callers map their source blur amount to `sigma`: a `\blur` of `b` at a
-/// frame/PlayRes ratio `s` becomes `sigma = b * s * 2/sqrt(ln 256)` (libass
-/// `blur_radius_scale`, ass_render.c:2539, where `restore_blur` returns the
-/// variance), so `\blur4` at a 1:1 render is sigma ~= 3.4px; `\be` edge
-/// softening uses a gentler factor. Callers leave an empty margin for the
-/// spread.
+/// [`blur_sigma`] gives the deviation of a `\blur`. Callers leave an empty
+/// margin for the spread.
 ///
 /// The pixmap holds premultiplied colour, so each channel is blurred as it
 /// is: a one-colour shape comes out as that colour times its blurred

@@ -42,10 +42,10 @@ pub struct CoverageTile {
 /// A positioned bitmap — the renderer's libass-`ASS_Image`-style output unit. A
 /// frame is a list of these; the caller (or [`composite_bitmap`]) blends them.
 ///
-/// The common case is `Coverage` (A8 + one colour): producing it from a cached
+/// Text and drawings are `Coverage` (A8 + one colour): producing it from a cached
 /// tile is an `Arc` clone, so geometry-static animated layers cost almost nothing
-/// per frame. Complex effects that mix colours within a layer (blur, swept
-/// karaoke, clip) are pre-composited into an `Rgba` tile.
+/// per frame. Raster layers and [`crate::pipeline::VectorData`] with a border mix
+/// colours and are `Rgba` tiles.
 #[derive(Clone)]
 pub enum RenderBitmap {
     /// An 8-bit coverage mask plus a single straight RGBA colour.

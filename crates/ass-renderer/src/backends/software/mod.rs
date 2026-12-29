@@ -5,6 +5,7 @@ use alloc::{boxed::Box, format, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{boxed::Box, vec::Vec};
 
+use crate::backends::coverage::{composite_bitmap, RenderBitmap};
 use crate::backends::{BackendFeature, BackendType, RenderBackend};
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline};
@@ -12,17 +13,10 @@ use crate::renderer::RenderContext;
 use crate::utils::{DirtyRegion, RenderError};
 use tiny_skia::Pixmap;
 
-mod cache;
 mod clip_masks;
-mod dirty;
-#[cfg(not(feature = "nostd"))]
 mod drawing_cache;
 mod text;
 mod vector;
-#[cfg(not(feature = "nostd"))]
-use cache::{DIRTY_BBOX, EMIT_SINK};
-#[cfg(not(feature = "nostd"))]
-use dirty::{clear_region, crop_pixmap};
 
 /// Software rendering backend using tiny-skia
 pub struct SoftwareBackend {
@@ -30,10 +24,6 @@ pub struct SoftwareBackend {
     /// Fonts of the last context drawn with
     fonts: FontSet,
     glyph_renderer: crate::pipeline::shaping::GlyphRenderer,
-    /// Reused scratch pixmap into which a vector-path layer is rendered when
-    /// collecting a bitmap list (`render_to_bitmaps`), then cropped to a tile.
-    #[cfg(not(feature = "nostd"))]
-    scratch: Pixmap,
     #[cfg(feature = "backend-metrics")]
     metrics: super::BackendMetrics,
 }
@@ -44,16 +34,10 @@ impl SoftwareBackend {
         let pixmap =
             Pixmap::new(context.width(), context.height()).ok_or(RenderError::InvalidDimensions)?;
 
-        #[cfg(not(feature = "nostd"))]
-        let scratch =
-            Pixmap::new(context.width(), context.height()).ok_or(RenderError::InvalidDimensions)?;
-
         Ok(Self {
             pixmap,
             fonts: context.fonts().clone(),
             glyph_renderer: crate::pipeline::shaping::GlyphRenderer::new(),
-            #[cfg(not(feature = "nostd"))]
-            scratch,
             #[cfg(feature = "backend-metrics")]
             metrics: super::BackendMetrics::new(),
         })
@@ -62,71 +46,16 @@ impl SoftwareBackend {
     /// Resize the backend pixmap
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
         self.pixmap = Pixmap::new(width, height).ok_or(RenderError::InvalidDimensions)?;
-        #[cfg(not(feature = "nostd"))]
-        {
-            self.scratch = Pixmap::new(width, height).ok_or(RenderError::InvalidDimensions)?;
-        }
         Ok(())
     }
 
-    /// Render layers into a positioned bitmap list (libass `ASS_Image` style)
-    /// instead of compositing into a frame buffer.
-    ///
-    /// Coverage-path layers emit cheap A8 [`RenderBitmap::Coverage`] tiles (an
-    /// `Arc` clone of the cached coverage); vector-path layers (blur, swept
-    /// karaoke, clip, drawings) are rendered into a scratch pixmap and cropped to
-    /// an [`RenderBitmap::Rgba`] tile. This skips the full-frame clear and the
-    /// final copy entirely — the caller (or a GPU) composites the list.
-    #[cfg(not(feature = "nostd"))]
-    fn render_to_bitmaps(
-        &mut self,
-        layers: &[IntermediateLayer],
-        context: &RenderContext,
-    ) -> Result<Vec<crate::backends::coverage::RenderBitmap>, RenderError> {
+    /// Match the frame to the size of `context` and draw with its fonts.
+    fn prepare(&mut self, context: &RenderContext) -> Result<(), RenderError> {
         if self.pixmap.width() != context.width() || self.pixmap.height() != context.height() {
             self.resize(context.width(), context.height())?;
         }
-
-        // The scratch starts (and stays) clear; only vector-path layers draw into
-        // it, after which it is cropped and cleared again. Coverage-path layers
-        // emit into the sink and never touch it — so we avoid a per-layer clear
-        // and full-frame scan, which would dwarf the bitmap emit.
-        self.scratch.fill(tiny_skia::Color::TRANSPARENT);
-        let mut out = Vec::new();
-        for layer in layers {
-            EMIT_SINK.with(|sink| *sink.borrow_mut() = Some(Vec::new()));
-            DIRTY_BBOX.with(|b| *b.borrow_mut() = None);
-            std::mem::swap(&mut self.pixmap, &mut self.scratch);
-            let result = self.composite_layer(layer, context);
-            std::mem::swap(&mut self.pixmap, &mut self.scratch);
-            result?;
-
-            let coverage = EMIT_SINK.with(|sink| sink.borrow_mut().take().unwrap_or_default());
-            if coverage.is_empty() {
-                // Vector / raster / drawing layer: it rendered into the scratch.
-                let hint = DIRTY_BBOX.with(|b| *b.borrow());
-                if let Some(bitmap) = crop_pixmap(&self.scratch, hint) {
-                    // Clear only the cropped extent (all non-zero pixels lie within
-                    // it) to restore a transparent scratch for the next layer,
-                    // rather than memset-ing the whole frame per drawing.
-                    if let crate::backends::coverage::RenderBitmap::Rgba {
-                        x,
-                        y,
-                        width,
-                        height,
-                        ..
-                    } = &bitmap
-                    {
-                        clear_region(&mut self.scratch, (*x, *y, *width, *height));
-                    }
-                    out.push(bitmap);
-                }
-            } else {
-                out.extend(coverage);
-            }
-        }
-        EMIT_SINK.with(|sink| *sink.borrow_mut() = None);
-        Ok(out)
+        self.use_fonts(context.fonts());
+        Ok(())
     }
 
     /// Draw with `fonts` from now on. Outlines are kept by font id, which
@@ -138,36 +67,31 @@ impl SoftwareBackend {
         }
     }
 
-    fn composite_layer(
+    /// The bitmaps of a layer in the order they are drawn, as libass lists its
+    /// `ASS_Image`s. Making one from a cached mask copies no pixels.
+    fn layer_bitmaps(
         &mut self,
         layer: &IntermediateLayer,
-        context: &RenderContext,
-    ) -> Result<(), RenderError> {
-        self.use_fonts(context.fonts());
+    ) -> Result<Vec<RenderBitmap>, RenderError> {
         match layer {
-            IntermediateLayer::Raster(raster_data) => {
-                self.draw_raster_layer(raster_data)?;
+            IntermediateLayer::Text(run) => self.run_bitmaps(run),
+            IntermediateLayer::Vector(drawing) => {
+                let frame = (self.pixmap.width(), self.pixmap.height());
+                Ok(vector::vector_bitmaps(drawing, frame))
             }
-            IntermediateLayer::Vector(path_data) => {
-                self.draw_vector_layer(path_data)?;
-            }
-            IntermediateLayer::Text(text_data) => {
-                self.draw_text_layer(text_data)?;
-            }
+            IntermediateLayer::Raster(image) => Ok(vec![vector::raster_bitmap(image)?]),
+        }
+    }
+
+    /// Blend a layer into the frame.
+    fn composite_layer(&mut self, layer: &IntermediateLayer) -> Result<(), RenderError> {
+        let (width, height) = (self.pixmap.width(), self.pixmap.height());
+        for bitmap in self.layer_bitmaps(layer)? {
+            composite_bitmap(self.pixmap.data_mut(), width, height, &bitmap);
         }
         Ok(())
     }
 }
-
-/// Per-layer composite colours: `(outline, shadow (colour + screen displacement),
-/// fill)`. Outline and shadow are `None` when absent.
-#[cfg(not(feature = "nostd"))]
-type LayerColors = (Option<[u8; 4]>, Option<([u8; 4], (i32, i32))>, [u8; 4]);
-
-/// Whether the border and the shadow keep the area under the fill:
-/// `(border, shadow)`, from [`crate::pipeline::TextData`].
-#[cfg(not(feature = "nostd"))]
-type UnderFill = (bool, bool);
 
 impl RenderBackend for SoftwareBackend {
     fn backend_type(&self) -> BackendType {
@@ -185,16 +109,12 @@ impl RenderBackend for SoftwareBackend {
     ) -> Result<Vec<u8>, RenderError> {
         // The backend persists across frames, so the per-glyph outline cache and
         // font-data cache in `glyph_renderer` (and the pixmap allocation) survive
-        // instead of being rebuilt each frame. Match the pixmap to the current
-        // context size, then clear and redraw.
-        if self.pixmap.width() != context.width() || self.pixmap.height() != context.height() {
-            self.resize(context.width(), context.height())?;
-        }
-
+        // instead of being rebuilt each frame.
+        self.prepare(context)?;
         self.pixmap.fill(tiny_skia::Color::TRANSPARENT);
 
         for layer in layers {
-            self.composite_layer(layer, context)?;
+            self.composite_layer(layer)?;
         }
 
         Ok(self.pixmap.data().to_vec())
@@ -204,8 +124,13 @@ impl RenderBackend for SoftwareBackend {
         &mut self,
         layers: &[IntermediateLayer],
         context: &RenderContext,
-    ) -> Result<Vec<crate::backends::coverage::RenderBitmap>, RenderError> {
-        self.render_to_bitmaps(layers, context)
+    ) -> Result<Vec<RenderBitmap>, RenderError> {
+        self.prepare(context)?;
+        let mut bitmaps = Vec::with_capacity(layers.len() * 3);
+        for layer in layers {
+            bitmaps.append(&mut self.layer_bitmaps(layer)?);
+        }
+        Ok(bitmaps)
     }
 
     fn composite_layers_incremental(
@@ -215,9 +140,7 @@ impl RenderBackend for SoftwareBackend {
         previous_frame: &[u8],
         context: &RenderContext,
     ) -> Result<Vec<u8>, RenderError> {
-        if self.pixmap.width() != context.width() || self.pixmap.height() != context.height() {
-            self.resize(context.width(), context.height())?;
-        }
+        self.prepare(context)?;
 
         // Seed from the previous frame, then redraw only the dirty regions.
         if previous_frame.len() == self.pixmap.data().len() {
@@ -235,7 +158,7 @@ impl RenderBackend for SoftwareBackend {
             // Composite layers within this region
             for layer in layers {
                 if layer.intersects_region(region) {
-                    self.composite_layer(layer, context)?;
+                    self.composite_layer(layer)?;
                 }
             }
         }
