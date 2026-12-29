@@ -229,6 +229,7 @@ impl super::SoftwarePipeline {
                 // Resolve colours, alpha overrides, and fade for this run.
                 let RunColors {
                     fill: color,
+                    unsung,
                     outline: outline_color,
                     shadow: shadow_color,
                     border_under_fill,
@@ -278,13 +279,9 @@ impl super::SoftwarePipeline {
                 }
                 Self::fit_effects_to_drawing(&mut layer, (font_scale_x, font_scale_y));
 
-                // Unsung syllables use the secondary colour. `\2c` overrides are
-                // 6-digit (no alpha), so inherit alpha from the style default.
-                let mut secondary = tags.colors.secondary.unwrap_or(defaults.secondary_color);
-                secondary[3] = defaults.secondary_color[3];
                 let karaoke = tags.karaoke.and_then(|run| {
                     let now_ms = i64::from(time_cs.saturating_sub(start_cs)) * 10;
-                    karaoke_effect(run, now_ms, secondary)
+                    karaoke_effect(run, now_ms, unsung)
                 });
                 layer.effects.extend(karaoke);
 

@@ -1,0 +1,67 @@
+//! How karaoke text is coloured before and while it is sung, as in libass
+//! (`render_text` and `ass_process_karaoke_effects`).
+#![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
+
+use ass_core::parser::Script;
+use ass_renderer::backends::BackendType;
+use ass_renderer::renderer::{RenderContext, Renderer};
+
+const WIDTH: usize = 640;
+
+/// Render an event of ten seconds at `time_cs`: green when sung and red
+/// before, with a blue border of 6 and a shadow of 6 in the same blue.
+fn render(text: &str, time_cs: u32) -> Vec<u8> {
+    let script = format!(
+        "[Script Info]\nPlayResX: 640\nPlayResY: 360\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,90,&H0000FF00,&H000000FF,&H00FF0000,&H00FF0000,0,0,0,0,100,100,0,0,1,6,6,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
+    );
+    let script = Script::parse(&script).expect("parse");
+    Renderer::new(BackendType::Software, RenderContext::new(WIDTH as u32, 360))
+        .expect("renderer")
+        .render_frame(&script, time_cs)
+        .expect("render")
+        .data()
+        .to_vec()
+}
+
+/// The first and last column where `channel` is strong and the others weak.
+fn columns(frame: &[u8], channel: usize) -> Option<(usize, usize)> {
+    let is_pure = |px: &[u8]| {
+        (0..3).all(|c| (px[c] > 200) == (c == channel) && (px[c] < 40) != (c == channel))
+    };
+    let found = || {
+        frame
+            .chunks_exact(4)
+            .enumerate()
+            .filter(|(_, px)| is_pure(px))
+            .map(|(i, _)| i % WIDTH)
+    };
+    Some((found().min()?, found().max()?))
+}
+
+const RED: usize = 0;
+const GREEN: usize = 1;
+const BLUE: usize = 2;
+
+/// Text that is not sung yet at the start of the event.
+fn unsung(tags: &str) -> Vec<u8> {
+    render(&format!(r"{{{tags}\kt500\k10}}Text"), 0)
+}
+
+#[test]
+fn unsung_text_has_the_secondary_alpha() {
+    let as_primary = |alpha| {
+        render(
+            &format!(r"{{\1c&H0000FF&\1a&H{alpha}&\2a&H{alpha}&}}Text"),
+            0,
+        )
+    };
+    assert!(unsung(r"\2a&H60&\1a&H60&") == as_primary("60"));
+    assert!(unsung(r"\alpha&HFF&") == render(r"{\alpha&HFF&}Text", 0));
+}
+
+#[test]
+fn unsung_text_fades() {
+    let faded = r"\fade(128,128,128,0,0,0,0)";
+    let red = render(&format!(r"{{\1c&H0000FF&{faded}}}Text"), 0);
+    assert!(unsung(faded) == red);
+}

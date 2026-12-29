@@ -74,6 +74,8 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
 /// the fill.
 pub(super) struct RunColors {
     pub(super) fill: [u8; 4],
+    /// The fill of karaoke text that is not sung yet.
+    pub(super) unsung: [u8; 4],
     pub(super) outline: [u8; 4],
     pub(super) shadow: [u8; 4],
     pub(super) border_under_fill: bool,
@@ -97,8 +99,8 @@ pub(super) fn run_palette(tags: &ProcessedTags, defaults: &TextDefaults) -> [[u8
     })
 }
 
-/// Resolve the primary, outline, and shadow colours for a run, applying the
-/// `\1a`/`\3a`/`\4a` alpha overrides and any `\fad`/`\fade` effect.
+/// Resolve the colours of a run, applying the
+/// alpha overrides and any `\fad`/`\fade` effect.
 ///
 /// Like libass, the border keeps the area under the fill only while the
 /// primary and secondary colours are opaque and no fade is in progress, and
@@ -111,9 +113,9 @@ pub(super) fn resolve_run_colors(
 ) -> RunColors {
     let event = ctx.event;
     let time_cs = ctx.time_cs;
-    let [mut color, secondary, mut outline_color, mut shadow_color] = run_palette(tags, defaults);
-    let fill_opaque = color[3] == 255 && secondary[3] == 255;
-    let shadow_under_fill = color[3] != 0
+    let mut palette = run_palette(tags, defaults);
+    let fill_opaque = palette[0][3] == 255 && palette[1][3] == 255;
+    let shadow_under_fill = palette[0][3] != 0
         || tags
             .karaoke
             .and_then(|karaoke| karaoke.style)
@@ -175,19 +177,19 @@ pub(super) fn resolve_run_colors(
             }
         };
 
-        // Apply fade to all color components (primary, outline, shadow)
         let fade_factor = fade_alpha / 255.0;
         fading = fade_alpha < 255.0;
-
-        color[3] = (color[3] as f32 * fade_factor) as u8;
-        outline_color[3] = (outline_color[3] as f32 * fade_factor) as u8;
-        shadow_color[3] = (shadow_color[3] as f32 * fade_factor) as u8;
+        for color in &mut palette {
+            color[3] = (color[3] as f32 * fade_factor) as u8;
+        }
     }
 
+    let [fill, unsung, outline, shadow] = palette;
     RunColors {
-        fill: color,
-        outline: outline_color,
-        shadow: shadow_color,
+        fill,
+        unsung,
+        outline,
+        shadow,
         border_under_fill: fill_opaque && !fading,
         shadow_under_fill,
     }

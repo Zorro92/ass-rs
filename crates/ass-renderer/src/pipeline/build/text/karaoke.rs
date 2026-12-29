@@ -56,12 +56,8 @@ fn same_effect(a: KaraokeStyle, b: KaraokeStyle) -> bool {
 }
 
 /// The effect of a run timed by [`KaraokeClock`], `now_ms` after the event's
-/// start. Text that is not sung yet has the `secondary` colour.
-pub(super) fn karaoke_effect(
-    run: KaraokeData,
-    now_ms: i64,
-    secondary: [u8; 4],
-) -> Option<TextEffect> {
+/// start. Text that is not sung yet has the colour `unsung`.
+pub(super) fn karaoke_effect(run: KaraokeData, now_ms: i64, unsung: [u8; 4]) -> Option<TextEffect> {
     let style = run.style?;
     let elapsed = now_ms - i64::from(run.skip_ms);
     let duration = if style.sweeps() { run.duration_ms } else { 0 };
@@ -80,6 +76,6 @@ pub(super) fn karaoke_effect(
             KaraokeStyle::Outline => 2,
             KaraokeStyle::Sweep => 3,
         },
-        secondary,
+        secondary: unsung,
     })
 }
