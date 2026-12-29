@@ -21,6 +21,7 @@ mod ink;
 mod legacy_layout;
 mod mark_position;
 mod outline;
+mod placed_outline;
 mod run_width;
 mod shape;
 mod shape_style;
