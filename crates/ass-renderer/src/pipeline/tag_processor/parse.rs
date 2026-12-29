@@ -72,12 +72,6 @@ pub(super) fn strip_to_ampersand_hex(args: &str) -> &str {
     args
 }
 
-/// Parse color arguments from ASS color tags
-pub fn parse_color(args: &str) -> Option<[u8; 4]> {
-    // Use ass-core's color parsing
-    ass_core::utils::parse_bgr_color(strip_to_ampersand_hex(args)).ok()
-}
-
 /// Parse rectangular clip arguments from an ASS `\clip`/`\iclip` tag
 /// (`(x1,y1,x2,y2)`). Vector (drawing) clips are not handled here.
 pub fn parse_clip_args(args: &str) -> Option<ClipData> {

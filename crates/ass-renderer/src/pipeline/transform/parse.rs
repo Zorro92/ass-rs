@@ -6,7 +6,7 @@ use alloc::{string::String, vec::Vec};
 use std::{string::String, vec::Vec};
 
 use super::AnimatableTag;
-use crate::pipeline::tag_processor::parse_ass_alpha;
+use crate::pipeline::tag_processor::{parse_ass_alpha, parse_color};
 
 /// Apply acceleration curve to linear progress
 ///
@@ -109,10 +109,10 @@ fn create_animatable_tag(name: &str, args: &str) -> Option<AnimatableTag> {
         "fry" => args.parse::<f32>().ok().map(AnimatableTag::FontRotationY),
         "fax" => args.parse::<f32>().ok().map(AnimatableTag::ShearX),
         "fay" => args.parse::<f32>().ok().map(AnimatableTag::ShearY),
-        "c" | "1c" => parse_color_arg(args).map(AnimatableTag::PrimaryColor),
-        "2c" => parse_color_arg(args).map(AnimatableTag::SecondaryColor),
-        "3c" => parse_color_arg(args).map(AnimatableTag::OutlineColor),
-        "4c" => parse_color_arg(args).map(AnimatableTag::ShadowColor),
+        "c" | "1c" => parse_color(args).map(AnimatableTag::PrimaryColor),
+        "2c" => parse_color(args).map(AnimatableTag::SecondaryColor),
+        "3c" => parse_color(args).map(AnimatableTag::OutlineColor),
+        "4c" => parse_color(args).map(AnimatableTag::ShadowColor),
         "alpha" => parse_ass_alpha(args).map(AnimatableTag::Alpha),
         "1a" => parse_ass_alpha(args).map(AnimatableTag::PrimaryAlpha),
         "2a" => parse_ass_alpha(args).map(AnimatableTag::SecondaryAlpha),
@@ -124,8 +124,4 @@ fn create_animatable_tag(name: &str, args: &str) -> Option<AnimatableTag> {
         "be" => args.parse::<f32>().ok().map(AnimatableTag::BlurEdges),
         _ => None,
     }
-}
-
-fn parse_color_arg(args: &str) -> Option<[u8; 4]> {
-    ass_core::utils::parse_bgr_color(args).ok()
 }
