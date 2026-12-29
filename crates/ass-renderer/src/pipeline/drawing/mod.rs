@@ -1,9 +1,11 @@
 //! Drawing command processing module
 
 mod parse;
+mod shape;
 mod spline;
 
 pub use parse::parse_draw_commands;
+pub use shape::DrawingShape;
 use spline::spline_to_bezier;
 
 use crate::utils::RenderError;
@@ -52,65 +54,86 @@ pub fn process_drawing_commands(commands: &str) -> Result<Option<Path>, RenderEr
     }
 
     let mut builder = PathBuilder::new();
-    let mut _current_pos = (0.0, 0.0);
-
+    let mut started = false;
     for cmd in draw_commands {
-        match cmd {
-            DrawCommand::MoveTo { x, y } => {
-                builder.move_to(x, y);
-                _current_pos = (x, y);
-            }
-            DrawCommand::MoveToNoDraw { x, y } => {
-                builder.move_to(x, y);
-                _current_pos = (x, y);
-            }
-            DrawCommand::LineTo { x, y } => {
-                builder.line_to(x, y);
-                _current_pos = (x, y);
-            }
-            DrawCommand::BezierTo {
-                x1,
-                y1,
-                x2,
-                y2,
-                x3,
-                y3,
-            } => {
-                builder.cubic_to(x1, y1, x2, y2, x3, y3);
-                _current_pos = (x3, y3);
-            }
-            DrawCommand::Spline { ref points } => {
-                // Convert B-spline to Bezier curves
-                if points.len() >= 3 {
-                    let beziers = spline_to_bezier(points, false);
-                    for (c1, c2, end) in beziers {
-                        builder.cubic_to(c1.0, c1.1, c2.0, c2.1, end.0, end.1);
-                        _current_pos = end;
-                    }
-                }
-            }
-            DrawCommand::ExtendSpline { ref points } => {
-                // Extended B-spline with additional control
-                if points.len() >= 3 {
-                    let beziers = spline_to_bezier(points, true);
-                    for (c1, c2, end) in beziers {
-                        builder.cubic_to(c1.0, c1.1, c2.0, c2.1, end.0, end.1);
-                        _current_pos = end;
-                    }
-                }
-            }
-            DrawCommand::ClosePath => {
+        started = add_draw_command(&mut builder, cmd, started);
+    }
+    if started {
+        builder.close();
+    }
+    Ok(builder.finish())
+}
+
+/// Add one command to `builder`, given whether a contour is `started`, and
+/// return whether one is open afterwards. As in libass, `m` closes the open
+/// contour, `n` moves only while no contour is open, and the last contour is
+/// closed by the caller, so a border goes all the way round each contour.
+fn add_draw_command(builder: &mut PathBuilder, cmd: DrawCommand, started: bool) -> bool {
+    match cmd {
+        DrawCommand::MoveTo { x, y } => {
+            if started {
                 builder.close();
             }
+            builder.move_to(x, y);
+            false
+        }
+        DrawCommand::MoveToNoDraw { x, y } => {
+            if !started {
+                builder.move_to(x, y);
+            }
+            started
+        }
+        DrawCommand::LineTo { x, y } => {
+            builder.line_to(x, y);
+            true
+        }
+        DrawCommand::BezierTo {
+            x1,
+            y1,
+            x2,
+            y2,
+            x3,
+            y3,
+        } => {
+            builder.cubic_to(x1, y1, x2, y2, x3, y3);
+            true
+        }
+        DrawCommand::Spline { ref points } | DrawCommand::ExtendSpline { ref points } => {
+            let extended = matches!(cmd, DrawCommand::ExtendSpline { .. });
+            if points.len() < 3 {
+                return started;
+            }
+            for (c1, c2, end) in spline_to_bezier(points, extended) {
+                builder.cubic_to(c1.0, c1.1, c2.0, c2.1, end.0, end.1);
+            }
+            true
+        }
+        DrawCommand::ClosePath => {
+            builder.close();
+            false
         }
     }
-
-    Ok(builder.finish())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn closes(commands: &str) -> usize {
+        process_drawing_commands(commands)
+            .expect("ok")
+            .expect("some path")
+            .segments()
+            .filter(|segment| matches!(segment, tiny_skia::PathSegment::Close))
+            .count()
+    }
+
+    #[test]
+    fn every_contour_is_closed_as_in_libass() {
+        assert_eq!(closes("m 0 0 l 100 0 100 100 0 100"), 1);
+        assert_eq!(closes("m 0 0 l 10 0 10 10 m 20 20 l 30 20 30 30"), 2);
+        assert_eq!(closes("m 0 0 l 10 0 n 50 50 l 10 10"), 1);
+    }
 
     #[test]
     fn plain_drawing_parses() {
