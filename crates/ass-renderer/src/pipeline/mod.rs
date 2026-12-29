@@ -258,8 +258,10 @@ pub enum TextEffect {
     /// (a whole number, 1 to 127). Like `\blur`, it softens the border and
     /// shadow, and the fill only when the text has no border.
     EdgeBlur { radius: f32 },
-    /// Karaoke effect. `secondary` is the not-yet-sung (secondary) colour;
-    /// the sung colour is the layer's primary `color`.
+    /// Karaoke effect. The left part of the run, as wide as `progress` (0 to 1)
+    /// of it, has the layer's `color` and the rest `secondary`: the sung and
+    /// the unsung colour, or the other way round for text that reads from
+    /// the right.
     Karaoke {
         progress: f32,
         style: u8,

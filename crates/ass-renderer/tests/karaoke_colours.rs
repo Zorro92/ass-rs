@@ -139,3 +139,32 @@ fn sung_text_has_no_trace_of_the_unsung_colour() {
         assert!(!pixels.any(|(i, px)| sung(i) && px[0] > 8), "{tags}");
     }
 }
+
+/// Text turned by more than 90 and less than 270 degrees sweeps from right to
+/// left, along its reading direction. libass compares the angle as it is.
+#[test]
+fn a_sweep_of_text_that_is_upside_down_runs_from_the_right() {
+    let sides = |tags: &str| {
+        let frame = render(&format!(r"{{{tags}\kf100}}HHHHH"), 30);
+        let green = columns(&frame, GREEN).expect("sung text");
+        (green, columns(&frame, RED).expect("unsung text"))
+    };
+    for tags in [
+        r"\frz180",
+        r"\frz135",
+        r"\frz540",
+        r"\frz180\blur0.6",
+        r"\frz180\u1",
+    ] {
+        let (sung, unsung) = sides(tags);
+        assert!(unsung.1 <= sung.0, "{tags}: {sung:?} {unsung:?}");
+        assert!(
+            unsung.1 - unsung.0 > sung.1 - sung.0,
+            "{tags}: 30 % is sung"
+        );
+    }
+    for tags in [r"\frz0", r"\frz45", r"\frz-180", r"\frz315"] {
+        let (sung, unsung) = sides(tags);
+        assert!(sung.1 <= unsung.0, "{tags}: {sung:?} {unsung:?}");
+    }
+}

@@ -229,7 +229,8 @@ impl super::SoftwarePipeline {
                 let mut colors = resolve_run_colors(&tags, &defaults, &run_ctx);
                 let karaoke = tags.karaoke.and_then(|run| {
                     let now_ms = i64::from(time_cs.saturating_sub(start_cs)) * 10;
-                    karaoke_effect(run, now_ms, &mut colors)
+                    let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
+                    karaoke_effect(run, now_ms, rotation_z, &mut colors)
                 });
 
                 // As in libass, letter spacing does not apply to drawings.

@@ -58,10 +58,12 @@ fn same_effect(a: KaraokeStyle, b: KaraokeStyle) -> bool {
 
 /// The effect of a run timed by [`KaraokeClock`], `now_ms` after the event's
 /// start. Text that is not sung yet has the `unsung` colour of `colors`, and
-/// with `\ko` no border.
+/// with `\ko` no border. A sweep goes from left to right, so for text turned by
+/// `\frz` to read from the right, `colors` change places and it goes backwards.
 pub(super) fn karaoke_effect(
     run: KaraokeData,
     now_ms: i64,
+    rotation_z: f32,
     colors: &mut RunColors,
 ) -> Option<TextEffect> {
     let style = run.style?;
@@ -72,7 +74,14 @@ pub(super) fn karaoke_effect(
     } else if elapsed >= i64::from(duration) {
         1.0
     } else {
-        elapsed as f32 / duration as f32
+        let sung = elapsed as f32 / duration as f32;
+        let turned = rotation_z % 360.0;
+        if turned > 90.0 && turned < 270.0 {
+            core::mem::swap(&mut colors.fill, &mut colors.unsung);
+            1.0 - sung
+        } else {
+            sung
+        }
     };
     if style == KaraokeStyle::Outline && progress == 0.0 {
         colors.outline[3] = 0;
