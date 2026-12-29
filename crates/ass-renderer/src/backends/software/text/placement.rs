@@ -1,16 +1,20 @@
 //! Where a run's glyphs go around its anchor, the pen's start on the baseline:
 //! they are stretched by `\fscx`, which is where the border grows, and then
 //! turned by `\fax`/`\fay` and `\frz` as an affine transform and by `\frx` and
-//! `\fry` as a projection. Of the anchor's own place on the screen only the
-//! part of a pixel counts, in eighths as in libass, so a run that moves comes
-//! back to the same placements.
+//! `\fry` as a projection.
+//!
+//! As in libass (`quantize_transform`), the middle of the run's first glyph is
+//! moved to the nearest eighth of a pixel on the screen, and the other glyphs
+//! are whole eighths away from it. So of the place on the screen only the part
+//! of a pixel counts, and a run that moves comes back to the same placements.
 
 use tiny_skia::{Path, Point, Transform};
 
-use crate::backends::geometry::{merge_transformed, run_shear};
-use crate::pipeline::shaping::ShapedText;
+use crate::backends::geometry::run_shear;
+use crate::pipeline::shaping::{PlacedOutline, ShapedText};
 
 use super::effects::{Rotation, RunEffects};
+use super::eighths::{nearest_eighth, split_pixel, way_to_eighth, FirstGlyph};
 use super::tilt::Tilt;
 
 /// How far from its middle the edges of a glyph can lie for libass to draw it,
@@ -22,90 +26,158 @@ pub(super) const REACH: f32 = 125_000.0;
 /// pixels from the frame's corner, where no glyph within `REACH` shows.
 const FARTHEST: f32 = 16_777_216.0;
 
+/// The least area that a square pixel of a run covers on the screen for its
+/// glyphs to be moved to whole eighths: a run seen edge-on has no place to
+/// move them to.
+const LEAST_AREA: f32 = 0.01;
+
 /// The way from a run's shaped glyphs to their shapes around the pixel that
 /// the anchor lies in.
 #[derive(Clone, Copy)]
 pub(super) struct Placement {
     /// The pixel.
     pub(super) pixel: (i32, i32),
+    /// The way from the pixel to the anchor, less than a pixel each way.
+    part: (f32, f32),
     /// How much wider the glyphs are drawn, before the rest.
     stretch: f32,
+    /// The turn about the anchor in the plane of the picture.
     flat: Transform,
     tilt: Option<Tilt>,
+    first: FirstGlyph,
 }
 
 /// A [`Placement`] without its pixel, as bits.
-pub(super) type PlacementKey = ([u32; 7], Option<[u32; 4]>);
-
-/// The pixel that `position` lies in, rounded to an eighth of a pixel, and how
-/// far into it.
-fn split_pixel(position: f32) -> (i32, f32) {
-    let eighths = (position * 8.0).round() as i32;
-    (eighths >> 3, (eighths & 7) as f32 / 8.0)
-}
+pub(super) type PlacementKey = ([u32; 9], Option<[u32; 4]>);
 
 impl Placement {
-    /// The placement of a run with its anchor at `anchor` on the screen. A
-    /// rotation without an origin turns the run about its own middle.
-    pub(super) fn new(run: &RunEffects, shaped: &ShapedText, anchor: (f32, f32)) -> Self {
-        let ((column, right), (row, down)) = (split_pixel(anchor.0), split_pixel(anchor.1));
-        let pixel = (column, row);
+    /// The placement of a run with its anchor at `anchor` on the screen, whose
+    /// `first` glyph is this one. A rotation without an origin turns the run
+    /// about its own middle.
+    pub(super) fn new(
+        run: &RunEffects,
+        shaped: &ShapedText,
+        anchor: (f32, f32),
+        first: Option<&PlacedOutline>,
+    ) -> Self {
         let stretch = run.stretch;
         let (fax, fay) = run.shear;
-        let sheared =
-            run_shear(fax * stretch, fay / stretch, shaped.ascent).post_translate(right, down);
-        let Some(Rotation { x, y, z, origin }) = run.rotation else {
-            return Self {
-                pixel,
-                stretch,
-                flat: sheared,
-                tilt: None,
-            };
-        };
-        let (x_off, y_off) = origin.map_or(
-            (shaped.width / 2.0, shaped.height / 2.0 - shaped.baseline),
-            |(x, y)| (x - anchor.0, y - anchor.1),
-        );
-        let centre = (x_off + right, y_off + down);
-        let flat = if z == 0.0 {
-            sheared
-        } else {
-            sheared.post_concat(Transform::from_rotate_at(-z, centre.0, centre.1))
-        };
-        Self {
-            pixel,
+        let mut placement = Self {
+            pixel: (0, 0),
+            part: (0.0, 0.0),
             stretch,
-            flat,
-            tilt: Tilt::new(x, y, centre),
+            flat: run_shear(fax * stretch, fay / stretch, shaped.ascent),
+            tilt: None,
+            first: first.map_or_else(FirstGlyph::default, FirstGlyph::new),
+        };
+        if let Some(Rotation { x, y, z, origin }) = run.rotation {
+            let centre = origin.map_or(
+                (shaped.width / 2.0, shaped.height / 2.0 - shaped.baseline),
+                |(x, y)| (x - anchor.0, y - anchor.1),
+            );
+            if z != 0.0 {
+                let turn = Transform::from_rotate_at(-z, centre.0, centre.1);
+                placement.flat = placement.flat.post_concat(turn);
+            }
+            placement.tilt = Tilt::new(x, y, centre);
         }
+        placement.move_to(anchor);
+        placement
     }
 
-    /// The run's glyphs as one outline of the width they are drawn with, or
-    /// `None` when there is nothing to draw. Glyphs beyond libass's limits are
-    /// left out.
-    pub(super) fn stretched(&self, glyphs: &[Path]) -> Option<Path> {
-        if self.stretch == 0.0 {
-            return None;
-        }
-        let within_limits = glyphs.iter().filter(|glyph| self.is_within_limits(glyph));
-        merge_transformed(within_limits, Transform::from_scale(self.stretch, 1.0))
-    }
-
-    /// Whether libass draws `glyph` at this size. The place on the screen does
-    /// not count, as masks are kept without it.
-    fn is_within_limits(&self, glyph: &Path) -> bool {
-        let bounds = glyph.bounds();
-        let middle = |from: f32, to: f32| from / 2.0 + to / 2.0;
-        let mut centre = Point::from_xy(
-            middle(bounds.left(), bounds.right()) * self.stretch,
-            middle(bounds.top(), bounds.bottom()),
+    /// Put the anchor at `anchor`, or next to it for the first glyph to be at
+    /// a whole eighth of a pixel.
+    fn move_to(&mut self, anchor: (f32, f32)) {
+        let FirstGlyph { pen, middle, .. } = self.first;
+        let first = self.on_screen(self.stretched_point(pen + middle));
+        let eighths = (
+            nearest_eighth(anchor.0, first.x),
+            nearest_eighth(anchor.1, first.y),
         );
-        self.flat.map_point(&mut centre);
+        let (column, right) = split_pixel(eighths.0, first.x);
+        let (row, down) = split_pixel(eighths.1, first.y);
+        self.pixel = (column, row);
+        self.part = (right, down);
+        self.first.eighths = (eighths.0 & 7, eighths.1 & 7);
+    }
+
+    fn stretched_point(&self, point: Point) -> Point {
+        Point::from_xy(point.x * self.stretch, point.y)
+    }
+
+    /// Where a point of the stretched run is on the screen, from the anchor.
+    fn on_screen(&self, point: Point) -> Point {
+        let flat = self.turned_flat(point);
+        self.tilt.as_ref().map_or(flat, |tilt| tilt.point(flat))
+    }
+
+    fn turned_flat(&self, mut point: Point) -> Point {
+        self.flat.map_point(&mut point);
+        point
+    }
+
+    /// The run's `glyphs` with the width they are drawn with, each where it is
+    /// before the run is turned. Glyphs beyond libass's limits are left out.
+    pub(super) fn stretched(&self, glyphs: &[PlacedOutline]) -> Vec<PlacedOutline> {
+        let widen = Transform::from_scale(self.stretch, 1.0);
+        let stretched = |glyph: &PlacedOutline| {
+            let middle = self.stretched_point(glyph.pen + glyph.middle());
+            if self.stretch == 0.0 || !self.is_within_limits(&glyph.path, middle) {
+                return None;
+            }
+            Some(PlacedOutline {
+                path: glyph.path.clone().transform(widen)?,
+                pen: self.stretched_point(glyph.pen) + self.nudge(glyph, middle),
+            })
+        };
+        glyphs.iter().filter_map(stretched).collect()
+    }
+
+    /// How far to move `glyph`, whose middle is `middle`, before the run is
+    /// turned for it to be whole eighths of a pixel from the first glyph on
+    /// the screen.
+    fn nudge(&self, glyph: &PlacedOutline, middle: Point) -> Point {
+        let along = |step: Point| -> Point {
+            match &self.tilt {
+                Some(_) => self.on_screen(middle + step) - self.on_screen(middle),
+                None => self.turned_flat(step) - self.turned_flat(Point::zero()),
+            }
+        };
+        let right = along(Point::from_xy(1.0, 0.0));
+        let down = along(Point::from_xy(0.0, 1.0));
+        let from_first = match &self.tilt {
+            Some(_) => {
+                let first = self.first.pen + self.first.middle;
+                self.on_screen(middle) - self.on_screen(self.stretched_point(first))
+            }
+            None => {
+                let way = (glyph.pen - self.first.pen) + (glyph.middle() - self.first.middle);
+                self.turned_flat(self.stretched_point(way)) - self.turned_flat(Point::zero())
+            }
+        };
+        let x = way_to_eighth(from_first.x, self.first.eighths.0);
+        let y = way_to_eighth(from_first.y, self.first.eighths.1);
+        let area = right.x * down.y - down.x * right.y;
+        if area.abs() < LEAST_AREA {
+            return Point::zero();
+        }
+        Point::from_xy(
+            (x * down.y - y * down.x) / area,
+            (y * right.x - x * right.y) / area,
+        )
+    }
+
+    /// Whether libass draws a glyph with `outline`, whose middle is `centre`,
+    /// at this size. The place on the screen does not count, as masks are kept
+    /// without it.
+    fn is_within_limits(&self, outline: &Path, centre: Point) -> bool {
+        let centre = self.turned_flat(centre);
         let seen = match &self.tilt {
             Some(tilt) => tilt.in_view(centre),
             None => Some(centre),
         };
         let is_near = |Point { x, y }| x.abs().max(y.abs()) < FARTHEST;
+        let bounds = outline.bounds();
         let across = bounds.width() / 2.0 * self.stretch + 1.0;
         let down = bounds.height() / 2.0 + 1.0;
         let Transform { sx, ky, kx, sy, .. } = self.flat;
@@ -115,12 +187,15 @@ impl Placement {
         is_small && seen.is_some_and(is_near)
     }
 
-    /// The outline of stretched glyphs, or of their border, around the pixel.
+    /// The outline of the stretched glyphs, or of their borders, around the
+    /// pixel.
     pub(super) fn turned(&self, outline: Path) -> Option<Path> {
-        let flat = outline.transform(self.flat)?;
+        let (right, down) = self.part;
         match &self.tilt {
-            Some(tilt) => tilt.path(&flat),
-            None => Some(flat),
+            Some(tilt) => tilt
+                .path(&outline.transform(self.flat)?)?
+                .transform(Transform::from_translate(right, down)),
+            None => outline.transform(self.flat.post_translate(right, down)),
         }
     }
 
@@ -134,7 +209,8 @@ impl Placement {
             tx,
             ty,
         } = self.flat;
-        let flat = [self.stretch, sx, kx, ky, sy, tx, ty];
-        (flat.map(f32::to_bits), self.tilt.as_ref().map(Tilt::key))
+        let (right, down) = self.part;
+        let place = [self.stretch, sx, kx, ky, sy, tx, ty, right, down];
+        (place.map(f32::to_bits), self.tilt.as_ref().map(Tilt::key))
     }
 }

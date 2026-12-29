@@ -1,5 +1,6 @@
-//! Text and drawings stand at the nearest eighth of a pixel, as in libass
-//! (`quantize_transform`), so slow movement is smooth.
+//! The middle of a run's first letter, or of its drawing, stands at the nearest
+//! eighth of a pixel and the other letters whole eighths away from it, as in
+//! libass (`quantize_transform`), so slow movement is smooth.
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
@@ -54,6 +55,34 @@ fn the_place_is_rounded_to_an_eighth() {
     assert_eq!(sides(r"\pos(100.05,50)"), sides(r"\pos(100,50)"));
     assert_eq!(sides(r"\pos(100.1,50)"), sides(r"\pos(100.125,50)"));
     assert_ne!(sides(r"\pos(100.1,50)"), sides(r"\pos(100,50)"));
+}
+
+/// The square is an eighth of a pixel wider than ten, so its middle lies
+/// between two eighths, of which the even one is taken.
+#[test]
+fn the_middle_is_rounded_and_not_the_edge() {
+    let frame = render(r"{\an7\pos(100,50)\p4}m 0 0 l 81 0 81 160 0 160", 0);
+    let edges = [99, 100, 109, 110].map(|x| alpha(&frame, x, 60));
+    assert_eq!(edges, [16, 255, 255, 16]);
+}
+
+/// The left edges of equal letters differ by whole eighths of a pixel, though
+/// the letters are as wide as the font says.
+#[test]
+fn letters_are_whole_eighths_apart() {
+    let frame = render(r"{\an7\fs37\pos(10.3,50)}HHHHHHHHHH", 0);
+    let row: Vec<u8> = (0..W).map(|x| alpha(&frame, x, 65)).collect();
+    let edges: Vec<f32> = (1..W - 1)
+        .filter(|&x| row[x - 1] == 0 && row[x] > 0 && row[x + 1] == 255)
+        .map(|x| f32::from(row[x]) / 255.0 * 8.0)
+        .collect();
+    assert_eq!(edges.len(), 20, "two stems for each letter: {edges:?}");
+    for stem in 0..2 {
+        for letter in 1..10 {
+            let steps = edges[2 * letter + stem] - edges[stem];
+            assert!((steps - steps.round()).abs() < 0.07, "{edges:?}");
+        }
+    }
 }
 
 #[test]

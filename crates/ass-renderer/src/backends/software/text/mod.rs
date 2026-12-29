@@ -7,15 +7,19 @@
 
 use std::rc::Rc;
 
+use tiny_skia::Point;
+
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
-use crate::pipeline::shaping::{shape_text_cached, ShapeStyle, ShapedText};
+use crate::pipeline::drawing::DrawingShape;
+use crate::pipeline::shaping::{shape_text_cached, PlacedOutline, ShapeStyle, ShapedText};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::RenderError;
 
 use super::clip_masks::clip_mask;
 
 mod effects;
+mod eighths;
 mod passes;
 mod placement;
 mod run_masks;
@@ -38,7 +42,8 @@ impl super::SoftwareBackend {
         let run = RunEffects::of(data);
         let shaped = self.shaped_run(data, &run)?;
         let baseline = data.y + shaped.baseline;
-        let placement = Placement::new(&run, &shaped, (data.x, baseline));
+        let first = self.first_outline(data, &shaped)?;
+        let placement = Placement::new(&run, &shaped, (data.x, baseline), first.as_ref());
         let masks = self.run_masks(data, &run, &shaped, &placement)?;
 
         let pixel = placement.pixel;
@@ -92,6 +97,23 @@ impl super::SoftwareBackend {
         )
     }
 
+    /// The outline of the run's first glyph, or of its drawing.
+    fn first_outline(
+        &mut self,
+        data: &TextData,
+        shaped: &ShapedText,
+    ) -> Result<Option<PlacedOutline>, RenderError> {
+        match &data.drawing {
+            Some(shape) => Ok(Some(drawn_outline(shape))),
+            None => self.glyph_renderer.first_outline(
+                shaped,
+                self.fonts.database(),
+                data.spacing,
+                data.lines(),
+            ),
+        }
+    }
+
     /// The run's masks, from the cache or rasterized now.
     fn run_masks(
         &mut self,
@@ -107,8 +129,8 @@ impl super::SoftwareBackend {
             return Ok(masks);
         }
         let glyphs = match &data.drawing {
-            Some(shape) => vec![shape.path.clone()],
-            None => self.glyph_renderer.render_shaped_text(
+            Some(shape) => vec![drawn_outline(shape)],
+            None => self.glyph_renderer.outlines(
                 shaped,
                 self.fonts.database(),
                 data.spacing,
@@ -142,6 +164,14 @@ impl super::SoftwareBackend {
                 .collect();
         }
         bitmaps
+    }
+}
+
+/// A drawing as the one glyph of its run.
+fn drawn_outline(shape: &DrawingShape) -> PlacedOutline {
+    PlacedOutline {
+        path: shape.path.clone(),
+        pen: Point::zero(),
     }
 }
 

@@ -1,12 +1,12 @@
 //! Tests of the masks that are cut to what shows of them.
 
-use tiny_skia::{Path, PathBuilder};
+use tiny_skia::{PathBuilder, Point};
 
 use super::{RunEffects, Window};
 use crate::backends::coverage::ops::Positioned;
 use crate::backends::software::text::placement::Placement;
 use crate::backends::software::text::run_masks::RunMasks;
-use crate::pipeline::shaping::ShapedText;
+use crate::pipeline::shaping::{PlacedOutline, ShapedText};
 use crate::pipeline::TextEffect;
 
 const FRAME: (u32, u32) = (90, 60);
@@ -30,11 +30,14 @@ fn effects() -> RunEffects {
 }
 
 /// A wheel with a hub, 800 pixels across.
-fn wheel() -> [Path; 1] {
+fn wheel() -> [PlacedOutline; 1] {
     let mut builder = PathBuilder::new();
     builder.push_circle(400.0, 400.0, 400.0);
     builder.push_circle(400.0, 400.0, 30.0);
-    [builder.finish().expect("wheel")]
+    [PlacedOutline {
+        path: builder.finish().expect("wheel"),
+        pen: Point::zero(),
+    }]
 }
 
 /// The masks of the wheel at `(x, y)` in a `frame`-sized picture.
@@ -51,9 +54,10 @@ fn masks((x, y): (f32, f32), frame: (u32, u32)) -> RunMasks {
         ink_min: 0.0,
         ink_max: 800.0,
     };
-    let placement = Placement::new(&run, &shaped, (x, y));
+    let wheel = wheel();
+    let placement = Placement::new(&run, &shaped, (x, y), wheel.first());
     let window = Window::new(&run, placement.pixel, frame);
-    RunMasks::new(&wheel(), &run, &placement, &window)
+    RunMasks::new(&wheel, &run, &placement, &window)
 }
 
 /// What shows of `mask` in the frame when the run is placed from `pixel`.

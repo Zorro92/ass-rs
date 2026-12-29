@@ -11,13 +11,14 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use tiny_skia::Path;
-
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
 use crate::backends::geometry::stroke_outline;
 use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::{be_blur, blur};
-use crate::pipeline::{shaping::TextLines, TextData};
+use crate::pipeline::{
+    shaping::{merged, PlacedOutline, TextLines},
+    TextData,
+};
 
 use super::effects::RunEffects;
 use super::placement::{Placement, PlacementKey, REACH};
@@ -111,20 +112,25 @@ impl RunMasks {
     /// if they are large. As in libass, the border grows before the glyphs are
     /// sheared, turned and tilted.
     pub(super) fn new(
-        glyphs: &[Path],
+        glyphs: &[PlacedOutline],
         run: &RunEffects,
         placement: &Placement,
         window: &Window,
     ) -> Self {
-        let Some(stretched) = placement.stretched(glyphs) else {
-            return Self::default();
-        };
+        let glyphs = placement.stretched(glyphs);
         let band = run
             .border
             .filter(|(_, wx, wy)| wx.max(*wy) < REACH)
-            .and_then(|(_, wx, wy)| stroke_outline(&stretched, wx, wy))
+            .and_then(|(_, wx, wy)| {
+                merged(glyphs.iter().filter_map(|glyph| {
+                    Some(PlacedOutline {
+                        path: stroke_outline(&glyph.path, wx, wy)?,
+                        pen: glyph.pen,
+                    })
+                }))
+            })
             .and_then(|band| placement.turned(band));
-        let Some(outline) = placement.turned(stretched) else {
+        let Some(outline) = merged(glyphs).and_then(|outline| placement.turned(outline)) else {
             return Self::default();
         };
         let softened = |tile| be_blur::blur_tile(blur::blur_tile(tile, run.blur), run.edge_blur);

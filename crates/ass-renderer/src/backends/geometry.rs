@@ -2,27 +2,6 @@
 
 use tiny_skia::Transform;
 
-/// Merge positioned glyph outlines into a single path under one transform.
-///
-/// Lets a layer's glyphs be stroked and filled in one rasterizer pass instead of
-/// one per glyph — the per-call setup of `fill_path`/`PathStroker` and the path
-/// clones dominate per-frame cost on glyph-dense animated scenes. For
-/// non-overlapping glyphs (normal text) the merged Winding fill/stroke is
-/// pixel-identical to filling each glyph separately. Returns `None` if no glyph
-/// produced geometry.
-pub(crate) fn merge_transformed<'a>(
-    paths: impl IntoIterator<Item = &'a tiny_skia::Path>,
-    transform: Transform,
-) -> Option<tiny_skia::Path> {
-    let mut builder = tiny_skia::PathBuilder::new();
-    for path in paths {
-        if let Some(transformed) = path.clone().transform(transform) {
-            builder.push_path(&transformed);
-        }
-    }
-    builder.finish()
-}
-
 /// libass's `\fax`/`\fay` shear of a run, in run coordinates (x from the
 /// pen's start, y from the baseline) before `\fscx`/`\fscy`: x moves by
 /// `fax * (y + ascent)`, keeping the ascender line in place, and y by

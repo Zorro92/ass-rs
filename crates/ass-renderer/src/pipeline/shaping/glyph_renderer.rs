@@ -66,7 +66,7 @@ impl GlyphRenderer {
 
     /// The outlines of the glyphs that [`Self::render_shaped_text`] draws,
     /// in the order they are laid out.
-    fn outlines(
+    pub(crate) fn outlines(
         &mut self,
         shaped: &ShapedText,
         fonts: &FontDatabase,
@@ -78,6 +78,26 @@ impl GlyphRenderer {
             outlines.extend(self.outline(glyph, x, fonts, lines)?);
         }
         Ok(outlines)
+    }
+
+    /// The first of these outlines in the order of the text, which is not the
+    /// one furthest to the left in right-to-left text.
+    pub(crate) fn first_outline(
+        &mut self,
+        shaped: &ShapedText,
+        fonts: &FontDatabase,
+        spacing: f32,
+        lines: TextLines,
+    ) -> Result<Option<PlacedOutline>, RenderError> {
+        let mut glyphs: Vec<_> = shaped.spaced_glyphs(spacing).collect();
+        glyphs.sort_by_key(|(glyph, _)| glyph.cluster);
+        for (glyph, x) in glyphs {
+            let outline = self.outline(glyph, x, fonts, lines)?;
+            if outline.is_some() {
+                return Ok(outline);
+            }
+        }
+        Ok(None)
     }
 
     /// The outline of `glyph` at `x`, with the `lines` along it, or `None`

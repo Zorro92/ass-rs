@@ -14,7 +14,7 @@ const NEAREST: f32 = 0.1;
 pub(super) struct Tilt {
     /// `\frx` and `\fry` in degrees.
     angles: (f32, f32),
-    /// The point it turns about, from the anchor's pixel.
+    /// The point it turns about, from the anchor.
     centre: (f32, f32),
     /// Sine and cosine of the turn about X, which libass takes the other way.
     about_x: (f32, f32),
@@ -40,7 +40,7 @@ impl Tilt {
 
     /// Where the camera sees `point`, or something close to the camera if
     /// `point` is behind it.
-    fn point(&self, point: Point) -> Point {
+    pub(super) fn point(&self, point: Point) -> Point {
         self.seen(point).0
     }
 
