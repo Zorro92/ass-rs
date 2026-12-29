@@ -125,13 +125,16 @@ impl RunMasks {
             .filter(|(_, wx, wy)| wx.max(*wy) < REACH)
             .and_then(|(_, wx, wy)| {
                 merged(glyphs.iter().filter_map(|glyph| {
-                    Some(PlacedOutline {
+                    placement.sheared(PlacedOutline {
                         path: stroke_outline(&glyph.path, wx, wy)?,
                         pen: glyph.pen,
                     })
                 }))
             })
             .and_then(|band| placement.turned(band));
+        let glyphs = glyphs
+            .into_iter()
+            .filter_map(|glyph| placement.sheared(glyph));
         let Some(outline) = merged(glyphs).and_then(|outline| placement.turned(outline)) else {
             return Self::default();
         };

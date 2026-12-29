@@ -1,7 +1,8 @@
 //! Where a run's glyphs go around its anchor, the pen's start on the baseline:
-//! they are stretched by `\fscx`, which is where the border grows, and then
-//! turned by `\fax`/`\fay` and `\frz` as an affine transform and by `\frx` and
-//! `\fry` as a projection.
+//! they are stretched by `\fscx`, which is where the border grows, sheared by
+//! `\fax`/`\fay` one by one, each around its own origin, and then turned
+//! together by `\frz` as an affine transform and by `\frx` and `\fry` as a
+//! projection.
 //!
 //! As in libass (`quantize_transform`), the middle of the run's first glyph is
 //! moved to the nearest eighth of a pixel on the screen, and the other glyphs
@@ -10,7 +11,6 @@
 
 use tiny_skia::{Path, Point, Transform};
 
-use crate::backends::geometry::run_shear;
 use crate::pipeline::shaping::{PlacedOutline, ShapedText};
 
 use super::effects::{Rotation, RunEffects};
@@ -41,6 +41,8 @@ pub(super) struct Placement {
     part: (f32, f32),
     /// How much wider the glyphs are drawn, before the rest.
     stretch: f32,
+    /// The shear of the stretched glyphs.
+    shear: Transform,
     /// The turn about the anchor in the plane of the picture.
     flat: Transform,
     tilt: Option<Tilt>,
@@ -48,7 +50,7 @@ pub(super) struct Placement {
 }
 
 /// A [`Placement`] without its pixel, as bits.
-pub(super) type PlacementKey = ([u32; 9], Option<[u32; 4]>);
+pub(super) type PlacementKey = ([u32; 11], Option<[u32; 4]>);
 
 impl Placement {
     /// The placement of a run with its anchor at `anchor` on the screen, whose
@@ -66,7 +68,12 @@ impl Placement {
             pixel: (0, 0),
             part: (0.0, 0.0),
             stretch,
-            flat: run_shear(fax * stretch, fay / stretch, shaped.ascent),
+            shear: if stretch == 0.0 {
+                Transform::identity()
+            } else {
+                Transform::from_row(1.0, fay / stretch, fax * stretch, 1.0, 0.0, 0.0)
+            },
+            flat: Transform::identity(),
             tilt: None,
             first: first.map_or_else(FirstGlyph::default, FirstGlyph::new),
         };
@@ -76,8 +83,7 @@ impl Placement {
                 |(x, y)| (x - anchor.0, y - anchor.1),
             );
             if z != 0.0 {
-                let turn = Transform::from_rotate_at(-z, centre.0, centre.1);
-                placement.flat = placement.flat.post_concat(turn);
+                placement.flat = Transform::from_rotate_at(-z, centre.0, centre.1);
             }
             placement.tilt = Tilt::new(x, y, centre);
         }
@@ -89,7 +95,7 @@ impl Placement {
     /// a whole eighth of a pixel.
     fn move_to(&mut self, anchor: (f32, f32)) {
         let FirstGlyph { pen, middle, .. } = self.first;
-        let first = self.on_screen(self.stretched_point(pen + middle));
+        let first = self.on_screen(self.sheared_point(pen, middle));
         let eighths = (
             nearest_eighth(anchor.0, first.x),
             nearest_eighth(anchor.1, first.y),
@@ -105,7 +111,15 @@ impl Placement {
         Point::from_xy(point.x * self.stretch, point.y)
     }
 
-    /// Where a point of the stretched run is on the screen, from the anchor.
+    /// Where a point `from_pen` of a glyph is in the run once it is stretched
+    /// and sheared.
+    fn sheared_point(&self, pen: Point, from_pen: Point) -> Point {
+        let mut from_pen = self.stretched_point(from_pen);
+        self.shear.map_point(&mut from_pen);
+        self.stretched_point(pen) + from_pen
+    }
+
+    /// Where a point of the sheared run is on the screen, from the anchor.
     fn on_screen(&self, point: Point) -> Point {
         let flat = self.turned_flat(point);
         self.tilt.as_ref().map_or(flat, |tilt| tilt.point(flat))
@@ -117,11 +131,11 @@ impl Placement {
     }
 
     /// The run's `glyphs` with the width they are drawn with, each where it is
-    /// before the run is turned. Glyphs beyond libass's limits are left out.
+    /// before the run is turned, but not sheared yet. Glyphs beyond libass's limits are left out.
     pub(super) fn stretched(&self, glyphs: &[PlacedOutline]) -> Vec<PlacedOutline> {
         let widen = Transform::from_scale(self.stretch, 1.0);
         let stretched = |glyph: &PlacedOutline| {
-            let middle = self.stretched_point(glyph.pen + glyph.middle());
+            let middle = self.sheared_point(glyph.pen, glyph.middle());
             if self.stretch == 0.0 || !self.is_within_limits(&glyph.path, middle) {
                 return None;
             }
@@ -147,12 +161,13 @@ impl Placement {
         let down = along(Point::from_xy(0.0, 1.0));
         let from_first = match &self.tilt {
             Some(_) => {
-                let first = self.first.pen + self.first.middle;
-                self.on_screen(middle) - self.on_screen(self.stretched_point(first))
+                let first = self.sheared_point(self.first.pen, self.first.middle);
+                self.on_screen(middle) - self.on_screen(first)
             }
             None => {
-                let way = (glyph.pen - self.first.pen) + (glyph.middle() - self.first.middle);
-                self.turned_flat(self.stretched_point(way)) - self.turned_flat(Point::zero())
+                let pens = glyph.pen - self.first.pen;
+                let way = self.sheared_point(pens, glyph.middle() - self.first.middle);
+                self.turned_flat(way) - self.turned_flat(Point::zero())
             }
         };
         let x = way_to_eighth(from_first.x, self.first.eighths.0);
@@ -180,14 +195,22 @@ impl Placement {
         let bounds = outline.bounds();
         let across = bounds.width() / 2.0 * self.stretch + 1.0;
         let down = bounds.height() / 2.0 + 1.0;
-        let Transform { sx, ky, kx, sy, .. } = self.flat;
+        let Transform { sx, ky, kx, sy, .. } = self.shear.post_concat(self.flat);
         let is_small = [sx * across, ky * across, kx * down, sy * down]
             .iter()
             .all(|side| side.abs() < REACH);
         is_small && seen.is_some_and(is_near)
     }
 
-    /// The outline of the stretched glyphs, or of their borders, around the
+    /// One of the stretched glyphs, or its border, sheared.
+    pub(super) fn sheared(&self, glyph: PlacedOutline) -> Option<PlacedOutline> {
+        Some(PlacedOutline {
+            path: glyph.path.transform(self.shear)?,
+            pen: glyph.pen,
+        })
+    }
+
+    /// The outline of the sheared glyphs, or of their borders, around the
     /// pixel.
     pub(super) fn turned(&self, outline: Path) -> Option<Path> {
         let (right, down) = self.part;
@@ -210,7 +233,8 @@ impl Placement {
             ty,
         } = self.flat;
         let (right, down) = self.part;
-        let place = [self.stretch, sx, kx, ky, sy, tx, ty, right, down];
+        let (fax, fay) = (self.shear.kx, self.shear.ky);
+        let place = [self.stretch, fax, fay, sx, kx, ky, sy, tx, ty, right, down];
         (place.map(f32::to_bits), self.tilt.as_ref().map(Tilt::key))
     }
 }

@@ -59,40 +59,38 @@ impl GlyphRenderer {
         spacing: f32,
         lines: TextLines,
     ) -> Result<Vec<Path>, RenderError> {
-        let outlines = self.outlines(shaped, font_database, spacing, lines)?;
+        let outlines = self.outlines(shaped.pens(spacing, (0.0, 0.0)), font_database, lines)?;
         let paths = outlines.into_iter().filter_map(PlacedOutline::into_path);
         Ok(paths.collect())
     }
 
-    /// The outlines of the glyphs that [`Self::render_shaped_text`] draws,
-    /// in the order they are laid out.
-    pub(crate) fn outlines(
+    /// The outlines of `glyphs`, each at the pen it comes with, with the
+    /// `lines` along them.
+    pub(crate) fn outlines<'a>(
         &mut self,
-        shaped: &ShapedText,
+        glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
         fonts: &FontDatabase,
-        spacing: f32,
         lines: TextLines,
     ) -> Result<Vec<PlacedOutline>, RenderError> {
-        let mut outlines = Vec::with_capacity(shaped.glyphs.len());
-        for (glyph, x) in shaped.spaced_glyphs(spacing) {
-            outlines.extend(self.outline(glyph, x, fonts, lines)?);
+        let mut outlines = Vec::with_capacity(glyphs.size_hint().1.unwrap_or(0));
+        for (glyph, pen) in glyphs {
+            outlines.extend(self.outline(glyph, pen, fonts, lines)?);
         }
         Ok(outlines)
     }
 
     /// The first of these outlines in the order of the text, which is not the
     /// one furthest to the left in right-to-left text.
-    pub(crate) fn first_outline(
+    pub(crate) fn first_outline<'a>(
         &mut self,
-        shaped: &ShapedText,
+        glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
         fonts: &FontDatabase,
-        spacing: f32,
         lines: TextLines,
     ) -> Result<Option<PlacedOutline>, RenderError> {
-        let mut glyphs: Vec<_> = shaped.spaced_glyphs(spacing).collect();
+        let mut glyphs: Vec<_> = glyphs.collect();
         glyphs.sort_by_key(|(glyph, _)| glyph.cluster);
-        for (glyph, x) in glyphs {
-            let outline = self.outline(glyph, x, fonts, lines)?;
+        for (glyph, pen) in glyphs {
+            let outline = self.outline(glyph, pen, fonts, lines)?;
             if outline.is_some() {
                 return Ok(outline);
             }
@@ -100,12 +98,12 @@ impl GlyphRenderer {
         Ok(None)
     }
 
-    /// The outline of `glyph` at `x`, with the `lines` along it, or `None`
+    /// The outline of `glyph` at `pen`, with the `lines` along it, or `None`
     /// when nothing is drawn for it.
     fn outline(
         &mut self,
         glyph: &ShapedGlyph,
-        x: f32,
+        pen: Point,
         fonts: &FontDatabase,
         lines: TextLines,
     ) -> Result<Option<PlacedOutline>, RenderError> {
@@ -128,7 +126,6 @@ impl GlyphRenderer {
                 path
             }
         };
-        let pen = Point::from_xy(x, glyph.y_position);
         Ok(path.map(|path| PlacedOutline { path, pen }))
     }
 }

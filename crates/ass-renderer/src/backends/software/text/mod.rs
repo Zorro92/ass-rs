@@ -42,7 +42,7 @@ impl super::SoftwareBackend {
         let run = RunEffects::of(data);
         let shaped = self.shaped_run(data, &run)?;
         let baseline = data.y + shaped.baseline;
-        let first = self.first_outline(data, &shaped)?;
+        let first = self.first_outline(data, &run, &shaped)?;
         let placement = Placement::new(&run, &shaped, (data.x, baseline), first.as_ref());
         let masks = self.run_masks(data, &run, &shaped, &placement)?;
 
@@ -101,14 +101,14 @@ impl super::SoftwareBackend {
     fn first_outline(
         &mut self,
         data: &TextData,
+        run: &RunEffects,
         shaped: &ShapedText,
     ) -> Result<Option<PlacedOutline>, RenderError> {
         match &data.drawing {
-            Some(shape) => Ok(drawn_outline(shape)),
+            Some(shape) => Ok(drawn_outline(shape, run)),
             None => self.glyph_renderer.first_outline(
-                shaped,
+                shaped.pens(data.spacing, run.shear),
                 self.fonts.database(),
-                data.spacing,
                 data.lines(),
             ),
         }
@@ -129,11 +129,10 @@ impl super::SoftwareBackend {
             return Ok(masks);
         }
         let glyphs = match &data.drawing {
-            Some(shape) => drawn_outline(shape).into_iter().collect(),
+            Some(shape) => drawn_outline(shape, run).into_iter().collect(),
             None => self.glyph_renderer.outlines(
-                shaped,
+                shaped.pens(data.spacing, run.shear),
                 self.fonts.database(),
-                data.spacing,
                 data.lines(),
             )?,
         };
@@ -168,9 +167,9 @@ impl super::SoftwareBackend {
 }
 
 /// A drawing as the one glyph of its run, or `None` when it draws nothing.
-fn drawn_outline(shape: &DrawingShape) -> Option<PlacedOutline> {
+fn drawn_outline(shape: &DrawingShape, run: &RunEffects) -> Option<PlacedOutline> {
     let path = shape.path.clone()?;
-    let pen = Point::zero();
+    let pen = Point::from_xy(run.shear.0 * shape.ascent, 0.0);
     Some(PlacedOutline { path, pen })
 }
 

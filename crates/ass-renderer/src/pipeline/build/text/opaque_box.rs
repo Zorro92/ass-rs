@@ -30,7 +30,8 @@ pub(super) struct BoxedRun<'a> {
     pub(super) font_scale: (f32, f32),
 }
 
-/// The room one glyph takes, from the start of its run and the baseline.
+/// The room one glyph takes, from the start of its run and the baseline,
+/// before all boxes of the run are sheared as one shape.
 struct Cell {
     x: f32,
     y: f32,
@@ -113,11 +114,16 @@ impl BoxedRun<'_> {
             }]);
         }
         let spacing = self.text.spacing;
+        let fay = self.text.effects.iter().find_map(|effect| match effect {
+            TextEffect::Shear { y, .. } => Some(*y),
+            _ => None,
+        });
+        let fay = fay.unwrap_or(0.0);
         self.shaped
-            .spaced_glyphs(spacing)
-            .map(|(glyph, x)| Cell {
-                x: x * self.stretch,
-                y: glyph.y_position,
+            .pens(spacing, (0.0, fay))
+            .map(|(glyph, pen)| Cell {
+                x: pen.x * self.stretch,
+                y: pen.y - fay * pen.x,
                 width: (glyph.x_advance + spacing) * self.stretch,
                 ascent: glyph.ascent,
                 descent: -glyph.descent,

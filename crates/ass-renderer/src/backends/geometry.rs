@@ -2,15 +2,6 @@
 
 use tiny_skia::Transform;
 
-/// libass's `\fax`/`\fay` shear of a run, in run coordinates (x from the
-/// pen's start, y from the baseline) before `\fscx`/`\fscy`: x moves by
-/// `fax * (y + ascent)`, keeping the ascender line in place, and y by
-/// `fay * x`, keeping the run's start in place (`calc_transform_matrix` and
-/// `apply_baseline_shear`).
-pub(crate) fn run_shear(fax: f32, fay: f32, ascent: f32) -> Transform {
-    Transform::from_row(1.0, fay, fax, 1.0, fax * ascent, 0.0)
-}
-
 /// The least border width along one axis, in pixels: libass's outline unit.
 #[cfg(not(feature = "nostd"))]
 const MIN_WIDTH: f32 = 1.0 / 64.0;

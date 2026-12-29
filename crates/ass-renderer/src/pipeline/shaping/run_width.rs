@@ -1,6 +1,8 @@
 //! The layout of a shaped run in its line: its glyph advances and letter
 //! spacing, stretched by `\fscx`.
 
+use tiny_skia::Point;
+
 use super::{ShapedGlyph, ShapedText};
 
 /// How much wider than its shaped glyphs a run is drawn. `\fscy` is part of
@@ -64,6 +66,28 @@ impl ShapedText {
                     .map(move |glyph| (glyph, glyph.x_position + shift))
             })
     }
+
+    /// The glyphs with the places of their origins, from the start of the run
+    /// on the baseline, once `spacing` is put between the characters and the
+    /// run is sheared by `\fax` and `\fay`.
+    ///
+    /// As in libass, each glyph is moved right for its ascender line to stay
+    /// in place, and the baseline climbs with the advances of the glyphs, not
+    /// with the letter spacing, by whole 64ths of a pixel
+    /// (`calc_transform_matrix` and `apply_baseline_shear`).
+    pub(crate) fn pens(
+        &self,
+        spacing: f32,
+        (fax, fay): (f32, f32),
+    ) -> impl Iterator<Item = (&ShapedGlyph, Point)> {
+        let cut = |pixels: f32| (pixels * 64.0).trunc() / 64.0;
+        self.spaced_glyphs(spacing)
+            .scan(0.0, move |climb, (glyph, x)| {
+                let y = glyph.y_position + cut(*climb + fay * glyph.x_offset);
+                *climb = cut(*climb + fay * glyph.x_advance);
+                Some((glyph, Point::from_xy(x + fax * glyph.ascent, y)))
+            })
+    }
 }
 
 #[cfg(test)]
@@ -77,6 +101,21 @@ mod tests {
         assert_eq!(run_stretch(100.0, 100.0), 1.0);
         assert_eq!(run_stretch(150.0, 50.0), 3.0);
         assert_eq!(run_stretch(150.0, 0.0), 1.5);
+    }
+
+    #[test]
+    fn a_sheared_baseline_does_not_climb_with_the_spacing() {
+        let shaped = shape_text("HHH", "Arial", 40.0, &FontSet::system()).expect("shape");
+        let climb = |spacing| -> Vec<f32> {
+            let pens = shaped.pens(spacing, (0.0, 0.5));
+            pens.map(|(_, pen)| pen.y).collect()
+        };
+        let advance = shaped.glyphs[0].x_advance;
+        let steps = climb(0.0);
+        assert_eq!(steps[0], 0.0);
+        assert!((steps[2] - advance).abs() <= 2.0 / 64.0);
+        assert!(steps.iter().all(|step| (step * 64.0).fract() == 0.0));
+        assert_eq!(climb(10.0), steps);
     }
 
     #[test]
