@@ -39,6 +39,10 @@ pub enum AnimatableTag {
     FontRotationX(f32),
     /// Font rotation Y (3D)
     FontRotationY(f32),
+    /// Horizontal shear (`\fax`)
+    ShearX(f32),
+    /// Vertical shear (`\fay`)
+    ShearY(f32),
     /// Primary color
     PrimaryColor([u8; 4]),
     /// Secondary color

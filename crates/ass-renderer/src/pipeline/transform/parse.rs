@@ -107,6 +107,8 @@ fn create_animatable_tag(name: &str, args: &str) -> Option<AnimatableTag> {
         "frz" | "fr" => args.parse::<f32>().ok().map(AnimatableTag::FontRotationZ),
         "frx" => args.parse::<f32>().ok().map(AnimatableTag::FontRotationX),
         "fry" => args.parse::<f32>().ok().map(AnimatableTag::FontRotationY),
+        "fax" => args.parse::<f32>().ok().map(AnimatableTag::ShearX),
+        "fay" => args.parse::<f32>().ok().map(AnimatableTag::ShearY),
         "c" | "1c" => parse_color_arg(args).map(AnimatableTag::PrimaryColor),
         "2c" => parse_color_arg(args).map(AnimatableTag::SecondaryColor),
         "3c" => parse_color_arg(args).map(AnimatableTag::OutlineColor),

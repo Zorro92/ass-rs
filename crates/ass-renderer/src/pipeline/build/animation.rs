@@ -62,6 +62,8 @@ impl super::SoftwarePipeline {
                             AnimatableTag::FontRotationY(angle) => {
                                 tags.font.rotation_y = Some(*angle)
                             }
+                            AnimatableTag::ShearX(shear) => tags.shear_x = Some(*shear),
+                            AnimatableTag::ShearY(shear) => tags.shear_y = Some(*shear),
                             AnimatableTag::PrimaryColor(color) => {
                                 tags.colors.primary = Some(*color)
                             }
@@ -139,6 +141,14 @@ impl super::SoftwarePipeline {
                             let current = tags.font.rotation_y.unwrap_or(0.0);
                             tags.font.rotation_y =
                                 Some(interpolate_f32(current, *target_angle, progress));
+                        }
+                        AnimatableTag::ShearX(target) => {
+                            let current = tags.shear_x.unwrap_or(0.0);
+                            tags.shear_x = Some(interpolate_f32(current, *target, progress));
+                        }
+                        AnimatableTag::ShearY(target) => {
+                            let current = tags.shear_y.unwrap_or(0.0);
+                            tags.shear_y = Some(interpolate_f32(current, *target, progress));
                         }
                         AnimatableTag::PrimaryColor(target_color) => {
                             let current = tags.colors.primary.unwrap_or(default_colors.0);
