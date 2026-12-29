@@ -117,6 +117,7 @@ impl super::SoftwarePipeline {
             defaults.back_color,
         );
         for segment in logical_lines.iter_mut().flatten() {
+            segment.tags.font.rotation_z.get_or_insert(defaults.angle);
             self.apply_transform_animations(
                 &mut segment.tags,
                 event.start_time_cs().unwrap_or(0),

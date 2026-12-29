@@ -26,6 +26,8 @@ pub(super) struct TextDefaults<'a> {
     pub(super) scale_y: f32,
     pub(super) spacing: f32,
     pub(super) alignment: u8,
+    /// The style's Angle: the `\frz` of runs that set none.
+    pub(super) angle: f32,
 }
 
 /// Per-call rendering context shared by the per-segment helpers (constant
