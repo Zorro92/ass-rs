@@ -11,6 +11,7 @@ use fontdb::Database as FontDatabase;
 use crate::pipeline::shaping::GlyphRenderer;
 
 mod animation;
+mod animation_final;
 mod drawing;
 mod margins;
 mod position;
