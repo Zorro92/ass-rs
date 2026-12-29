@@ -1,9 +1,11 @@
 //! Tag processing for events using ass-core's tag parsing
 
+mod alignment;
 mod alpha;
 mod parse;
 mod types;
 
+pub use alignment::parse_alignment_tag;
 pub use parse::{
     parse_alpha, parse_clip_args, parse_color, parse_fade_args, parse_move_args, parse_pos_args,
 };
@@ -248,7 +250,7 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
             }
         }
         "a" | "an" => {
-            if let Ok(align) = tag.args().parse::<u8>() {
+            if let Some(align) = parse_alignment_tag(tag.name(), tag.args()) {
                 processed.formatting.alignment = Some(align);
             }
         }

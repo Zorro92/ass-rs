@@ -12,26 +12,34 @@ pub fn scale_coordinates(
     (x * scale_x, y * scale_y)
 }
 
-/// Convert SSA legacy alignment to ASS alignment
+/// Convert an SSA alignment number to its ASS numpad value, as libass reads
+/// it: the low two bits pick left, centre or right, and 4 adds top and 8
+/// middle (so 1-3 bottom, 5-7 top, 9-11 middle). A number without a
+/// horizontal part is read as centred.
+#[must_use]
 pub fn convert_ssa_alignment(ssa_align: u8) -> u8 {
-    // SSA: 1=left, 2=center, 3=right
-    // +0=sub, +4=title, +8=top, +128=mid-title
-    let h_align = ssa_align & 3;
-    let v_align = (ssa_align >> 2) & 3;
-
-    let h_part = match h_align {
-        1 => 1, // Left
-        2 => 2, // Center
-        3 => 3, // Right
-        _ => 2, // Default center
+    let horizontal = match ssa_align & 3 {
+        0 => 2,
+        h => h,
     };
-
-    let v_part = match v_align {
-        0 => 0,     // Bottom
-        1 | 3 => 3, // Middle (title or mid-title)
-        2 => 6,     // Top
-        _ => 0,     // Default bottom
+    let row = match ssa_align & 12 {
+        4 => 6,
+        8 => 3,
+        _ => 0,
     };
+    horizontal + row
+}
 
-    h_part + v_part
+#[cfg(test)]
+mod tests {
+    use super::convert_ssa_alignment;
+
+    #[test]
+    fn ssa_numbers_map_to_the_numpad() {
+        let numpad: Vec<u8> = [1, 2, 3, 5, 6, 7, 9, 10, 11]
+            .into_iter()
+            .map(convert_ssa_alignment)
+            .collect();
+        assert_eq!(numpad, [1, 2, 3, 7, 8, 9, 4, 5, 6]);
+    }
 }
