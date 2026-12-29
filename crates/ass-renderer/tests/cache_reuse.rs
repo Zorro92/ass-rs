@@ -115,3 +115,21 @@ fn a_recoloured_clipped_drawing_matches_a_fresh_render() {
         &format!(r"{{\an7\pos(100,80)\iclip(150,100,400,300)\1c&H00FF00&{shape}"),
     );
 }
+
+#[test]
+fn a_fading_bordered_drawing_matches_a_fresh_render() {
+    assert_cached_frame_matches(
+        r"{\an7\pos(100,80)\bord4\shad3\fad(1000,0)\p1}m 0 0 l 200 0 200 120 0 120{\p0}",
+        20,
+        60,
+    );
+}
+
+#[test]
+fn a_fading_blurred_drawing_matches_a_fresh_render() {
+    assert_cached_frame_matches(
+        r"{\an7\pos(100,80)\blur3\bord2\fad(1000,0)\p1}m 0 0 b 100 0 200 50 200 120 l 0 120{\p0}",
+        20,
+        60,
+    );
+}

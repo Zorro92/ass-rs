@@ -46,14 +46,17 @@ impl super::super::SoftwareBackend {
 
         // Shape the text via the shared per-thread cache (persists across frames
         // and reuses the run the pipeline already shaped for layout).
-        let shaped = shape_text_cached(
-            &data.text,
-            &data.font_family,
-            data.font_size,
-            bold,
-            italic,
-            &self.font_database,
-        )?;
+        let shaped = match &data.drawing {
+            Some(shape) => shape.shaped(),
+            None => shape_text_cached(
+                &data.text,
+                &data.font_family,
+                data.font_size,
+                bold,
+                italic,
+                &self.font_database,
+            )?,
+        };
 
         // Build base transform with rotation and scaling
         // The data.x and data.y are the top-left corner of the text box
@@ -160,9 +163,14 @@ impl super::super::SoftwareBackend {
 
         // Cache miss (or an effect the coverage path does not handle): build the
         // glyph paths now.
-        let paths =
-            self.glyph_renderer
-                .render_shaped_text(&shaped, &self.font_database, data.spacing)?;
+        let paths = match &data.drawing {
+            Some(shape) => vec![shape.path.clone()],
+            None => self.glyph_renderer.render_shaped_text(
+                &shaped,
+                &self.font_database,
+                data.spacing,
+            )?,
+        };
 
         // For \frx/\fry, project the positioned glyph paths through the perspective
         // transform once and switch to an identity base transform, so the vector

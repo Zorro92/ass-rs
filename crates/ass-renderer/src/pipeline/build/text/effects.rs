@@ -1,5 +1,5 @@
 //! Per-run text effects for the software pipeline: formatting, outline/shadow/
-//! blur/opaque-box, rotation, shear, scale, clip, and baseline offset.
+//! blur/opaque-box, rotation, shear, scale and clip.
 
 use super::super::OwnedStyle;
 use super::types::{EffectColors, RunCtx, TextDefaults};
@@ -7,7 +7,7 @@ use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
 
 impl super::super::SoftwarePipeline {
     /// Push the per-run effects (formatting, outline/shadow/blur/opaque-box,
-    /// rotation, shear, scale, clip) onto `layer` and apply any baseline offset.
+    /// rotation, shear, scale, clip) onto `layer`.
     pub(super) fn push_text_effects(
         &self,
         layer: &mut TextData,
@@ -170,11 +170,6 @@ impl super::super::SoftwarePipeline {
                 y2: clip.y2 * scale_y,
                 inverse: clip.inverse,
             });
-        }
-
-        // Handle baseline offset
-        if let Some(baseline_offset) = tags.baseline_offset {
-            layer.y += baseline_offset;
         }
     }
 }
