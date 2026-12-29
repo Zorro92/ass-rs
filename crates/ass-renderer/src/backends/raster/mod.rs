@@ -13,6 +13,7 @@
 //! the basis for beating libass on animation-heavy content.
 
 mod cells;
+mod curves;
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
@@ -133,27 +134,19 @@ impl Rasterizer {
         }
     }
 
-    /// Add a quadratic Bézier, flattened to line segments.
+    /// Add a quadratic Bézier as the lines that libass draws it with.
     pub fn quad(&mut self, x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y1: f32) {
-        // Subdivisions from the control-point deviation (~0.2px flatness).
-        let dev = ((x0 - 2.0 * cx + x1).powi(2) + (y0 - 2.0 * cy + y1).powi(2)).sqrt();
-        let n = (1 + (dev / 0.8).sqrt() as usize).clamp(1, 64);
-        let (mut px, mut py) = (x0, y0);
-        for i in 1..=n {
-            let t = i as f32 / n as f32;
-            let mt = 1.0 - t;
-            let a = mt * mt;
-            let b = 2.0 * mt * t;
-            let c = t * t;
-            let nx = a * x0 + b * cx + c * x1;
-            let ny = a * y0 + b * cy + c * y1;
-            self.line(px, py, nx, ny);
-            px = nx;
-            py = ny;
-        }
+        let curve = [(x0, y0), (cx, cy), (x1, y1)].map(curves::point);
+        let mut pen = (x0, y0);
+        curves::split_quad(curve, &mut |point| {
+            let to = curves::pixels(point);
+            self.line(pen.0, pen.1, to.0, to.1);
+            pen = to;
+        });
+        self.line(pen.0, pen.1, x1, y1);
     }
 
-    /// Add a cubic Bézier, flattened to line segments.
+    /// Add a cubic Bézier as the lines that libass draws it with.
     #[allow(clippy::too_many_arguments)]
     pub fn cubic(
         &mut self,
@@ -166,23 +159,14 @@ impl Rasterizer {
         x1: f32,
         y1: f32,
     ) {
-        let d1 = ((x0 - 2.0 * c1x + c2x).powi(2) + (y0 - 2.0 * c1y + c2y).powi(2)).sqrt();
-        let d2 = ((c1x - 2.0 * c2x + x1).powi(2) + (c1y - 2.0 * c2y + y1).powi(2)).sqrt();
-        let n = (1 + ((d1 + d2) / 0.8).sqrt() as usize).clamp(1, 96);
-        let (mut px, mut py) = (x0, y0);
-        for i in 1..=n {
-            let t = i as f32 / n as f32;
-            let mt = 1.0 - t;
-            let a = mt * mt * mt;
-            let b = 3.0 * mt * mt * t;
-            let c = 3.0 * mt * t * t;
-            let e = t * t * t;
-            let nx = a * x0 + b * c1x + c * c2x + e * x1;
-            let ny = a * y0 + b * c1y + c * c2y + e * y1;
-            self.line(px, py, nx, ny);
-            px = nx;
-            py = ny;
-        }
+        let curve = [(x0, y0), (c1x, c1y), (c2x, c2y), (x1, y1)].map(curves::point);
+        let mut pen = (x0, y0);
+        curves::split_cubic(curve, &mut |point| {
+            let to = curves::pixels(point);
+            self.line(pen.0, pen.1, to.0, to.1);
+            pen = to;
+        });
+        self.line(pen.0, pen.1, x1, y1);
     }
 
     /// Resolve the accumulation buffer into an A8 coverage bitmap
