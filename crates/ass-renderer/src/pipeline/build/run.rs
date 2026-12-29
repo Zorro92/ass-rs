@@ -9,6 +9,7 @@ use std::{string::ToString, vec::Vec};
 use ass_core::analysis::ScriptAnalysis;
 use ass_core::parser::{Event, Script};
 
+use super::transition::Transition;
 use super::OwnedStyle;
 use crate::collision::PositionedEvent;
 use crate::pipeline::{text_segmenter::segment_text_with_tags, IntermediateLayer, Pipeline};
@@ -23,7 +24,9 @@ impl super::SoftwarePipeline {
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
         // Get text segments with their individual tags
-        let segments = segment_text_with_tags(event.text, None)?;
+        let transition = self.event_transition(event, time_cs, context);
+        let banner = matches!(transition, Some(Transition::Banner { .. }));
+        let segments = segment_text_with_tags(event.text, self.wrap_style, banner)?;
 
         if segments.is_empty() {
             return Ok(Vec::new());

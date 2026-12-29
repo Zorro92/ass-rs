@@ -205,11 +205,9 @@ pub(super) fn process_tag_block(
                     current.formatting.shadow_y = Some(d);
                 }
             }
-            // Wrap style
+            // Wrap style; an invalid one goes back to the script's
             "q" => {
-                if let Ok(wrap) = args.parse::<u8>() {
-                    current.formatting.wrap_style = Some(wrap);
-                }
+                current.formatting.wrap_style = args.parse().ok().filter(|&style: &u8| style <= 3);
             }
             "r" => super::reset::reset_overrides(current, super::reset::style_name(args)),
 
