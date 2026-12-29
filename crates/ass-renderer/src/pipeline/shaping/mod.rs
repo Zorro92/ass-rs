@@ -36,6 +36,7 @@ pub use glyph_renderer::GlyphRenderer;
 pub use run_width::run_stretch;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
 pub use shape_style::ShapeStyle;
+pub(crate) use shape_style::{BOLD, REGULAR};
 pub use synthetic_style::SyntheticStyle;
 pub use text_lines::TextLines;
 

@@ -133,6 +133,20 @@ fn flags_are_zero_or_one() {
     assert_same(r"\i1x", r"\i1");
 }
 
+/// Arial comes in 400 and 700. The regular face is closer to 600, but gets
+/// emboldened.
+#[test]
+fn a_weight_picks_the_closest_face() {
+    for light in [r"\b100", r"\b300", r"\b400", r"\b500"] {
+        assert_same(light, r"\b0");
+    }
+    for bold in [r"\b700", r"\b900", r"\b99999"] {
+        assert_same(&format!(r"\b0{bold}"), r"\b1");
+    }
+    assert_differs(r"\b600", r"\b0");
+    assert_differs(r"\b600", r"\b1");
+}
+
 /// A colour or alpha that is no number is 0.
 #[test]
 fn colours_that_are_no_numbers_are_zero() {
@@ -179,7 +193,10 @@ fn tags_after_a_transform_replace_its_values() {
 #[test]
 fn a_transform_applies_other_tags_at_once() {
     assert_same(r"\t(9000,9500,\i1)", r"\i1");
-    assert_same(r"\t(9000,9500,\b0\fnLiberation Serif)", r"\b0\fnLiberation Serif");
+    assert_same(
+        r"\t(9000,9500,\b0\fnLiberation Serif)",
+        r"\b0\fnLiberation Serif",
+    );
     assert_same(r"\t(9000,9500,\an7)", r"\an7");
     assert_same(r"\fs30\t(9000,9500,\fs)", "");
     assert_same(r"\fs30\t(9000,9500,\r)", "");

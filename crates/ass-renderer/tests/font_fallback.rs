@@ -38,7 +38,7 @@ fn missing_digits_come_from_the_default_family() {
     let digit = face_at(&shaped, 9);
     assert_eq!(
         digit,
-        find_font(&fonts, "Arial", false, false).expect("Arial")
+        find_font(&fonts, "Arial", 400, false).expect("Arial")
     );
     assert!(shaped.glyphs.iter().all(|glyph| glyph.glyph_id != 0));
 }
@@ -48,7 +48,7 @@ fn arial_resolves_to_a_metric_compatible_font() {
     let fonts = FontSet::system();
     let arial = family(
         &fonts,
-        find_font(&fonts, "Arial", false, false).expect("Arial"),
+        find_font(&fonts, "Arial", 400, false).expect("Arial"),
     );
     assert!(
         ["Arial", "Arimo", "Liberation Sans"].contains(&arial.as_str()),
@@ -59,10 +59,10 @@ fn arial_resolves_to_a_metric_compatible_font() {
 #[test]
 fn unknown_families_use_the_default_family() {
     let fonts = FontSet::system();
-    let unknown = find_font(&fonts, "No Such Font Name", false, false).expect("font");
+    let unknown = find_font(&fonts, "No Such Font Name", 400, false).expect("font");
     assert_eq!(
         unknown,
-        find_font(&fonts, "Arial", false, false).expect("Arial")
+        find_font(&fonts, "Arial", 400, false).expect("Arial")
     );
     let shaped = shape("The quick brown fox", "No Such Font Name");
     assert!(shaped.glyphs.iter().all(|glyph| glyph.font_id == unknown));
@@ -71,15 +71,15 @@ fn unknown_families_use_the_default_family() {
 #[test]
 fn the_closest_style_of_the_family_is_chosen() {
     let fonts = FontSet::system();
-    let style = |bold, italic| {
-        let id = find_font(&fonts, "Liberation Sans", bold, italic).expect("font");
+    let style = |weight, italic| {
+        let id = find_font(&fonts, "Liberation Sans", weight, italic).expect("font");
         let face = fonts.database().face(id).expect("face");
         (face.weight.0, face.style)
     };
-    assert_eq!(style(false, false), (400, fontdb::Style::Normal));
-    assert_eq!(style(true, false), (700, fontdb::Style::Normal));
-    assert_eq!(style(false, true), (400, fontdb::Style::Italic));
-    assert_eq!(style(true, true), (700, fontdb::Style::Italic));
+    assert_eq!(style(400, false), (400, fontdb::Style::Normal));
+    assert_eq!(style(700, false), (700, fontdb::Style::Normal));
+    assert_eq!(style(400, true), (400, fontdb::Style::Italic));
+    assert_eq!(style(700, true), (700, fontdb::Style::Italic));
 }
 
 /// The full name of a face stands for it, but the `PostScript` name only if
@@ -88,7 +88,7 @@ fn the_closest_style_of_the_family_is_chosen() {
 fn full_and_postscript_names_select_that_face() {
     let fonts = FontSet::system();
     let post_script_name = |name| {
-        let id = find_font(&fonts, name, false, false).expect("font");
+        let id = find_font(&fonts, name, 400, false).expect("font");
         let face = fonts.database().face(id).expect("face");
         face.post_script_name.clone()
     };
@@ -109,9 +109,9 @@ fn full_and_postscript_names_select_that_face() {
 #[test]
 fn vertical_family_prefix_is_ignored() {
     let fonts = FontSet::system();
-    let plain = find_font(&fonts, "Liberation Serif", false, false).expect("font");
+    let plain = find_font(&fonts, "Liberation Serif", 400, false).expect("font");
     assert_eq!(
-        find_font(&fonts, "@Liberation Serif", false, false).expect("font"),
+        find_font(&fonts, "@Liberation Serif", 400, false).expect("font"),
         plain
     );
 }
@@ -120,11 +120,11 @@ fn vertical_family_prefix_is_ignored() {
 fn characters_no_font_has_keep_the_requested_font() {
     let fonts = FontSet::system();
     assert_eq!(
-        find_font_for_char(&fonts, "Liberation Sans", false, false, '\u{10FFFD}'),
+        find_font_for_char(&fonts, "Liberation Sans", 400, false, '\u{10FFFD}'),
         None
     );
     let shaped = shape("a\u{10FFFD}", "Liberation Sans");
-    let primary = find_font(&fonts, "Liberation Sans", false, false).expect("font");
+    let primary = find_font(&fonts, "Liberation Sans", 400, false).expect("font");
     assert!(shaped.glyphs.iter().all(|glyph| glyph.font_id == primary));
 }
 
@@ -133,12 +133,12 @@ fn arabic_in_a_latin_line_uses_a_font_with_arabic() {
     let fonts = FontSet::system();
     let text = "Hello عالم end";
     let shaped = shape(text, "Liberation Sans");
-    let latin = find_font(&fonts, "Liberation Sans", false, false).expect("font");
+    let latin = find_font(&fonts, "Liberation Sans", 400, false).expect("font");
     assert_eq!(face_at(&shaped, 0), latin);
     let arabic = face_at(&shaped, 6);
     assert_ne!(arabic, latin);
     assert_eq!(
-        find_font_for_char(&fonts, "Liberation Sans", false, false, 'ع'),
+        find_font_for_char(&fonts, "Liberation Sans", 400, false, 'ع'),
         Some(arabic)
     );
     assert!(shaped.glyphs.iter().all(|glyph| glyph.glyph_id != 0));
@@ -197,7 +197,7 @@ fn fallback_glyph_outlines_come_from_their_own_face() {
 #[test]
 fn cff_fonts_are_used() {
     let fonts = FontSet::system();
-    let id = find_font_for_char(&fonts, "Noto Sans CJK JP", false, false, '中').expect("CJK font");
+    let id = find_font_for_char(&fonts, "Noto Sans CJK JP", 400, false, '中').expect("CJK font");
     assert_eq!(family(&fonts, id), "Noto Sans CJK JP");
 }
 

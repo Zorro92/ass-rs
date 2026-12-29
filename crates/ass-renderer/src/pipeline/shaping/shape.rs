@@ -92,9 +92,12 @@ pub fn shape_text_with_style(
     style: ShapeStyle,
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
-    let ShapeStyle { bold, italic, .. } = style;
+    let ShapeStyle { weight, italic, .. } = style;
     let font_database = fonts.database();
-    let primary = LoadedFace::load(font_database, find_font(fonts, font_family, bold, italic)?)?;
+    let primary = LoadedFace::load(
+        font_database,
+        find_font(fonts, font_family, weight, italic)?,
+    )?;
     let runs = {
         let face = primary.ttf()?;
         let charmap = Charmap::of(&face);
@@ -103,7 +106,7 @@ pub fn shape_text_with_style(
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
             |id, ch| has_glyph(font_database, id, Some(ch)),
-            |ch| find_font_for_char(fonts, font_family, bold, italic, ch),
+            |ch| find_font_for_char(fonts, font_family, weight, italic, ch),
         )
     };
     let mut loaded = vec![primary];

@@ -9,13 +9,18 @@ use core::ops::RangeTo;
 use rustybuzz::Feature;
 use ttf_parser::Tag;
 
+/// The weight of text that is not bold.
+pub(crate) const REGULAR: u16 = 400;
+/// The weight of bold text.
+pub(crate) const BOLD: u16 = 700;
+
 /// The style and font features of a run. The default is an upright face of
 /// normal weight without kerning, which libass only applies to scripts that
 /// ask for it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ShapeStyle {
-    /// Prefer a bold face.
-    pub bold: bool,
+    /// Prefer a face of this weight: 400 is regular, 700 is bold.
+    pub weight: u16,
     /// Prefer an italic face.
     pub italic: bool,
     /// Kern the text: the script's `Kerning` header.
@@ -23,6 +28,17 @@ pub struct ShapeStyle {
     /// The run has letter spacing (`\fsp`). libass then shapes every
     /// character on its own, without kerning or ligatures.
     pub spaced: bool,
+}
+
+impl Default for ShapeStyle {
+    fn default() -> Self {
+        Self {
+            weight: REGULAR,
+            italic: false,
+            kerning: false,
+            spaced: false,
+        }
+    }
 }
 
 /// Every cluster of a run, as a range the shaper treats like a part of it.

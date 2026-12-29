@@ -25,10 +25,10 @@ const DEFAULT_FAMILY: &str = "Arial";
 pub fn find_font(
     fonts: &FontSet,
     family: &str,
-    bold: bool,
+    weight: u16,
     italic: bool,
 ) -> Result<FontId, RenderError> {
-    find_face(fonts, family, bold, italic, None)
+    find_face(fonts, family, weight, italic, None)
         .or_else(|| fonts.database().faces().next().map(|face| face.id))
         .ok_or_else(|| {
             RenderError::FontError(format!(
@@ -42,29 +42,29 @@ pub fn find_font(
 pub fn find_font_for_char(
     fonts: &FontSet,
     family: &str,
-    bold: bool,
+    weight: u16,
     italic: bool,
     ch: char,
 ) -> Option<FontId> {
-    find_face(fonts, family, bold, italic, Some(ch))
+    find_face(fonts, family, weight, italic, Some(ch))
 }
 
 fn find_face(
     fonts: &FontSet,
     family: &str,
-    bold: bool,
+    weight: u16,
     italic: bool,
     ch: Option<char>,
 ) -> Option<FontId> {
     let family = family.strip_prefix('@').unwrap_or(family);
-    let in_family = |name: &str| select(fonts, &with_aliases(name), bold, italic, ch);
+    let in_family = |name: &str| select(fonts, &with_aliases(name), weight, italic, ch);
     Some(family)
         .filter(|name| !name.is_empty())
         .and_then(in_family)
         .or_else(|| in_family(DEFAULT_FAMILY))
         .or_else(|| {
             let name = super::fallback::system_family(fonts.database(), ch)?;
-            select(fonts, &[name.as_str()], bold, italic, ch)
+            select(fonts, &[name.as_str()], weight, italic, ch)
         })
 }
 
@@ -73,7 +73,7 @@ fn find_face(
 fn select(
     fonts: &FontSet,
     names: &[&str],
-    bold: bool,
+    weight: u16,
     italic: bool,
     ch: Option<char>,
 ) -> Option<FontId> {
@@ -82,7 +82,7 @@ fn select(
         let mut best: Option<(u32, FontId)> = None;
         for face in db.faces() {
             let score = match fonts.names().find(face, name) {
-                Some(NameMatch::Family) => style_distance(face, bold, italic),
+                Some(NameMatch::Family) => style_distance(face, weight, italic),
                 Some(NameMatch::Face) => 0,
                 None => continue,
             };
@@ -99,19 +99,19 @@ fn select(
 }
 
 /// libass's style similarity score: lower is closer.
-pub(super) fn style_distance(face: &FaceInfo, bold: bool, italic: bool) -> u32 {
+pub(super) fn style_distance(face: &FaceInfo, weight: u16, italic: bool) -> u32 {
     let face_italic = face.style != fontdb::Style::Normal;
     let slant = match (italic, face_italic) {
         (true, false) => 1,
         (false, true) => 4,
         _ => 0,
     };
-    let wanted = if bold { 700 } else { 400 };
-    let mut weight = i32::from(face.weight.0);
-    if wanted > weight + 150 {
-        weight += 120;
+    let wanted = i32::from(weight);
+    let mut has = i32::from(face.weight.0);
+    if wanted > has + 150 {
+        has += 120;
     }
-    slant + 73 * (weight - wanted).unsigned_abs() / 256
+    slant + 73 * (has - wanted).unsigned_abs() / 256
 }
 
 /// Whether the face has outlines and, when `ch` is given, a glyph for it.
@@ -151,18 +151,20 @@ mod tests {
         let regular = face(400, fontdb::Style::Normal);
         let bold = face(700, fontdb::Style::Normal);
         let italic = face(400, fontdb::Style::Italic);
-        assert_eq!(style_distance(&regular, false, false), 0);
-        assert_eq!(style_distance(&bold, true, false), 0);
-        assert_eq!(style_distance(&bold, false, false), 85);
-        assert_eq!(style_distance(&regular, true, false), 51);
-        assert_eq!(style_distance(&italic, false, false), 4);
-        assert_eq!(style_distance(&regular, false, true), 1);
+        assert_eq!(style_distance(&regular, 400, false), 0);
+        assert_eq!(style_distance(&bold, 700, false), 0);
+        assert_eq!(style_distance(&bold, 400, false), 85);
+        assert_eq!(style_distance(&regular, 700, false), 51);
+        assert_eq!(style_distance(&italic, 400, false), 4);
+        assert_eq!(style_distance(&regular, 400, true), 1);
+        assert_eq!(style_distance(&regular, 600, false), 22);
+        assert_eq!(style_distance(&bold, 600, false), 28);
         assert_eq!(
-            style_distance(&face(550, fontdb::Style::Normal), true, false),
+            style_distance(&face(550, fontdb::Style::Normal), 700, false),
             42
         );
         assert_eq!(
-            style_distance(&face(549, fontdb::Style::Normal), true, false),
+            style_distance(&face(549, fontdb::Style::Normal), 700, false),
             8
         );
     }

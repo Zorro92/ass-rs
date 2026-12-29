@@ -56,7 +56,7 @@ impl<'a> SizedFace<'a> {
             id: face.id,
             shaper: face.shaper()?,
             charmap: Charmap::of(&ttf),
-            synthetic: SyntheticStyle::missing(&ttf, style.bold, style.italic),
+            synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),
             ttf,
             em_size,
             scale,

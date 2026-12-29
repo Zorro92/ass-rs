@@ -40,7 +40,7 @@ impl<'a> RunFont<'a> {
                 * screen_scale.1
                 * (scale_y / 100.0),
             style: ShapeStyle {
-                bold: tags.formatting.bold.unwrap_or(defaults.bold),
+                weight: tags.formatting.weight.unwrap_or(defaults.weight),
                 italic: tags.formatting.italic.unwrap_or(defaults.italic),
                 kerning: defaults.kerning,
                 spaced: spacing != 0.0,

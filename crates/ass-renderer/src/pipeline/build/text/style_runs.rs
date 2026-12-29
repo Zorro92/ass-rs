@@ -21,8 +21,9 @@ struct Look<'a> {
     family: &'a str,
     /// Size, stretch per axis and letter spacing.
     font: [f32; 4],
-    /// Bold, italic, underline and strikeout.
-    flags: [bool; 4],
+    weight: u16,
+    /// Italic, underline and strikeout.
+    flags: [bool; 3],
     colors: [[u8; 4]; 4],
     border: (f32, f32),
     shadow: (f32, f32),
@@ -49,8 +50,8 @@ impl<'a> Look<'a> {
                 font.scale_y.unwrap_or(defaults.scale_y),
                 font.spacing.unwrap_or(defaults.spacing),
             ],
+            weight: format.weight.unwrap_or(defaults.weight),
             flags: [
-                format.bold.unwrap_or(defaults.bold),
                 format.italic.unwrap_or(defaults.italic),
                 format.underline.unwrap_or(defaults.underline),
                 format.strikeout.unwrap_or(defaults.strikeout),

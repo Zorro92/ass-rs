@@ -85,7 +85,8 @@ pub struct FontOverrides {
 #[derive(Debug, Clone, Default)]
 /// Text formatting override settings
 pub struct FormattingOverrides {
-    pub bold: Option<bool>,
+    /// Font weight: 400 for `\b0`, 700 for `\b1`
+    pub weight: Option<u16>,
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub strikeout: Option<bool>,

@@ -75,7 +75,7 @@ fn fill_unset(tags: &mut ProcessedTags, defaults: &TextDefaults) {
     font.rotation_z.get_or_insert(defaults.angle);
 
     let formatting = &mut tags.formatting;
-    formatting.bold.get_or_insert(defaults.bold);
+    formatting.weight.get_or_insert(defaults.weight);
     formatting.italic.get_or_insert(defaults.italic);
     formatting.underline.get_or_insert(defaults.underline);
     formatting.strikeout.get_or_insert(defaults.strikeout);

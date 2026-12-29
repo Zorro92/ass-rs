@@ -75,7 +75,7 @@ impl super::SoftwareBackend {
             return Ok(shape.shaped());
         }
         let style = ShapeStyle {
-            bold: run.bold,
+            weight: run.weight,
             italic: run.italic,
             kerning: data.kerning,
             spaced: data.spacing != 0.0,

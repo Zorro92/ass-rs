@@ -26,7 +26,7 @@ fn single_face(family: &str, weight: u16, style: fontdb::Style) -> FontSet {
 
 fn styled(fonts: &FontSet, text: &str, bold: bool, italic: bool) -> (ShapedText, Vec<Rect>) {
     let style = ShapeStyle {
-        bold,
+        weight: if bold { 700 } else { 400 },
         italic,
         ..ShapeStyle::default()
     };

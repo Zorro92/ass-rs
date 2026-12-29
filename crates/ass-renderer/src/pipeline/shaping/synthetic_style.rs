@@ -4,9 +4,8 @@ use tiny_skia::{Path, Transform};
 use ttf_parser::{Face, Tag};
 
 use super::embolden::embolden;
+use super::{BOLD, REGULAR};
 
-/// Weight of bold text.
-const BOLD: u16 = 700;
 /// How much lighter than wanted a font may be before it is emboldened.
 const WEIGHT_TOLERANCE: u16 = 150;
 /// How far a point moves to the right for its height in slanted TrueType
@@ -25,11 +24,11 @@ pub struct SyntheticStyle {
 }
 
 impl SyntheticStyle {
-    /// What `face` lacks of `bold` and `italic`.
-    pub(super) fn missing(face: &Face<'_>, bold: bool, italic: bool) -> Self {
+    /// What `face` lacks of a `weight` and of `italic`.
+    pub(super) fn missing(face: &Face<'_>, weight: u16, italic: bool) -> Self {
         let (is_bold, is_italic) = style_flags(face);
         Self {
-            bold: bold && !is_bold && BOLD > weight(face) + WEIGHT_TOLERANCE,
+            bold: !is_bold && weight > face_weight(face).saturating_add(WEIGHT_TOLERANCE),
             italic: italic && !is_italic,
         }
     }
@@ -69,10 +68,10 @@ fn style_flags(face: &Face<'_>) -> (bool, bool) {
 }
 
 /// The weight of `face` as libass reads it: some fonts have it in hundreds.
-fn weight(face: &Face<'_>) -> u16 {
+fn face_weight(face: &Face<'_>) -> u16 {
     match face.tables().os2.map_or(0, |os2| os2.weight().to_number()) {
         0 if style_flags(face).0 => BOLD,
-        0 | 5 => 400,
+        0 | 5 => REGULAR,
         4 => 350,
         weight @ (1..=3 | 6..=9) => weight * 100,
         weight => weight,

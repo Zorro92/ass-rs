@@ -134,7 +134,7 @@ mod tests {
         }
         let fonts = FontSet::new(database);
         let ids: Vec<_> = fonts.database().faces().map(|face| face.id).collect();
-        let id = find_font(&fonts, name, false, false).ok()?;
+        let id = find_font(&fonts, name, 400, false).ok()?;
         ids.iter().position(|face| *face == id)
     }
 
@@ -212,7 +212,7 @@ mod tests {
         let fonts = FontSet::new(database);
         let last = fonts.database().faces().last().map(|face| face.id);
         for name in ["Open", "Open Light"] {
-            assert_eq!(find_font(&fonts, name, false, false).ok(), last, "{name}");
+            assert_eq!(find_font(&fonts, name, 400, false).ok(), last, "{name}");
         }
         std::fs::remove_file(&path).expect("remove");
     }

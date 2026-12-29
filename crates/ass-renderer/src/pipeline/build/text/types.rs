@@ -19,7 +19,8 @@ use crate::renderer::RenderContext;
 pub(in super::super) struct TextDefaults<'a> {
     pub(super) font_name: &'a str,
     pub(super) font_size_base: f32,
-    pub(super) bold: bool,
+    /// Font weight: 400, or 700 for a bold style.
+    pub(super) weight: u16,
     pub(super) italic: bool,
     pub(super) underline: bool,
     pub(super) strikeout: bool,

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::backends::coverage::clip::ClipRect;
 use crate::pipeline::drawing::ClipShape;
-use crate::pipeline::shaping::run_stretch;
+use crate::pipeline::shaping::{run_stretch, REGULAR};
 use crate::pipeline::{TextData, TextEffect};
 
 /// A straight RGBA colour.
@@ -22,7 +22,7 @@ pub(super) struct Rotation {
 
 /// The effects of one [`TextData`], each at most once.
 pub(super) struct RunEffects {
-    pub(super) bold: bool,
+    pub(super) weight: u16,
     pub(super) italic: bool,
     /// `\blur` radius in screen pixels, 0 without one.
     pub(super) blur: f32,
@@ -46,7 +46,7 @@ pub(super) struct RunEffects {
 impl RunEffects {
     pub(super) fn of(data: &TextData) -> Self {
         let mut run = Self {
-            bold: false,
+            weight: REGULAR,
             italic: false,
             blur: 0.0,
             edge_blur: 0,
@@ -67,7 +67,7 @@ impl RunEffects {
 
     fn set(&mut self, effect: &TextEffect) {
         match *effect {
-            TextEffect::Bold => self.bold = true,
+            TextEffect::Weight(weight) => self.weight = weight,
             TextEffect::Italic => self.italic = true,
             TextEffect::Underline | TextEffect::Strikethrough => {}
             TextEffect::Outline {

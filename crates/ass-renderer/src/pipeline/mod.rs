@@ -229,8 +229,8 @@ impl TextData {
 /// Text effect enumeration
 #[derive(Clone, Debug)]
 pub enum TextEffect {
-    /// Bold text
-    Bold,
+    /// Font weight, where it is not the regular 400
+    Weight(u16),
     /// Italic text
     Italic,
     /// Underline

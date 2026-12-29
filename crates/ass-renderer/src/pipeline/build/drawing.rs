@@ -80,7 +80,7 @@ impl super::SoftwarePipeline {
         layer.effects.retain(|effect| {
             !matches!(
                 effect,
-                TextEffect::Bold
+                TextEffect::Weight(_)
                     | TextEffect::Italic
                     | TextEffect::Underline
                     | TextEffect::Strikethrough

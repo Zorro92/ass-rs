@@ -3,6 +3,7 @@
 
 use super::super::OwnedStyle;
 use super::types::TextDefaults;
+use crate::pipeline::shaping::{BOLD, REGULAR};
 use crate::pipeline::tag_processor::StyleValues;
 
 impl super::super::SoftwarePipeline {
@@ -18,7 +19,7 @@ impl super::super::SoftwarePipeline {
             .map(|s| s.fontsize.parse::<f32>().unwrap_or(48.0))
             .unwrap_or(48.0);
         let flag = |field: fn(&OwnedStyle) -> &str| style.is_some_and(|s| style_flag(field(s)));
-        let default_bold = flag(|s| &s.bold);
+        let default_weight = if flag(|s| &s.bold) { BOLD } else { REGULAR };
         let default_italic = flag(|s| &s.italic);
         let default_underline = flag(|s| &s.underline);
         let default_strikeout = flag(|s| &s.strikeout);
@@ -64,7 +65,7 @@ impl super::super::SoftwarePipeline {
         TextDefaults {
             font_name: default_font_name,
             font_size_base: default_font_size_base,
-            bold: default_bold,
+            weight: default_weight,
             italic: default_italic,
             underline: default_underline,
             strikeout: default_strikeout,

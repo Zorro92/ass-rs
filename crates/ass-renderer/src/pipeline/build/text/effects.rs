@@ -4,6 +4,7 @@
 use super::border::RunBorder;
 use super::clip::clip_effect;
 use super::types::{RunCtx, TextDefaults};
+use crate::pipeline::shaping::REGULAR;
 use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
 
 impl super::super::SoftwarePipeline {
@@ -21,14 +22,14 @@ impl super::super::SoftwarePipeline {
         let default_scale_y = defaults.scale_y;
 
         // Get formatting with inheritance from style
-        let bold = tags.formatting.bold.unwrap_or(defaults.bold);
+        let weight = tags.formatting.weight.unwrap_or(defaults.weight);
         let italic = tags.formatting.italic.unwrap_or(defaults.italic);
         let underline = tags.formatting.underline.unwrap_or(defaults.underline);
         let strikeout = tags.formatting.strikeout.unwrap_or(defaults.strikeout);
 
         // Add effects
-        if bold {
-            layer.effects.push(TextEffect::Bold);
+        if weight != REGULAR {
+            layer.effects.push(TextEffect::Weight(weight));
         }
         if italic {
             layer.effects.push(TextEffect::Italic);
