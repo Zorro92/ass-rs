@@ -19,6 +19,7 @@ mod effects;
 mod passes;
 mod placement;
 mod run_masks;
+mod tilt;
 
 use effects::{Colour, RunEffects};
 pub(super) use passes::EventPasses;

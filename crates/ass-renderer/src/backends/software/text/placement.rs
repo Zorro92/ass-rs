@@ -7,24 +7,11 @@
 
 use tiny_skia::{Path, Transform};
 
-use crate::backends::geometry::{merge_transformed, project_path_3d, run_shear};
+use crate::backends::geometry::{merge_transformed, run_shear};
 use crate::pipeline::shaping::ShapedText;
 
 use super::effects::{Rotation, RunEffects};
-
-/// libass's distance between the camera and the text, in pixels.
-const CAMERA_DISTANCE: f32 = 20000.0 / 64.0;
-
-/// A turn out of the picture's plane.
-#[derive(Clone, Copy)]
-struct Tilt {
-    /// `\frx` in radians.
-    x: f32,
-    /// `\fry` in radians.
-    y: f32,
-    /// The point it turns about, from the anchor's pixel.
-    centre: (f32, f32),
-}
+use super::tilt::Tilt;
 
 /// The way from a run's shaped glyphs to their shapes around the pixel that
 /// the anchor lies in.
@@ -76,16 +63,11 @@ impl Placement {
         } else {
             sheared.post_concat(Transform::from_rotate_at(-z, centre.0, centre.1))
         };
-        let tilt = (x != 0.0 || y != 0.0).then(|| Tilt {
-            x: x.to_radians(),
-            y: y.to_radians(),
-            centre,
-        });
         Self {
             pixel,
             stretch,
             flat,
-            tilt,
+            tilt: Tilt::new(x, y, centre),
         }
     }
 
@@ -101,10 +83,10 @@ impl Placement {
     /// The outline of stretched glyphs, or of their border, around the pixel.
     pub(super) fn turned(&self, outline: Path) -> Option<Path> {
         let flat = outline.transform(self.flat)?;
-        let Some(Tilt { x, y, centre }) = self.tilt else {
-            return Some(flat);
-        };
-        project_path_3d(&flat, x, y, centre.0, centre.1, CAMERA_DISTANCE)
+        match &self.tilt {
+            Some(tilt) => tilt.path(&flat),
+            None => Some(flat),
+        }
     }
 
     /// The bits of everything the outlines depend on, for a cache key.
@@ -117,11 +99,7 @@ impl Placement {
             tx,
             ty,
         } = self.flat;
-        let tilt = self.tilt.map(|Tilt { x, y, centre }| {
-            let (cx, cy) = centre;
-            [x, y, cx, cy].map(f32::to_bits)
-        });
         let flat = [self.stretch, sx, kx, ky, sy, tx, ty];
-        (flat.map(f32::to_bits), tilt)
+        (flat.map(f32::to_bits), self.tilt.as_ref().map(Tilt::key))
     }
 }
