@@ -18,6 +18,7 @@ mod legacy_layout;
 mod legacy_names;
 mod mark_position;
 mod shape;
+mod shape_style;
 mod sized_face;
 #[cfg(test)]
 mod test_font;
@@ -27,6 +28,7 @@ pub use font_metrics::FontMetrics;
 pub use font_select::{find_font, find_font_for_char};
 pub use glyph_renderer::GlyphRenderer;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
+pub use shape_style::ShapeStyle;
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;

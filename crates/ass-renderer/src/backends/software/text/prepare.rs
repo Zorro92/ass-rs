@@ -24,7 +24,7 @@ impl super::super::SoftwareBackend {
         &mut self,
         data: &TextData,
     ) -> Result<Option<TextRun>, RenderError> {
-        use crate::pipeline::shaping::shape_text_cached;
+        use crate::pipeline::shaping::{shape_text_cached, ShapeStyle};
 
         // Extract bold/italic from effects
         let bold = data
@@ -52,8 +52,7 @@ impl super::super::SoftwareBackend {
                 &data.text,
                 &data.font_family,
                 data.font_size,
-                bold,
-                italic,
+                ShapeStyle { bold, italic },
                 &self.font_database,
             )?,
         };

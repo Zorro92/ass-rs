@@ -15,7 +15,7 @@ use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char, has_glyph};
 use super::sized_face::{ink_extents, SizedFace};
 use super::vertical::is_vertical_family;
-use super::ShapedText;
+use super::{ShapeStyle, ShapedText};
 
 /// Shape text into glyphs
 pub fn shape_text(
@@ -24,11 +24,17 @@ pub fn shape_text(
     font_size: f32,
     font_database: &FontDatabase,
 ) -> Result<ShapedText, RenderError> {
-    shape_text_with_style(text, font_family, font_size, false, false, font_database)
+    shape_text_with_style(
+        text,
+        font_family,
+        font_size,
+        ShapeStyle::default(),
+        font_database,
+    )
 }
 
 /// Shape text with style, caching the result per thread keyed by
-/// (text, font, size, bold, italic).
+/// (text, font, size, style).
 ///
 /// Avoids re-shaping the same run within a frame — the pipeline shapes for layout
 /// and the backend re-shapes for rasterization — and across frames for content
@@ -39,16 +45,15 @@ pub fn shape_text_cached(
     text: &str,
     font_family: &str,
     font_size: f32,
-    bold: bool,
-    italic: bool,
+    style: ShapeStyle,
     font_database: &FontDatabase,
 ) -> Result<ShapedText, RenderError> {
     #[cfg(not(feature = "nostd"))]
     {
         use std::cell::RefCell;
         use std::collections::HashMap;
-        // (text, font family, font size bits, bold, italic)
-        type ShapeCacheKey = (String, String, u32, bool, bool);
+        // (text, font family, font size bits, style)
+        type ShapeCacheKey = (String, String, u32, ShapeStyle);
         thread_local! {
             static CACHE: RefCell<HashMap<ShapeCacheKey, ShapedText>> = RefCell::new(HashMap::new());
         }
@@ -56,14 +61,12 @@ pub fn shape_text_cached(
             text.to_string(),
             font_family.to_string(),
             font_size.to_bits(),
-            bold,
-            italic,
+            style,
         );
         if let Some(shaped) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
             return Ok(shaped);
         }
-        let shaped =
-            shape_text_with_style(text, font_family, font_size, bold, italic, font_database)?;
+        let shaped = shape_text_with_style(text, font_family, font_size, style, font_database)?;
         CACHE.with(|c| {
             let mut map = c.borrow_mut();
             // Bound memory: drop the whole cache if it grows large (re-shaping a
@@ -77,7 +80,7 @@ pub fn shape_text_cached(
     }
     #[cfg(feature = "nostd")]
     {
-        shape_text_with_style(text, font_family, font_size, bold, italic, font_database)
+        shape_text_with_style(text, font_family, font_size, style, font_database)
     }
 }
 
@@ -92,10 +95,10 @@ pub fn shape_text_with_style(
     text: &str,
     font_family: &str,
     font_size: f32,
-    bold: bool,
-    italic: bool,
+    style: ShapeStyle,
     font_database: &FontDatabase,
 ) -> Result<ShapedText, RenderError> {
+    let ShapeStyle { bold, italic } = style;
     let primary = LoadedFace::load(
         font_database,
         find_font(font_database, font_family, bold, italic)?,

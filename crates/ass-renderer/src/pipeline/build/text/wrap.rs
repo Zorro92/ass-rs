@@ -5,26 +5,21 @@ use alloc::{string::String, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::String, vec::Vec};
 
-use crate::pipeline::{shaping::shape_text_cached, text_segmenter::TextSegment};
+use super::run_font::RunFont;
+use super::types::TextDefaults;
+use crate::pipeline::text_segmenter::TextSegment;
 
-impl super::SoftwarePipeline {
+impl super::super::SoftwarePipeline {
     /// Word-wrap a logical line (one or more tagged segments) to fit `max_width`
     /// (render pixels), preserving per-segment tags and balancing line widths to
     /// approximate libass smart wrapping (WrapStyle 0). Width is measured with the
     /// line's leading font — exact for the common single-font / mid-line
     /// colour-change case; mixed font SIZES within one line are approximated.
     /// Returns one entry per wrapped line (a line that already fits is one entry).
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn wrap_segments(
         &self,
         line: &[TextSegment],
-        default_font_name: &str,
-        default_font_size: f32,
-        default_scale_y: f32,
-        default_bold: bool,
-        default_italic: bool,
-        default_spacing: f32,
-        default_scale_x: f32,
+        defaults: &TextDefaults,
         scale_y: f32,
         max_width: f32,
         balance: bool,
@@ -68,29 +63,24 @@ impl super::SoftwarePipeline {
         // the whole run scaled by `\fscx` to mirror the render's post-transform.
         // Without the spacing term a line measures narrower than it draws and fails
         // to wrap when libass does.
-        let font = lead.tags.font.name.as_deref().unwrap_or(default_font_name);
-        let size = lead.tags.font.size.unwrap_or(default_font_size)
-            * scale_y
-            * (lead.tags.font.scale_y.unwrap_or(default_scale_y) / 100.0);
-        let bold = lead.tags.formatting.bold.unwrap_or(default_bold);
-        let italic = lead.tags.formatting.italic.unwrap_or(default_italic);
+        let font = RunFont::resolve(&lead.tags, defaults, scale_y);
         // `\fsp`/style spacing is a script-space gap; the advances here are at the
         // screen `size`, so scale spacing to screen too (libass uses fsp * scale).
         // Adding it unscaled over-measures the line and forces an early wrap (an
         // extra line vs libass on borderline-width subtitles).
-        let spacing = lead.tags.font.spacing.unwrap_or(default_spacing) * scale_y;
+        let spacing = lead.tags.font.spacing.unwrap_or(defaults.spacing) * scale_y;
         // The shaped advance already carries \fscy (folded into `size`), and the
         // render's net horizontal scale is \fscx, so the wrap multiplier is the
         // x/y ratio (reduces to \fscx/100 in the common \fscy=100 case).
-        let scale_y_pct = lead.tags.font.scale_y.unwrap_or(default_scale_y);
+        let scale_y_pct = lead.tags.font.scale_y.unwrap_or(defaults.scale_y);
         let sx = if scale_y_pct.abs() > 0.01 {
-            lead.tags.font.scale_x.unwrap_or(default_scale_x) / scale_y_pct
+            lead.tags.font.scale_x.unwrap_or(defaults.scale_x) / scale_y_pct
         } else {
-            lead.tags.font.scale_x.unwrap_or(default_scale_x) / 100.0
+            lead.tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0
         };
         let measure = |s: &str| -> (f32, f32, f32) {
             // (advance, ink_min, ink_max)
-            shape_text_cached(s, font, size, bold, italic, &self.font_database)
+            font.shape(s, &self.font_database)
                 .map_or((0.0, 0.0, 0.0), |sh| (sh.width, sh.ink_min, sh.ink_max))
         };
         let word_m: Vec<(f32, f32, f32)> = words.iter().map(|w| measure(w)).collect();
