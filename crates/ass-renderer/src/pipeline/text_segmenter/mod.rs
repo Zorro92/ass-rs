@@ -98,22 +98,24 @@ fn override_block(text: &str) -> Option<&str> {
 }
 
 /// Read the first character of `text`, or the escape it starts with, into
-/// `out`. `\n` breaks the line with `soft_breaks` and is a space without.
-/// Returns the number of bytes read.
+/// `out`. `\n` breaks the line with `soft_breaks` and is a space without; a
+/// backslash that starts no escape is text. Returns the number of bytes read.
 fn push_next_char(text: &str, soft_breaks: bool, out: &mut String) -> usize {
     let mut chars = text.chars();
     let first = chars.next();
-    match (first, chars.next()) {
-        (Some('\\'), Some('N')) => out.push('\n'),
-        (Some('\\'), Some('n')) => out.push(if soft_breaks { '\n' } else { ' ' }),
-        (Some('\\'), Some('h')) => out.push('\u{00A0}'),
-        (Some('\\'), Some(next)) => out.extend(['\\', next]),
+    let escaped = match (first, chars.next()) {
+        (Some('\\'), Some('N')) => '\n',
+        (Some('\\'), Some('n')) if soft_breaks => '\n',
+        (Some('\\'), Some('n')) => ' ',
+        (Some('\\'), Some('h')) => '\u{00A0}',
+        (Some('\\'), Some(brace @ ('{' | '}'))) => brace,
         _ => {
-            out.extend(first);
+            out.extend(first.map(|c| if c == '\t' { ' ' } else { c }));
             return first.map_or(0, char::len_utf8);
         }
-    }
-    text.len() - chars.as_str().len()
+    };
+    out.push(escaped);
+    2
 }
 
 // Re-export helper functions from tag_processor

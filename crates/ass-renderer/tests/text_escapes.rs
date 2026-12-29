@@ -6,6 +6,7 @@
 
 use ass_core::parser::Script;
 use ass_renderer::backends::BackendType;
+use ass_renderer::pipeline::text_segmenter::segment_text_with_tags;
 use ass_renderer::renderer::{RenderContext, Renderer};
 
 fn render_event(headers: &str, effect: &str, text: &str) -> Vec<u8> {
@@ -108,4 +109,28 @@ fn the_last_wrap_tag_rules_the_wrapping() {
         &format!(r"{{\q0}}{LONG}{{\q0}} H"),
     );
     assert_same(0, &format!(r"{LONG}{{\q2}}"), &format!(r"{{\q2}}{LONG}"));
+}
+
+#[test]
+fn an_escaped_brace_is_drawn_without_its_backslash() {
+    assert_same(0, r"\{H", "{H");
+    assert_same(0, r"\}H", "}H");
+}
+
+#[test]
+fn a_tab_is_a_space() {
+    assert_same(0, "H\tM", "H M");
+}
+
+#[test]
+fn a_backslash_that_escapes_nothing_is_text() {
+    for (text, read) in [
+        (r"H\\NM", "H\\\nM"),
+        (r"H\\{\b1}M", r"H\{\b1}M"),
+        (r"\x", r"\x"),
+    ] {
+        let segments = segment_text_with_tags(text, 0, false).expect("segments");
+        assert_eq!(segments.len(), 1, "{text}");
+        assert_eq!(segments[0].text, read);
+    }
 }
