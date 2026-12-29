@@ -2,16 +2,21 @@
 
 use crate::collision::BoundingBox;
 use crate::pipeline::{
-    animation::calculate_move_progress, tag_processor::ProcessedTags, IntermediateLayer,
+    animation::calculate_move_progress, tag_processor::ProcessedTags, IntermediateLayer, TextEffect,
 };
 use crate::renderer::RenderContext;
 use ass_core::parser::Event;
 
 impl super::SoftwarePipeline {
-    /// Whether an event pins its own position (`\pos`/`\move`) and is therefore
-    /// exempt from collision stacking.
+    /// Whether an event pins its own position (`\pos`/`\move`).
     pub(super) fn event_is_positioned(event: &Event) -> bool {
         event.text.contains("\\pos") || event.text.contains("\\move")
+    }
+
+    /// Whether an event is exempt from collision stacking: one that pins its
+    /// own position, or its rotation centre with `\org`.
+    pub(super) fn event_is_pinned(event: &Event) -> bool {
+        Self::event_is_positioned(event) || event.text.contains("\\org")
     }
 
     /// Effective vertical-alignment row for collision: an inline `\an` override
@@ -60,12 +65,24 @@ impl super::SoftwarePipeline {
         found.then(|| BoundingBox::new(min_x, min_y, max_x - min_x, max_y - min_y))
     }
 
-    /// Shift every layer of an event vertically by `dy` (used after collision
-    /// resolution moves the event to a free slot).
+    /// Shift every layer of an event vertically by `dy`, along with the points
+    /// they turn about (used after collision resolution moves the event to a
+    /// free slot).
     pub(super) fn offset_layers_y(layers: &mut [IntermediateLayer], dy: f32) {
         for layer in layers {
             match layer {
-                IntermediateLayer::Text(text) => text.y += dy,
+                IntermediateLayer::Text(text) => {
+                    text.y += dy;
+                    for effect in &mut text.effects {
+                        if let TextEffect::Rotation {
+                            origin: Some((_, y)),
+                            ..
+                        } = effect
+                        {
+                            *y += dy;
+                        }
+                    }
+                }
                 IntermediateLayer::Raster(raster) => {
                     raster.y = (raster.y as f32 + dy).max(0.0) as u32;
                 }

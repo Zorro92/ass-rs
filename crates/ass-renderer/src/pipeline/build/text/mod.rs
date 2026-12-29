@@ -36,7 +36,7 @@ use super::transition::Transition;
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use line_measure::LineMeasure;
 use opaque_box::{BoxLayers, BoxedRun};
-use rotation_origin::{set_default_rotation_origin, EventBox};
+use rotation_origin::{set_rotation_centre, EventBox};
 use run_font::RunFont;
 use trim::{has_visible_text, trim_spaces};
 use types::{LineLayout, Pen, RunCtx};
@@ -65,6 +65,10 @@ impl super::SoftwarePipeline {
             .iter()
             .find_map(|s| s.tags.formatting.alignment)
             .unwrap_or(defaults.alignment);
+        let org = segments
+            .iter()
+            .find_map(|s| s.tags.origin)
+            .map(|(x, y)| (x * scale_x, y * scale_y));
         let pos_anchor = segments
             .iter()
             .find(|s| s.tags.position.is_some() || s.tags.movement.is_some())
@@ -315,8 +319,11 @@ impl super::SoftwarePipeline {
         }
 
         let mut all_layers = boxes.under(all_layers);
-        if let Some(origin) = pos_anchor.or_else(|| event_box.alignment_point(event_alignment)) {
-            set_default_rotation_origin(&mut all_layers, origin);
+        if let Some(centre) = org
+            .or(pos_anchor)
+            .or_else(|| event_box.alignment_point(event_alignment))
+        {
+            set_rotation_centre(&mut all_layers, centre);
         }
         Ok(all_layers)
     }
