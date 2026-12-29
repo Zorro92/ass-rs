@@ -151,14 +151,14 @@ impl Pipeline for super::SoftwarePipeline {
 
         // Process each event, applying collision resolution so simultaneous
         // non-positioned events stack instead of overlapping (libass "Normal"
-        // collisions). Positioned events (\pos/\move) and events with a
+        // collisions). Events with `\pos`, `\move`, `\org` or a
         // `Banner`/`Scroll` effect are exempt and do not participate in
         // stacking, as in libass.
         for event in sorted_events {
             let mut event_layers = self.process_event(event, time_cs, context)?;
 
             let moving = self.event_transition(event, time_cs, context).is_some();
-            if !Self::event_is_positioned(event) && !moving {
+            if !Self::event_is_pinned(event) && !moving {
                 if let Some(bbox) = self.event_bounding_box(&event_layers) {
                     let positioned = PositionedEvent {
                         bbox,

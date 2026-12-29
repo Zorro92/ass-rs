@@ -17,8 +17,6 @@ impl super::super::SoftwarePipeline {
         ctx: &RunCtx,
         defaults: &TextDefaults,
     ) {
-        let scale_x = ctx.scale_x;
-        let scale_y = ctx.scale_y;
         let default_scale_x = defaults.scale_x;
         let default_scale_y = defaults.scale_y;
 
@@ -73,14 +71,16 @@ impl super::super::SoftwarePipeline {
         let rotation_y = tags.font.rotation_y.unwrap_or(0.0);
         let rotation_z = tags.font.rotation_z.or(tags.font.angle).unwrap_or(0.0);
         if rotation_x != 0.0 || rotation_y != 0.0 || rotation_z != 0.0 {
-            // `\org` sets the rotation centre in script coordinates; scale
-            // it to screen space for the backend.
-            let origin = tags.origin.map(|(ox, oy)| (ox * scale_x, oy * scale_y));
+            // As in VSFilter and libass, a run with a shadow turns about a
+            // point that lies the shadow's offset up and to the left of the
+            // event's centre. That centre is known once the event is laid out
+            // (see `set_rotation_centre`).
+            let (shadow_x, shadow_y) = border.shadow;
             layer.effects.push(TextEffect::Rotation {
                 x: rotation_x,
                 y: rotation_y,
                 z: rotation_z,
-                origin,
+                origin: Some((-shadow_x, -shadow_y)),
             });
         }
 

@@ -89,10 +89,11 @@ fn a_cached_blurred_tile_is_not_reused_for_another_transform() {
 }
 
 /// libass shifts the shadow bitmap in screen space after the glyphs are
-/// transformed, so `\xshad` moves it right even on rotated text.
+/// transformed, so `\xshad` moves it right even on rotated text. The shadow
+/// also moves the centre 20 px left, which `\org` makes up for.
 #[test]
 fn blurred_shadow_offset_is_not_rotated() {
-    let tags = r"\blur1\frz90\shad0\xshad20";
+    let tags = r"\blur1\frz90\shad0\xshad20\org(340,180)";
     let (left, top, right, bottom) = ink_box(&render(&mut renderer(), r"\frz90"));
     let blurred = ink_box(&render(&mut renderer(), tags));
     assert_same_place(tags, (left, top, right + 20, bottom), blurred);

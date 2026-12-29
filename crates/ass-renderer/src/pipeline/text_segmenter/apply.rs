@@ -152,7 +152,7 @@ pub(super) fn process_tag_block(
             }
             "org" => {
                 if let Some((x, y)) = parse_pos_args(args) {
-                    current.origin = Some((x, y));
+                    current.origin.get_or_insert((x, y));
                 }
             }
 

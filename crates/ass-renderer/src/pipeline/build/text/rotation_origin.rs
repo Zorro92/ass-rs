@@ -1,6 +1,6 @@
-//! The default rotation centre of an event without `\org`, as libass's
-//! `calculate_rotation_params` picks it: the `\pos` point of a positioned
-//! event, otherwise the point of the event's box that its alignment names.
+//! The point an event turns about, as libass's `calculate_rotation_params`
+//! picks it: its first `\org`, else the `\pos` point of a positioned event,
+//! else the point of the event's box that its alignment names.
 
 use crate::pipeline::{IntermediateLayer, TextEffect};
 
@@ -38,17 +38,19 @@ impl EventBox {
     }
 }
 
-/// Give every rotation without an `\org` centre the centre `origin`.
-pub(super) fn set_default_rotation_origin(layers: &mut [IntermediateLayer], origin: (f32, f32)) {
+/// Turn every run about the event's `centre`, which its rotation holds an
+/// offset from.
+pub(super) fn set_rotation_centre(layers: &mut [IntermediateLayer], centre: (f32, f32)) {
     for layer in layers {
         if let IntermediateLayer::Text(text) = layer {
             for effect in &mut text.effects {
                 if let TextEffect::Rotation {
-                    origin: centre @ None,
+                    origin: Some((x, y)),
                     ..
                 } = effect
                 {
-                    *centre = Some(origin);
+                    *x += centre.0;
+                    *y += centre.1;
                 }
             }
         }
