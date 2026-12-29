@@ -43,6 +43,7 @@ pub(super) struct RunKey {
     weight: u16,
     italic: bool,
     lines: TextLines,
+    /// The steps of the blur across and down.
     blur: (u32, u32),
     edge_blur: u32,
     border: Option<(u32, u32)>,
@@ -70,7 +71,7 @@ impl RunKey {
             weight: run.weight,
             italic: run.italic,
             lines: data.lines(),
-            blur: (run.blur.0.to_bits(), run.blur.1.to_bits()),
+            blur: (blur::blur_step(run.blur.0), blur::blur_step(run.blur.1)),
             edge_blur: run.edge_blur,
             border: run.border.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
             placement: placement.key(),
