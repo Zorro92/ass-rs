@@ -1,6 +1,6 @@
 //! The cascade blur's halving and doubling filters, ported from libass's
-//! `c/blur_template.h` (ISC licence). Each halves or doubles a plane in one
-//! direction with libass's exact rounding.
+//! `c/blur_template.h` (ISC licence, notice in `mod.rs`). Each halves or
+//! doubles a plane in one direction with libass's exact rounding.
 
 use super::plane::{map_rows, plane, rows, Plane, PAD};
 

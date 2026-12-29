@@ -1,8 +1,8 @@
 //! The cascade blur's 16-bit main filter, ported from libass's
-//! `c/blur_template.h` (ISC licence). Pixels hold coverage scaled to
-//! `0..=0x4000`; everything outside a plane reads as zero. libass stores the
-//! planes as vertical stripes for SIMD; these work on rows and give the same
-//! values.
+//! `c/blur_template.h` (ISC licence, notice in `mod.rs`). Pixels hold coverage
+//! scaled to `0..=0x4000`; everything outside a plane reads as zero. libass
+//! stores the planes as vertical stripes for SIMD; these work on rows and give
+//! the same values.
 
 use super::plane::{plane, rows, Plane, PAD};
 

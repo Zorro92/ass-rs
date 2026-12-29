@@ -1,5 +1,6 @@
-//! The 16-bit plane the cascade blur works on, and the conversions from and
-//! to 8-bit coverage, ported from libass's `c/blur_template.h` (ISC licence).
+//! The 16-bit plane the cascade blur works on, and the conversions from and to
+//! 8-bit coverage, ported from libass's `c/blur_template.h` (ISC licence,
+//! notice in `mod.rs`).
 
 /// A row-major plane of 16-bit samples.
 pub(super) struct Plane {

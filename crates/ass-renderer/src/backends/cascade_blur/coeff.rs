@@ -1,7 +1,7 @@
-//! Choice of the cascade blur's levels and main-filter coefficients for a
-//! given variance, ported from libass's `ass_blur.c` (ISC licence): the main
-//! filter's taps solve a least-squares fit of the cascade's frequency
-//! response to the Gaussian's.
+//! Choice of the cascade blur's levels and main-filter coefficients for a given
+//! variance, ported from libass's `ass_blur.c` (ISC licence, notice in
+//! `mod.rs`): the main filter's taps solve a least-squares fit of the cascade's
+//! frequency response to the Gaussian's.
 
 /// How one axis is blurred: halve it `level` times, run a symmetric main
 /// filter with `radius` taps on each side (4 to 8), and expand back.
