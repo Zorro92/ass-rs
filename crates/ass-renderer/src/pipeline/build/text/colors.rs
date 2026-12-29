@@ -78,6 +78,23 @@ pub(super) struct RunColors {
     pub(super) shadow_under_fill: bool,
 }
 
+/// The primary, secondary, outline and shadow colour of a run with `tags`,
+/// before any fade. The colour tags carry no alpha: it comes from the alpha
+/// tags or else the style.
+pub(super) fn run_palette(tags: &ProcessedTags, defaults: &TextDefaults) -> [[u8; 4]; 4] {
+    let colors = &tags.colors;
+    [
+        (colors.primary, colors.alpha1, defaults.primary_color),
+        (colors.secondary, colors.alpha2, defaults.secondary_color),
+        (colors.outline, colors.alpha3, defaults.outline_color),
+        (colors.shadow, colors.alpha4, defaults.back_color),
+    ]
+    .map(|(color, alpha, default)| {
+        let [red, green, blue, _] = color.unwrap_or(default);
+        [red, green, blue, alpha.unwrap_or(default[3])]
+    })
+}
+
 /// Resolve the primary, outline, and shadow colours for a run, applying the
 /// `\1a`/`\3a`/`\4a` alpha overrides and any `\fad`/`\fade` effect.
 ///
@@ -90,41 +107,10 @@ pub(super) fn resolve_run_colors(
     defaults: &TextDefaults,
     ctx: &RunCtx,
 ) -> RunColors {
-    let default_primary_color = defaults.primary_color;
-    let default_outline_color = defaults.outline_color;
-    let default_back_color = defaults.back_color;
     let event = ctx.event;
     let time_cs = ctx.time_cs;
-
-    // Get colors with proper inheritance
-    let mut color = tags.colors.primary.unwrap_or(default_primary_color);
-    let mut outline_color = tags.colors.outline.unwrap_or(default_outline_color);
-    let mut shadow_color = tags.colors.shadow.unwrap_or(default_back_color);
-
-    // `\c`/`\3c`/`\4c` override only RGB; their 6-digit form carries no
-    // alpha (parse_bgr_color yields 0). Alpha is inherited from the style
-    // and may be overridden by `\alpha`/`\1a`-family tags below, so restore
-    // the inherited alpha here rather than letting the override zero it out.
-    color[3] = default_primary_color[3];
-    outline_color[3] = default_outline_color[3];
-    shadow_color[3] = default_back_color[3];
-
-    // Apply individual alpha overrides (ASS alpha is inverted: 00=opaque, FF=transparent)
-    if let Some(alpha) = tags.colors.alpha1 {
-        // Alpha is already inverted in parse_alpha (255 = opaque, 0 = transparent)
-        color[3] = alpha;
-    }
-    if let Some(alpha) = tags.colors.alpha3 {
-        // Alpha is already inverted in parse_alpha
-        outline_color[3] = alpha;
-    }
-    if let Some(alpha) = tags.colors.alpha4 {
-        // Alpha is already inverted in parse_alpha
-        shadow_color[3] = alpha;
-    }
-
-    let secondary_alpha = tags.colors.alpha2.unwrap_or(defaults.secondary_color[3]);
-    let fill_opaque = color[3] == 255 && secondary_alpha == 255;
+    let [mut color, secondary, mut outline_color, mut shadow_color] = run_palette(tags, defaults);
+    let fill_opaque = color[3] == 255 && secondary[3] == 255;
     let shadow_under_fill = color[3] != 0
         || tags
             .karaoke

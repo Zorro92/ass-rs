@@ -28,6 +28,13 @@ pub struct TextSegment {
     pub tags: ProcessedTags,
 }
 
+impl TextSegment {
+    /// Whether the text is a `\p` drawing.
+    pub(crate) fn is_drawing(&self) -> bool {
+        self.tags.drawing_mode.is_some_and(|level| level > 0)
+    }
+}
+
 /// Split `text` into segments at the override blocks that change its tags.
 ///
 /// A block runs from a `{` to the next `}`; a `{` with no `}` after it is

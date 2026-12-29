@@ -36,7 +36,7 @@ impl super::super::SoftwarePipeline {
     ) -> LineMeasure {
         let mut measure = LineMeasure::default();
         for seg in segments {
-            if seg.tags.drawing_mode.is_some_and(|level| level > 0) {
+            if seg.is_drawing() {
                 let font_scale = (
                     seg.tags.font.scale_x.unwrap_or(defaults.scale_x),
                     seg.tags.font.scale_y.unwrap_or(defaults.scale_y),

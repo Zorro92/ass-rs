@@ -21,10 +21,10 @@ pub(super) fn trim_spaces(line: &mut Vec<TextSegment>) {
     line.truncate(last + 1);
     let first = line.iter().position(is_visible).unwrap_or(last);
     line.drain(..first);
-    if let Some(segment) = line.first_mut().filter(|segment| !is_drawing(segment)) {
+    if let Some(segment) = line.first_mut().filter(|segment| !segment.is_drawing()) {
         segment.text = segment.text.trim_start_matches(' ').to_string();
     }
-    if let Some(segment) = line.last_mut().filter(|segment| !is_drawing(segment)) {
+    if let Some(segment) = line.last_mut().filter(|segment| !segment.is_drawing()) {
         segment
             .text
             .truncate(segment.text.trim_end_matches(' ').len());
@@ -34,9 +34,5 @@ pub(super) fn trim_spaces(line: &mut Vec<TextSegment>) {
 /// Whether `segment` draws something: a `\p` drawing, or text with more than
 /// spaces in it.
 fn is_visible(segment: &TextSegment) -> bool {
-    is_drawing(segment) || segment.text.contains(|ch| ch != ' ')
-}
-
-fn is_drawing(segment: &TextSegment) -> bool {
-    segment.tags.drawing_mode.is_some_and(|level| level > 0)
+    segment.is_drawing() || segment.text.contains(|ch| ch != ' ')
 }

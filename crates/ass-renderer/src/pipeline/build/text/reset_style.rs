@@ -40,6 +40,18 @@ impl super::super::SoftwarePipeline {
     }
 }
 
+/// The style `segment` is drawn in: the one its `\rName` names, if it is among
+/// `reset_styles`, else the event's `style`.
+pub(super) fn segment_style<'a>(
+    segment: &TextSegment,
+    reset_styles: &'a [OwnedStyle],
+    style: Option<&'a OwnedStyle>,
+) -> Option<&'a OwnedStyle> {
+    let name = segment.tags.reset.as_deref();
+    name.and_then(|name| reset_styles.iter().find(|style| style.name == name))
+        .or(style)
+}
+
 /// Set every per-character override of `tags` that is still unset to its value
 /// in `defaults`.
 fn fill_unset(tags: &mut ProcessedTags, defaults: &TextDefaults) {

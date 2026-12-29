@@ -137,7 +137,7 @@ pub struct FadeData {
     pub time_fade_out: Option<u32>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 /// Karaoke timing and style data
 pub struct KaraokeData {
     /// Duration of karaoke effect in centiseconds
@@ -148,7 +148,7 @@ pub struct KaraokeData {
     pub start_time: Option<u32>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 /// Karaoke effect styles
 pub enum KaraokeStyle {
     /// Basic karaoke effect

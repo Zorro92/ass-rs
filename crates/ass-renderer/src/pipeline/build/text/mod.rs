@@ -30,6 +30,7 @@ mod position;
 mod reset_style;
 mod rotation_origin;
 mod run_font;
+mod style_runs;
 mod trim;
 mod types;
 mod wrap;
@@ -37,9 +38,10 @@ mod wrap;
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use line_measure::LineMeasure;
 use opaque_box::{BoxLayers, BoxedRun};
-use reset_style::fill_animation_starts;
+use reset_style::{fill_animation_starts, segment_style};
 use rotation_origin::{set_rotation_centre, EventBox};
 use run_font::RunFont;
+use style_runs::join_runs;
 use trim::{has_visible_text, trim_spaces};
 use types::{LineLayout, Pen, RunCtx};
 
@@ -115,6 +117,8 @@ impl super::SoftwarePipeline {
             apply_transform_animations(tags, start_cs, end_cs, time_cs);
         }
 
+        let segments = join_runs(segments, style, &reset_styles, &defaults);
+
         // Restructure segments into logical lines
         let mut logical_lines = split_into_logical_lines(segments);
 
@@ -187,11 +191,7 @@ impl super::SoftwarePipeline {
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
                 let line_text = &segment.text;
-                let segment_style = tags
-                    .reset
-                    .as_deref()
-                    .and_then(|name| reset_styles.iter().find(|s| s.name == name))
-                    .or(style);
+                let segment_style = segment_style(&segment, &reset_styles, style);
 
                 // Shape the text first to get dimensions for proper alignment
                 let font = RunFont::resolve(&tags, &defaults, (scale_x, scale_y));
@@ -204,7 +204,7 @@ impl super::SoftwarePipeline {
                     (font_scale_x * 100.0, font_scale_y * 100.0),
                     (scale_x, scale_y),
                 );
-                if drawing.is_none() && tags.drawing_mode.is_some_and(|level| level > 0) {
+                if drawing.is_none() && segment.is_drawing() {
                     continue;
                 }
                 let shaped = match &drawing {

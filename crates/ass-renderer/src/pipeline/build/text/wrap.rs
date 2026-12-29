@@ -27,10 +27,7 @@ impl super::super::SoftwarePipeline {
         let Some(lead) = line.first() else {
             return vec![line.to_vec()];
         };
-        if line
-            .iter()
-            .any(|seg| seg.tags.drawing_mode.is_some_and(|level| level > 0))
-        {
+        if line.iter().any(TextSegment::is_drawing) {
             return vec![line.to_vec()];
         }
 
