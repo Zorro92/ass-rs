@@ -121,3 +121,14 @@ fn a_clip_after_the_text_clips_all_of_it() {
     let whole = render_line(r"\b0\clip(250,160,390,200)", "Clipped");
     assert!(end == whole, "a clip after the letters");
 }
+
+/// Blurred text is cut at whole pixels too, also when the clip's edge falls
+/// between two of them on the screen.
+#[test]
+fn a_clip_crops_blurred_text_the_same_way() {
+    let render = |tags: &str| render_at(tags, "Clipped", 1.5);
+    let full = render(r"\blur3");
+    let clipped = render(r"\blur3\clip(251,161,391,199)");
+    let (w, _) = frame_size(1.5);
+    assert_cropped_in(w, &full, &clipped, |at| inside(at, (377, 242, 587, 299)));
+}

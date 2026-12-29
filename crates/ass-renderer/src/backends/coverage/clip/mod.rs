@@ -38,6 +38,28 @@ impl ClipRect {
         }
     }
 
+    /// A `frame`-sized mask of 255 for the pixels the clip keeps and 0 for
+    /// the others.
+    #[must_use]
+    pub fn frame_mask(&self, (width, height): (u32, u32)) -> Vec<u8> {
+        let clamped = |edge: i32, size: u32| u32::try_from(edge).unwrap_or(0).min(size) as usize;
+        let columns = clamped(self.x0, width)..clamped(self.x1, width);
+        let rows = clamped(self.y0, height)..clamped(self.y1, height);
+        let (inside, outside) = if self.inverse { (0, 255) } else { (255, 0) };
+        let mut mask = vec![outside; width as usize * height as usize];
+        if columns.is_empty() {
+            return mask;
+        }
+        for row in mask
+            .chunks_exact_mut(width as usize)
+            .take(rows.end)
+            .skip(rows.start)
+        {
+            row[columns.clone()].fill(inside);
+        }
+        mask
+    }
+
     /// The parts of a `width` by `height` bitmap placed at `(x, y)` that stay
     /// visible in a `frame`-sized picture.
     fn visible(

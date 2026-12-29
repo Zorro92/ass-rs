@@ -11,6 +11,7 @@ use crate::utils::RenderError;
 
 #[cfg(not(feature = "nostd"))]
 use super::super::dirty::{note_dirty_bbox, text_vector_dirty_bbox};
+use super::clip_mask::frame_clip_mask;
 use super::TextRun;
 
 impl super::super::SoftwareBackend {
@@ -196,53 +197,8 @@ impl super::super::SoftwareBackend {
             note_dirty_bbox(bbox);
         }
 
-        // Create clip mask if needed
-        let clip_mask = data.effects.iter().find_map(|e| {
-            if let crate::pipeline::TextEffect::Clip {
-                x1,
-                y1,
-                x2,
-                y2,
-                inverse,
-            } = e
-            {
-                // Create a mask for clipping
-                let width = self.pixmap.width();
-                let height = self.pixmap.height();
-
-                if let Some(mut mask) = tiny_skia::Mask::new(width, height) {
-                    let mut builder = tiny_skia::PathBuilder::new();
-                    // The clip rectangle itself.
-                    builder.move_to(*x1, *y1);
-                    builder.line_to(*x2, *y1);
-                    builder.line_to(*x2, *y2);
-                    builder.line_to(*x1, *y2);
-                    builder.close();
-
-                    // For \iclip, also add a full-canvas rectangle and use the
-                    // even-odd rule so coverage is left *outside* the clip rect
-                    // (the rect ends up with winding count 2 => uncovered).
-                    let fill_rule = if *inverse {
-                        builder.move_to(0.0, 0.0);
-                        builder.line_to(width as f32, 0.0);
-                        builder.line_to(width as f32, height as f32);
-                        builder.line_to(0.0, height as f32);
-                        builder.close();
-                        tiny_skia::FillRule::EvenOdd
-                    } else {
-                        tiny_skia::FillRule::Winding
-                    };
-
-                    if let Some(clip_path) = builder.finish() {
-                        mask.fill_path(&clip_path, fill_rule, true, Transform::identity());
-                        return Some(mask);
-                    }
-                }
-                None
-            } else {
-                None
-            }
-        });
+        let frame = (self.pixmap.width(), self.pixmap.height());
+        let clip_mask = frame_clip_mask(&data.effects, frame);
 
         // \blur radius, outline and shadow, detected up front. When \blur is
         // active the outline and shadow are rendered into the blur temp (below)
