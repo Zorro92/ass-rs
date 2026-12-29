@@ -70,7 +70,7 @@ fn ms(t: Instant) -> f64 {
 fn render_ours(case: &cases::Case, frame: (u32, u32)) -> Result<(Vec<Rgba>, f64, f64), String> {
     let script = Script::parse(&case.text).map_err(|e| format!("ass-rs parse: {e:?}"))?;
     let t0 = Instant::now();
-    let ctx = RenderContext::with_font_database(frame.0, frame.1, fontdb::Database::new());
+    let ctx = RenderContext::new(frame.0, frame.1);
     let mut renderer =
         Renderer::new(BackendType::Software, ctx).map_err(|e| format!("ass-rs init: {e}"))?;
     let mut frames = Vec::new();
