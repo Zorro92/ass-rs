@@ -116,14 +116,25 @@ impl ShapeMask {
             .take((y1 - y0) as usize);
         let mask_rows = self.tile.data.chunks_exact(tile_stride).skip(tile_y);
         for (row, mask_row) in rows.zip(mask_rows) {
-            let pixels = row[columns.clone()].chunks_exact_mut(channels);
-            for (pixel, &covered) in pixels.zip(&mask_row[tile_x..]) {
-                let kept = u16::from(if inverse { 255 - covered } else { covered });
-                for channel in pixel {
-                    *channel = ((u16::from(*channel) * kept + 255) >> 8) as u8;
+            let (row, mask_row) = (&mut row[columns.clone()], &mask_row[tile_x..]);
+            match (channels, inverse) {
+                (1, false) => multiply_row(row, mask_row, |covered| covered),
+                (1, true) => multiply_row(row, mask_row, |covered| 255 - covered),
+                _ => {
+                    for (pixel, &covered) in row.chunks_exact_mut(channels).zip(mask_row) {
+                        let kept = if inverse { 255 - covered } else { covered };
+                        multiply_row(pixel, &[kept; 4], |kept| kept);
+                    }
                 }
             }
         }
+    }
+}
+
+/// Multiply each value by what `kept` makes of the mask's coverage over it.
+fn multiply_row(row: &mut [u8], mask: &[u8], kept: impl Fn(u8) -> u8) {
+    for (value, &covered) in row.iter_mut().zip(mask) {
+        *value = ((u16::from(*value) * u16::from(kept(covered)) + 255) >> 8) as u8;
     }
 }
 
