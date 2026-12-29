@@ -36,27 +36,17 @@ impl super::super::SoftwarePipeline {
         } else {
             self.calculate_position_from_alignment(alignment, ctx.event, ctx.context)
         };
-        let line_width = if layout.is_multi_segment {
-            layout.line_width
-        } else {
-            shaped.width
-        };
         let (x, block_top) = self.apply_alignment_offset(
             anchor_x,
             anchor_y,
-            line_width,
+            layout.line_width,
             layout.block_height,
             alignment,
         );
         let (x, block_top) = match ctx.transition {
-            Some(transition) => self.apply_transition(
-                transition,
-                (x, block_top),
-                line_width,
-                layout,
-                ctx,
-                alignment,
-            ),
+            Some(transition) => {
+                self.apply_transition(transition, (x, block_top), layout, ctx, alignment)
+            }
             None => (x, block_top),
         };
         if pen.needs_initial_position {
@@ -76,7 +66,6 @@ impl super::super::SoftwarePipeline {
         &self,
         transition: Transition,
         (x, block_top): (f32, f32),
-        line_width: f32,
         layout: &LineLayout,
         ctx: &RunCtx,
         alignment: u8,
@@ -96,7 +85,7 @@ impl super::super::SoftwarePipeline {
                     2 => 0.5,
                     _ => 1.0,
                 };
-                let x = block_left + justify * (layout.block_width - line_width);
+                let x = block_left + justify * (layout.block_width - layout.line_width);
                 (x, block_top)
             }
             Transition::Scroll {

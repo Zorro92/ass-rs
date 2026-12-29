@@ -100,7 +100,13 @@ impl super::SoftwarePipeline {
             let balance = event_wrap_style != 1;
             let mut wrapped: Vec<Vec<TextSegment>> = Vec::with_capacity(logical_lines.len());
             for line in logical_lines {
-                wrapped.extend(self.wrap_segments(&line, &defaults, scale_y, available, balance));
+                wrapped.extend(self.wrap_segments(
+                    &line,
+                    &defaults,
+                    (scale_x, scale_y),
+                    available,
+                    balance,
+                ));
             }
             logical_lines = wrapped;
         }
@@ -147,7 +153,6 @@ impl super::SoftwarePipeline {
             let mut karaoke_accumulated_time = 0u32; // Track cumulative karaoke time for this line
 
             let layout = LineLayout {
-                is_multi_segment: line_segments.len() > 1,
                 line_width: measure.width,
                 block_height,
                 block_width,
@@ -165,7 +170,7 @@ impl super::SoftwarePipeline {
                     .or(style);
 
                 // Shape the text first to get dimensions for proper alignment
-                let font = RunFont::resolve(&tags, &defaults, scale_y);
+                let font = RunFont::resolve(&tags, &defaults, (scale_x, scale_y));
                 let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0;
 
@@ -208,11 +213,11 @@ impl super::SoftwarePipeline {
                     shadow_under_fill,
                 } = resolve_run_colors(&tags, &defaults, &run_ctx);
 
-                // Get spacing value (from tags or default style). `\fsp`/style
-                // spacing is in script units; scale it to screen like positions so
-                // the rendered run width (and thus wrapping) matches libass, which
-                // applies fsp * scale. Unscaled, spaced text drew ~2% too wide.
-                let spacing = tags.font.spacing.unwrap_or(defaults.spacing) * scale_x;
+                // As in libass, letter spacing does not apply to drawings.
+                let (spacing, run_width) = match &drawing {
+                    Some(shape) => (0.0, shape.advance),
+                    None => (font.spacing, font.width(&shaped)),
+                };
 
                 // Create text layer
                 let mut layer = TextData {
@@ -285,21 +290,8 @@ impl super::SoftwarePipeline {
                     karaoke_accumulated_time += karaoke.duration;
                 }
 
-                // Advance the pen to the end of this segment so the next run on the
-                // line continues right after it. Always use the real shaped advance:
-                // the old character-count estimate (used whenever alignment was set,
-                // including inherited `\an`) over-advanced and left gaps between the
-                // runs of a multi-segment line.
-                if let Some(shape) = &layer.drawing {
-                    pen.current_x += shape.advance;
-                } else if let Some(advance) = shaped.total_advance() {
-                    pen.current_x += advance * font_scale_x;
-                }
-
-                let run_width = layer
-                    .drawing
-                    .as_ref()
-                    .map_or(shaped.width * font_scale_x, |shape| shape.advance);
+                // The next run on the line starts where this one ends.
+                pen.current_x += run_width;
                 event_box.include(layer.x, layer.y, run_width, shaped.height);
                 all_layers.push(IntermediateLayer::Text(layer));
             }

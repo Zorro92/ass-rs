@@ -24,7 +24,7 @@ impl super::super::SoftwareBackend {
         &mut self,
         data: &TextData,
     ) -> Result<Option<TextRun>, RenderError> {
-        use crate::pipeline::shaping::{shape_text_cached, ShapeStyle};
+        use crate::pipeline::shaping::{run_stretch, shape_text_cached, ShapeStyle};
 
         // Extract bold/italic from effects
         let bold = data
@@ -118,21 +118,9 @@ impl super::super::SoftwareBackend {
                     }
                 }
                 crate::pipeline::TextEffect::Scale { x, y } => {
-                    // `\fscy` is baked into the font SIZE during shaping, so the glyph
-                    // arrives scaled by the y-factor on BOTH axes. libass scales the
-                    // axes independently, so here we only correct the HORIZONTAL one:
-                    // dividing `\fscx` by `\fscy` makes the net horizontal scale equal
-                    // `\fscx` while the vertical stays `\fscy`. (For `\fscx` alone, y is
-                    // 100 so this reduces to the plain x-scale; for uniform scaling the
-                    // ratio is 1 and this is a no-op.)
-                    let x_scale = if *y != 0.0 { *x / *y } else { *x / 100.0 };
-                    if (x_scale - 1.0).abs() > 0.01 {
-                        let text_center_x = shaped.width / 2.0;
-                        base_transform = base_transform
-                            .pre_translate(text_center_x, 0.0)
-                            .pre_scale(x_scale, 1.0)
-                            .pre_translate(-text_center_x, 0.0);
-                    }
+                    // The run grows from its start, as in libass; its height already
+                    // has `\fscy` (see `run_stretch`).
+                    base_transform = base_transform.pre_scale(run_stretch(*x, *y), 1.0);
                 }
                 crate::pipeline::TextEffect::Shear { x, y } => shear = Some((*x, *y)),
                 _ => {}

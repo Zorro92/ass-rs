@@ -17,6 +17,7 @@ mod glyph_renderer;
 mod legacy_layout;
 mod legacy_names;
 mod mark_position;
+mod run_width;
 mod shape;
 mod shape_style;
 mod sized_face;
@@ -27,6 +28,7 @@ mod vertical;
 pub use font_metrics::FontMetrics;
 pub use font_select::{find_font, find_font_for_char};
 pub use glyph_renderer::GlyphRenderer;
+pub use run_width::run_stretch;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
 pub use shape_style::ShapeStyle;
 

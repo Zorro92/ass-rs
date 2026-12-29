@@ -62,6 +62,7 @@ fn blurred_masks(data: &TextData, run: &TextRun, effects: &BlurEffects) -> Optio
         border_under_fill: data.border_under_fill,
         shadow_under_fill: data.shadow_under_fill,
         margin,
+        spacing: data.spacing,
         local,
     };
     let masks = Rc::new(render_blurred_masks(run, &spec)?);

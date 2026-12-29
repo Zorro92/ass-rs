@@ -26,6 +26,8 @@ pub(super) struct BlurredTileSpec {
     pub(super) shadow_under_fill: bool,
     /// Margin around the transformed glyphs, in pixels.
     pub(super) margin: u32,
+    /// Letter spacing between the glyph paths.
+    pub(super) spacing: f32,
     /// Places the run's glyph paths relative to the run's anchor (its pen
     /// start on the baseline): scale, rotation and shear, without the
     /// anchor's screen position.
@@ -175,9 +177,10 @@ pub(super) fn render_blurred_masks(run: &TextRun, spec: &BlurredTileSpec) -> Opt
         )),
         None => None,
     };
+    let advance = run.shaped.spaced_width(spec.spacing) - spec.spacing;
     let span = SweepSpan {
         left: bounds.left() - offset.0 as f32,
-        width: run.shaped.width * spec.local.sx.hypot(spec.local.ky),
+        width: advance * spec.local.sx.hypot(spec.local.ky),
     };
     Some(BlurMasks {
         shadow,

@@ -168,7 +168,7 @@ pub struct TextData {
     pub y: f32,
     /// Text effects
     pub effects: SmallVec<[TextEffect; 4]>,
-    /// Letter spacing in pixels
+    /// Letter spacing in pixels, before `TextEffect::Scale` stretches the run
     pub spacing: f32,
     /// Whether the script asks for kerning (its `Kerning` header).
     pub kerning: bool,

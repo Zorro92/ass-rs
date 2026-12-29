@@ -20,7 +20,7 @@ impl super::super::SoftwarePipeline {
         &self,
         line: &[TextSegment],
         defaults: &TextDefaults,
-        scale_y: f32,
+        screen_scale: (f32, f32),
         max_width: f32,
         balance: bool,
     ) -> Vec<Vec<TextSegment>> {
@@ -63,21 +63,8 @@ impl super::super::SoftwarePipeline {
         // the whole run scaled by `\fscx` to mirror the render's post-transform.
         // Without the spacing term a line measures narrower than it draws and fails
         // to wrap when libass does.
-        let font = RunFont::resolve(&lead.tags, defaults, scale_y);
-        // `\fsp`/style spacing is a script-space gap; the advances here are at the
-        // screen `size`, so scale spacing to screen too (libass uses fsp * scale).
-        // Adding it unscaled over-measures the line and forces an early wrap (an
-        // extra line vs libass on borderline-width subtitles).
-        let spacing = lead.tags.font.spacing.unwrap_or(defaults.spacing) * scale_y;
-        // The shaped advance already carries \fscy (folded into `size`), and the
-        // render's net horizontal scale is \fscx, so the wrap multiplier is the
-        // x/y ratio (reduces to \fscx/100 in the common \fscy=100 case).
-        let scale_y_pct = lead.tags.font.scale_y.unwrap_or(defaults.scale_y);
-        let sx = if scale_y_pct.abs() > 0.01 {
-            lead.tags.font.scale_x.unwrap_or(defaults.scale_x) / scale_y_pct
-        } else {
-            lead.tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0
-        };
+        let font = RunFont::resolve(&lead.tags, defaults, screen_scale);
+        let (spacing, sx) = (font.spacing, font.stretch);
         let measure = |s: &str| -> (f32, f32, f32) {
             // (advance, ink_min, ink_max)
             font.shape(s, &self.font_database)
