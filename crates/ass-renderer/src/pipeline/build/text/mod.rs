@@ -67,8 +67,7 @@ impl super::SoftwarePipeline {
             .alignment
             .unwrap_or(defaults.alignment);
         let org = event_tags.origin.map(|(x, y)| (x * scale_x, y * scale_y));
-        let positioned = event_tags.is_positioned();
-        let pos_anchor = positioned.then(|| {
+        let pos_anchor = event_tags.is_positioned().then(|| {
             self.calculate_position_from_tags(
                 event_tags,
                 event,
@@ -99,10 +98,9 @@ impl super::SoftwarePipeline {
         let mut logical_lines = split_into_logical_lines(segments);
 
         // Width-based auto-wrap. WrapStyle 2 disables width wrapping entirely (only
-        // explicit \N breaks, already split into logical_lines); positioned events
-        // (\pos/\move) keep their explicit layout. WrapStyle 1 wraps greedily with
-        // no balancing; 0/3 balance the lines (libass smart wrapping).
-        if !positioned && event_wrap_style != 2 {
+        // explicit \N breaks, already split into logical_lines). WrapStyle 1 wraps
+        // greedily with no balancing; 0/3 balance the lines (libass smart wrapping).
+        if event_wrap_style != 2 {
             let margins = super::margins::Margins::resolve(event, style);
             let available = (margins.band_width(self.play_res_x) * scale_x).max(1.0);
             let balance = event_wrap_style != 1;
