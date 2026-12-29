@@ -14,12 +14,18 @@ const GREEN: [u8; 4] = [0, 255, 0, 255];
 /// Render `events` at the same place: white text, blue borders and green
 /// shadows, none by default. The style `Box` has an opaque box of 5 px.
 fn render(events: &[&str]) -> Vec<[u8; 4]> {
+    let events: Vec<_> = events.iter().map(|text| ("0", *text)).collect();
+    render_layers(&events)
+}
+
+/// [`render`] for events with their layers.
+fn render_layers(events: &[(&str, &str)]) -> Vec<[u8; 4]> {
     let mut script = String::from(
         "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,90,&H00FFFFFF,&H000000FF,&H00FF0000,&H0000FF00,0,0,0,0,100,100,0,0,1,0,0,5,10,10,10,1\nStyle: Box,Arial,90,&H00FFFFFF,&H000000FF,&H000000FF,&H0000FF00,0,0,0,0,100,100,0,0,3,5,0,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
     );
-    for text in events {
+    for (layer, text) in events {
         script += &format!(
-            "Dialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{{\\pos(320,180)}}{text}\n"
+            "Dialogue: {layer},0:00:00.00,0:00:10.00,Default,,0,0,0,,{{\\pos(320,180)}}{text}\n"
         );
     }
     let script = Script::parse(&script).expect("parse");
@@ -72,4 +78,23 @@ fn an_event_covers_the_one_before_it() {
     assert!(keeps(&below, &both, WHITE), "nothing under the fill");
     let both = render(&["H", r"{\bord40\1c&HFF0000&}I"]);
     assert!(!keeps(&below, &both, WHITE));
+}
+
+/// Layers are read like the other whole numbers of a script.
+#[test]
+fn a_higher_layer_is_drawn_later() {
+    let (text, cover) = ("H", r"{\bord40\1c&HFF0000&}I");
+    let below = render(&[text]);
+    for (high, low) in [
+        ("1", "0"),
+        ("2x", "1"),
+        ("&H10", "9"),
+        ("0", "-1"),
+        ("1", ""),
+    ] {
+        let both = render_layers(&[(high, text), (low, cover)]);
+        assert!(keeps(&below, &both, WHITE), "{high} over {low}");
+        let both = render_layers(&[(low, text), (high, cover)]);
+        assert!(!keeps(&below, &both, WHITE), "{low} under {high}");
+    }
 }

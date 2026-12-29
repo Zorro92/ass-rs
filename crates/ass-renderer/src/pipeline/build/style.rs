@@ -121,36 +121,12 @@ impl super::SoftwarePipeline {
             .or(self.default_style.as_ref())
     }
 
-    /// Parse color from ASS format
+    /// The colour of a style's field as RGBA. The field is a number (see
+    /// [`parse_int_header`]) with red in its lowest byte, then green, blue and
+    /// how transparent the colour is.
     pub(super) fn parse_ass_color(color: &str) -> [u8; 4] {
-        // ASS colors are in &HAABBGGRR format where:
-        // AA = Alpha (00 = opaque, FF = transparent)
-        // BB = Blue, GG = Green, RR = Red
-        let color_trimmed = color.trim_end_matches('&');
-        if let Some(hex) = color_trimmed.strip_prefix("&H") {
-            if let Ok(value) = u32::from_str_radix(hex, 16) {
-                // Check if this is AABBGGRR (8 hex digits) or BBGGRR (6 hex digits)
-                let (alpha, bgr_value) = if hex.len() >= 8 {
-                    // Full AABBGGRR format
-                    let alpha = ((value >> 24) & 0xFF) as u8;
-                    // Convert ASS alpha (00=opaque, FF=transparent) to RGBA (00=transparent, FF=opaque)
-                    let rgba_alpha = 255 - alpha;
-                    (rgba_alpha, value & 0xFFFFFF)
-                } else {
-                    // Legacy BBGGRR format without alpha, assume opaque
-                    (255u8, value)
-                };
-
-                // Extract colors in BGR order
-                let r = (bgr_value & 0xFF) as u8; // Last 2 hex digits = Red
-                let g = ((bgr_value >> 8) & 0xFF) as u8; // Middle 2 hex digits = Green
-                let b = ((bgr_value >> 16) & 0xFF) as u8; // First 2 hex digits = Blue
-
-                // Return in RGBA order for rendering
-                return [r, g, b, alpha];
-            }
-        }
-        [255, 255, 255, 255] // Default white, opaque
+        let [red, green, blue, alpha] = parse_int_header(color.trim()).to_le_bytes();
+        [red, green, blue, 255 - alpha]
     }
 
     /// Parse alpha from ASS format

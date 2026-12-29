@@ -13,6 +13,7 @@ use super::text::EventLayout;
 use super::transition::Transition;
 use super::OwnedStyle;
 use crate::collision::PositionedEvent;
+use crate::pipeline::script_res::parse_int_header;
 use crate::pipeline::tag_processor::TagContext;
 use crate::pipeline::text_segmenter::{segment_text_with_tags, TextSegment};
 use crate::pipeline::{IntermediateLayer, Pipeline};
@@ -158,7 +159,7 @@ impl Pipeline for super::SoftwarePipeline {
         self.fonts = context.fonts().clone();
 
         // Draw by layer, and in script order within a layer, as libass does.
-        let layer_of = |event: &Event| event.layer.parse::<i32>().unwrap_or(0);
+        let layer_of = |event: &Event| parse_int_header(event.layer.trim());
         let mut sorted_events = events.to_vec();
         sorted_events.sort_by_key(|event| layer_of(event));
 

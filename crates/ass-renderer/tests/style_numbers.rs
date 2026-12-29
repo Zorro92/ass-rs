@@ -6,10 +6,12 @@ use ass_core::parser::Script;
 use ass_renderer::backends::BackendType;
 use ass_renderer::renderer::{RenderContext, Renderer};
 
-/// A style's fields as in a script, but for the font and the colours.
+/// A style's fields as in a script, but for the font.
 #[derive(Clone, Copy)]
 struct Style<'a> {
     size: &'a str,
+    /// `PrimaryColour` and `OutlineColour`.
+    colours: [&'a str; 2],
     /// `ScaleX`, `ScaleY`, `Spacing` and `Angle`.
     shape: &'a str,
     /// `BorderStyle`, `Outline` and `Shadow`.
@@ -19,6 +21,7 @@ struct Style<'a> {
 
 const PLAIN: Style<'_> = Style {
     size: "40",
+    colours: ["&H00FFFFFF", "&H00000000"],
     shape: "100,100,0,0",
     border: "1,2,2",
     alignment: "5",
@@ -27,12 +30,13 @@ const PLAIN: Style<'_> = Style {
 fn render(style: Style<'_>, text: &str) -> Vec<u8> {
     let Style {
         size,
+        colours: [fill, outline],
         shape,
         border,
         alignment,
     } = style;
     let script = format!(
-        "[Script Info]\nPlayResX: 320\nPlayResY: 180\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,{size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,{shape},{border},{alignment},10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
+        "[Script Info]\nPlayResX: 320\nPlayResY: 180\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,{size},{fill},&H000000FF,{outline},&H00000000,0,0,0,0,{shape},{border},{alignment},10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
     );
     let script = Script::parse(&script).expect("parse");
     let context = RenderContext::new(320, 180);
@@ -54,6 +58,10 @@ fn assert_same(odd: Style<'_>, plain: Style<'_>, what: &str) {
 
 fn sized(size: &str) -> Style<'_> {
     Style { size, ..PLAIN }
+}
+
+fn coloured(colours: [&'static str; 2]) -> Style<'static> {
+    Style { colours, ..PLAIN }
 }
 
 fn shaped(shape: &str) -> Style<'_> {
@@ -126,5 +134,23 @@ fn every_alignment_is_somewhere_on_the_numpad() {
         ("-2147483648", "2"),
     ] {
         assert_same(aligned(odd), aligned(plain), odd);
+    }
+}
+
+/// Old scripts have decimal numbers, whose lowest byte is red.
+#[test]
+fn colours_are_numbers_of_any_kind() {
+    let plain = coloured(["&H00804020", "&H400000FF"]);
+    for odd in [
+        ["&h00804020", "&h400000ff&"],
+        ["8405024", "1073742079"],
+        ["0x804020", "0X400000FF"],
+        ["  &H804020&", "&H1400000FF"],
+    ] {
+        assert_same(coloured(odd), plain, odd[0]);
+    }
+    for word in ["", "white", "FFFFFF"] {
+        let black = coloured(["&H00000000", "&H000000FF"]);
+        assert_same(coloured([word, "255"]), black, word);
     }
 }
