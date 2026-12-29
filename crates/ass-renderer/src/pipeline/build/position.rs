@@ -2,6 +2,7 @@
 
 use crate::pipeline::{tag_processor::ProcessedTags, IntermediateLayer, TextEffect};
 use crate::renderer::RenderContext;
+use crate::utils::EventTimes;
 use ass_core::parser::Event;
 
 impl super::SoftwarePipeline {
@@ -53,14 +54,13 @@ impl super::SoftwarePipeline {
         if let Some((x1, y1, x2, y2, t1, t2)) = tags.movement {
             // Movement times are relative to event start. With both zero the
             // movement spans the whole event duration (libass default).
-            let start_cs = event.start_time_cs().unwrap_or(0);
-            let since_start = |cs: u32| f64::from(cs.saturating_sub(start_cs)) * 10.0;
+            let times = EventTimes::of(event);
             let (start, end) = if t1 == 0 && t2 == 0 {
-                (0.0, since_start(event.end_time_cs().unwrap_or(u32::MAX)))
+                (0.0, f64::from(times.duration_ms()))
             } else {
                 (f64::from(t1), f64::from(t2))
             };
-            let now = since_start(time_cs);
+            let now = f64::from(times.elapsed_ms(time_cs));
             let progress = if now <= start {
                 0.0
             } else if now >= end {

@@ -2,7 +2,7 @@
 
 use core::hash::{BuildHasher, Hash, Hasher};
 
-use crate::utils::RenderError;
+use crate::utils::{EventTimes, RenderError};
 use ahash::RandomState;
 use ass_core::parser::{Event, Script, Section};
 
@@ -127,11 +127,11 @@ impl EventSelector {
                 .expect("time index built by ensure_index");
             let hi = index
                 .by_start
-                .partition_point(|&(start, _, _)| start <= time_cs);
+                .partition_point(|(times, _)| times.start <= i64::from(time_cs));
             let mut active_idx: Vec<usize> = index.by_start[..hi]
                 .iter()
-                .filter(|&&(_, end, _)| end > time_cs)
-                .map(|&(_, _, idx)| idx)
+                .filter(|(times, _)| times.contain(time_cs))
+                .map(|&(_, idx)| idx)
                 .collect();
             active_idx.sort_unstable();
             for idx in active_idx {
@@ -160,7 +160,7 @@ impl EventSelector {
             || self.has_animated_events(&active_events, time_cs)
             || self
                 .last_timestamp
-                .is_none_or(|last| (time_cs as i32 - last as i32).abs() > 100);
+                .is_none_or(|last| time_cs.abs_diff(last) > 100);
 
         // Update state
         self.previous_active = current_active;
@@ -211,12 +211,9 @@ impl EventSelector {
                 return true;
             }
             // Check for karaoke
-            if text.contains(r"\k") || text.contains(r"\K") {
-                if let Ok(start) = event.start_time_cs() {
-                    if time_cs > start {
-                        return true;
-                    }
-                }
+            let is_karaoke = text.contains(r"\k") || text.contains(r"\K");
+            if is_karaoke && EventTimes::of(event).elapsed_ms(time_cs) > 0 {
+                return true;
             }
         }
         false

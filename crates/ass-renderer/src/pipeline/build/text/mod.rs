@@ -13,7 +13,7 @@ use super::OwnedStyle;
 use crate::collision::BoundingBox;
 use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
 use crate::renderer::RenderContext;
-use crate::utils::RenderError;
+use crate::utils::{EventTimes, RenderError};
 
 mod border;
 mod clip;
@@ -101,7 +101,7 @@ impl super::SoftwarePipeline {
             .wrap_style
             .unwrap_or(self.wrap_style);
 
-        let start_cs = event.start_time_cs().unwrap_or(0);
+        let now_ms = i64::from(EventTimes::of(event).elapsed_ms(time_cs));
         let clip = segments[0].tags.clip.clone();
         let clip_shape = self.clip_shape(&segments[0].tags, (scale_x, scale_y));
 
@@ -224,7 +224,6 @@ impl super::SoftwarePipeline {
                 // Resolve colours, alpha overrides, and fade for this run.
                 let mut colors = resolve_run_colors(&tags, &defaults);
                 let karaoke = tags.karaoke.and_then(|run| {
-                    let now_ms = i64::from(time_cs.saturating_sub(start_cs)) * 10;
                     let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
                     karaoke_effect(run, now_ms, rotation_z, &mut colors)
                 });

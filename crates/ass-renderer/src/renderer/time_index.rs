@@ -5,16 +5,17 @@ use ass_core::parser::{ast::EventType, Event};
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
+use crate::utils::EventTimes;
+
 /// Parsed, start-sorted timing index for a script's events.
 ///
 /// Its key is a hash of the events' types and times and of the comment-rendering
 /// flag, so it is reused across frames and rebuilt only when one of them
-/// changes. Each entry is `(start_cs, end_cs, original_index)`; the original
-/// index preserves file-order rendering when active events are emitted.
+/// changes. Each entry has an event's times and its original index, which preserves file-order rendering when active events are emitted.
 #[derive(Debug, Clone)]
 pub(super) struct TimeIndex {
     pub(super) key: u64,
-    pub(super) by_start: Vec<(u32, u32, usize)>,
+    pub(super) by_start: Vec<(EventTimes, usize)>,
 }
 
 impl TimeIndex {
@@ -33,12 +34,10 @@ impl TimeIndex {
                 _ => false,
             };
             if should_include {
-                let start = event.start_time_cs().unwrap_or(0);
-                let end = event.end_time_cs().unwrap_or(0);
-                by_start.push((start, end, idx));
+                by_start.push((EventTimes::of(event), idx));
             }
         }
-        by_start.sort_unstable_by_key(|&(start, _, _)| start);
+        by_start.sort_unstable_by_key(|(times, _)| times.start);
 
         Self { key, by_start }
     }

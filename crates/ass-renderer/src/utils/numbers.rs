@@ -3,20 +3,31 @@
 /// C `atoi`: leading whitespace, an optional sign, then decimal digits;
 /// 0 when there are none. A value too large for `i32` is clamped to it.
 pub(crate) fn c_atoi(text: &str) -> i32 {
+    take_int(text).map_or(0, |(value, _)| value)
+}
+
+/// The number that `text` starts with, read like [`c_atoi`], and what follows
+/// it. `None` without a digit.
+pub(super) fn take_int(text: &str) -> Option<(i32, &str)> {
     let text = text.trim_start();
-    let (negative, digits) = match text.as_bytes().first() {
+    let (negative, unsigned) = match text.as_bytes().first() {
         Some(b'-') => (true, &text[1..]),
         Some(b'+') => (false, &text[1..]),
         _ => (false, text),
     };
-    let magnitude = digits
-        .chars()
-        .map_while(|c| c.to_digit(10))
-        .fold(0_i64, |value, digit| {
-            value.saturating_mul(10).saturating_add(i64::from(digit))
-        });
+    let rest = unsigned.trim_start_matches(|c: char| c.is_ascii_digit());
+    let digits = &unsigned[..unsigned.len() - rest.len()];
+    if digits.is_empty() {
+        return None;
+    }
+    let magnitude = digits.bytes().fold(0_i64, |value, digit| {
+        value
+            .saturating_mul(10)
+            .saturating_add(i64::from(digit - b'0'))
+    });
     let value = if negative { -magnitude } else { magnitude };
-    i32::try_from(value).unwrap_or(if negative { i32::MIN } else { i32::MAX })
+    let limit = if negative { i32::MIN } else { i32::MAX };
+    Some((i32::try_from(value).unwrap_or(limit), rest))
 }
 
 /// C `atof` for decimal numbers: leading whitespace, then the longest number

@@ -17,7 +17,7 @@ use crate::pipeline::tag_processor::TagContext;
 use crate::pipeline::text_segmenter::{segment_text_with_tags, TextSegment};
 use crate::pipeline::{IntermediateLayer, Pipeline};
 use crate::renderer::RenderContext;
-use crate::utils::{DirtyRegion, RenderError};
+use crate::utils::{DirtyRegion, EventTimes, RenderError};
 
 impl super::SoftwarePipeline {
     fn process_event(
@@ -50,15 +50,10 @@ impl super::SoftwarePipeline {
         time_cs: u32,
         banner: bool,
     ) -> Vec<TextSegment> {
-        let start_cs = event.start_time_cs().unwrap_or(0);
-        let end_cs = event.end_time_cs().unwrap_or(u32::MAX);
-        let since_start = |cs: u32| {
-            let ms = i64::from(cs.saturating_sub(start_cs)) * 10;
-            i32::try_from(ms).unwrap_or(i32::MAX)
-        };
+        let times = EventTimes::of(event);
         let context = TagContext {
-            now_ms: since_start(time_cs),
-            duration_ms: since_start(end_cs),
+            now_ms: times.elapsed_ms(time_cs),
+            duration_ms: times.duration_ms(),
             wrap_style: self.wrap_style,
             play_res: (self.play_res_x, self.play_res_y),
             style: self.resolve_text_defaults(style).style_values(),
@@ -212,12 +207,8 @@ impl Pipeline for super::SoftwarePipeline {
         let mut regions = Vec::new();
 
         for event in events {
-            let was_active = event.start_time_cs().unwrap_or(0) <= prev_time_cs
-                && event.end_time_cs().unwrap_or(u32::MAX) > prev_time_cs;
-            let is_active = event.start_time_cs().unwrap_or(0) <= time_cs
-                && event.end_time_cs().unwrap_or(u32::MAX) > time_cs;
-
-            if was_active != is_active {
+            let times = EventTimes::of(event);
+            if times.contain(prev_time_cs) != times.contain(time_cs) {
                 // Event visibility changed, mark entire screen as dirty for now
                 regions.push(DirtyRegion::full_screen());
                 break;
