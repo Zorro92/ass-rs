@@ -52,19 +52,28 @@ pub(super) struct Extent {
 }
 
 impl Extent {
-    /// The box around `outline`, with `room` on every side.
-    pub(super) fn of(outline: &Path, room: (f64, f64)) -> Self {
-        let bounds = outline.bounds();
-        let along = |from: f32, to: f32| {
-            let (from, to) = (f64::from(from), f64::from(to));
-            ((from + to) / 2.0, (to - from) / 2.0)
+    /// The box around `outlines`, with `room` on every side, or `None` without
+    /// an outline.
+    pub(super) fn of<'a>(
+        outlines: impl IntoIterator<Item = &'a Path>,
+        room: (f64, f64),
+    ) -> Option<Self> {
+        let sides = |outline: &Path| {
+            let bounds = outline.bounds();
+            [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()].map(f64::from)
         };
-        let (x, across) = along(bounds.left(), bounds.right());
-        let (y, down) = along(bounds.top(), bounds.bottom());
-        Self {
-            middle: (x, y),
-            half: (across + room.0, down + room.1),
-        }
+        let [left, top, right, bottom] = outlines.into_iter().map(sides).reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        })?;
+        Some(Self {
+            middle: ((left + right) / 2.0, (top + bottom) / 2.0),
+            half: ((right - left) / 2.0 + room.0, (bottom - top) / 2.0 + room.1),
+        })
     }
 
     pub(super) fn middle(&self) -> (f64, f64) {

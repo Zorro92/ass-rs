@@ -14,7 +14,7 @@ fn rect(width: f32, height: f32) -> Path {
 /// The edges of what `matrix` makes of a rectangle, from its middle.
 fn edges(matrix: Matrix, (width, height): (f32, f32), unit: f64) -> Option<[f32; 4]> {
     let path = rect(width, height);
-    let map = GlyphMap::new(&matrix, Extent::of(&path, (unit, unit)))?;
+    let map = GlyphMap::new(&matrix, Extent::of([&path], (unit, unit))?)?;
     let bounds = map.outline(&path, (0, 0))?.bounds();
     Some([bounds.left(), bounds.top(), bounds.right(), bounds.bottom()])
 }
@@ -60,7 +60,7 @@ fn what_is_close_to_the_camera_is_cut_off() {
 fn a_tilted_glyph_is_close_to_where_it_belongs() {
     let tilt = Matrix([[0.9, 0.1, 0.0], [-0.1, 1.1, 0.0], [0.002, -0.001, 1.0]]);
     let path = rect(40.0, 30.0);
-    let map = GlyphMap::new(&tilt, Extent::of(&path, (1.0, 1.0))).expect("map");
+    let map = GlyphMap::new(&tilt, Extent::of([&path], (1.0, 1.0)).expect("box")).expect("map");
     let drawn = map.outline(&path, (0, 0)).expect("outline");
     let (x, y) = map.centre();
     for (point, seen) in path.points().iter().zip(drawn.points()) {
@@ -74,7 +74,10 @@ fn a_tilted_glyph_is_close_to_where_it_belongs() {
 fn borders_grow_in_steps_that_suit_the_size() {
     let unit = |scale: f64| {
         let map = Matrix([[scale, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
-        let map = GlyphMap::new(&map, Extent::of(&rect(10.0, 10.0), (1.0, 1.0)));
+        let map = GlyphMap::new(
+            &map,
+            Extent::of([&rect(10.0, 10.0)], (1.0, 1.0)).expect("box"),
+        );
         map.expect("map").border_unit((1.0, 0.125), (2.0, 2.0))
     };
     assert_eq!(unit(1.0), (0.25, 0.25));

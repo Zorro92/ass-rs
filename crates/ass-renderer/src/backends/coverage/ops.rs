@@ -42,8 +42,7 @@ fn under_tile(
 
 /// Per-pixel maximum of two positioned tiles over their combined bounds.
 ///
-/// Used to turn a border stroke (a band around each contour) into the whole
-/// bordered glyph, which is what libass draws as the border and shadow.
+/// The border of a glyph is what either of its two outlines covers.
 #[must_use]
 pub fn union(a: &Positioned, b: &Positioned) -> Positioned {
     let (ta, ax, ay) = a;

@@ -145,17 +145,21 @@ impl RunMasks {
         let Some(outline) = joined(shapes.iter().map(|shape| &shape.fill)) else {
             return Self::default();
         };
-        let band = joined(shapes.iter().filter_map(|shape| shape.border.as_ref()));
-        let cut = window.cut(band.iter().chain([&outline]));
-        let fill = rasterize(&outline, cut);
-        let border = band
-            .and_then(|band| rasterize(&band, cut))
-            .map(|band| match &fill {
-                Some(fill) => ops::union(&band, fill),
-                None => band,
-            });
+        let sides = [0, 1].map(|side: usize| {
+            joined(
+                shapes
+                    .iter()
+                    .filter_map(|shape| shape.border[side].as_ref()),
+            )
+        });
+        let cut = window.cut(sides.iter().flatten().chain([&outline]));
+        let border = sides
+            .iter()
+            .flatten()
+            .filter_map(|side| rasterize(side, cut))
+            .reduce(|a, b| ops::union(&a, &b));
         Self {
-            fill,
+            fill: rasterize(&outline, cut),
             border,
             left: shapes.iter().map(|shape| shape.left).fold(0.0, f64::min),
             cut,

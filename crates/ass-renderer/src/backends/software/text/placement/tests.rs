@@ -108,7 +108,7 @@ fn borders_grow_by_quarters_of_their_unit() {
     let here = placement(&[], (20.0, 30.0));
     let left = |width: f32| {
         let shape = here.shape(glyph(0.0), Some((width, width)));
-        let border = shape.and_then(|shape| shape.border);
+        let [border, _] = shape.expect("shape").border;
         border.expect("border").bounds().left()
     };
     assert_eq!(left(0.0), 0.0 + left(0.01), "the glyph itself");

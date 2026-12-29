@@ -12,7 +12,7 @@
 
 use tiny_skia::{Path, Transform};
 
-use crate::backends::geometry::stroke_outline;
+use crate::backends::stroker::border_outlines;
 use crate::pipeline::shaping::{PlacedOutline, ShapedText};
 
 use super::effects::{Rotation, RunEffects};
@@ -22,11 +22,15 @@ use super::matrix::Matrix;
 /// What is drawn of a glyph, from the pixel of its run's [`Placement`].
 pub(super) struct GlyphShape {
     pub(super) fill: Path,
-    pub(super) border: Option<Path>,
+    /// The outlines of the border, which covers what lies in any of them.
+    pub(super) border: [Option<Path>; 2],
     /// How far right of the middle of the run's first glyph this one starts
     /// before anything is rounded, in pixels.
     pub(super) left: f64,
 }
+
+/// No border is this many quarters of its unit wide.
+const MAX_STEPS: f64 = 16_777_216.0;
 
 /// The way from a run's shaped glyphs to their shapes on the screen.
 pub(super) struct Placement {
@@ -99,15 +103,12 @@ impl Placement {
 
     /// Where the view shows the middle of the `first` glyph.
     fn middle(&self, first: Option<&PlacedOutline>) -> (f64, f64) {
-        let shown = first.map_or((0.0, 0.0), |glyph| {
-            let (x, y) = Extent::of(&glyph.path, (0.0, 0.0)).middle();
-            self.matrix(glyph).point((x * f64::from(self.stretch), y))
+        let shown = first.and_then(|glyph| {
+            let (x, y) = Extent::of([&glyph.path], (0.0, 0.0))?.middle();
+            let shown = self.matrix(glyph).point((x * f64::from(self.stretch), y));
+            (shown.0.is_finite() && shown.1.is_finite()).then_some(shown)
         });
-        if shown.0.is_finite() && shown.1.is_finite() {
-            shown
-        } else {
-            (0.0, 0.0)
-        }
+        shown.unwrap_or_default()
     }
 
     /// The way from the stretched `glyph`, around its own origin, to the view.
@@ -145,21 +146,23 @@ impl Placement {
         let path = glyph
             .path
             .transform(Transform::from_scale(self.stretch, 1.0))?;
-        let map = GlyphMap::new(&matrix, Extent::of(&path, unit))?;
+        let map = GlyphMap::new(&matrix, Extent::of([&path], unit)?)?;
         let fill = map.outline(&path, self.place(&map)?)?;
         let border = border.and_then(|(across, down)| {
             let width = (f64::from(across), f64::from(down));
             let unit = map.border_unit(unit, width);
-            let width = (
-                (width.0 / unit.0 * 4.0).round_ties_even() * unit.0 / 4.0,
-                (width.1 / unit.1 * 4.0).round_ties_even() * unit.1 / 4.0,
-            );
-            if width == (0.0, 0.0) {
-                return Some(fill.clone());
+            let steps = |width: f64, unit: f64| {
+                let steps = (width / unit * 4.0).round_ties_even();
+                (steps < MAX_STEPS).then_some(steps as i32)
+            };
+            let steps = (steps(width.0, unit.0)?, steps(width.1, unit.1)?);
+            if steps == (0, 0) {
+                return Some([Some(fill.clone()), None]);
             }
-            let band = stroke_outline(&path, width.0 as f32, width.1 as f32)?;
-            let map = GlyphMap::new(&matrix, Extent::of(&band, unit))?;
-            map.outline(&band, self.place(&map)?)
+            let sides = border_outlines(&path, unit, steps);
+            let map = GlyphMap::new(&matrix, Extent::of(sides.iter().flatten(), unit)?)?;
+            let place = self.place(&map)?;
+            Some(sides.map(|side| map.outline(&side?, place)))
         });
         let columns = path
             .points()
@@ -168,7 +171,7 @@ impl Placement {
         Some(GlyphShape {
             left: columns.fold(f64::INFINITY, f64::min) - self.first.0,
             fill,
-            border,
+            border: border.unwrap_or_default(),
         })
     }
 
