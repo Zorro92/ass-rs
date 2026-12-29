@@ -186,6 +186,20 @@ pub struct TextData {
 }
 
 impl TextData {
+    /// The underline and strikeout of the text.
+    #[must_use]
+    pub fn lines(&self) -> shaping::TextLines {
+        let mut effects = self.effects.iter();
+        shaping::TextLines {
+            underline: effects
+                .clone()
+                .any(|effect| matches!(effect, TextEffect::Underline)),
+            strikeout: effects.any(|effect| matches!(effect, TextEffect::Strikethrough)),
+        }
+    }
+}
+
+impl TextData {
     /// The run's width: a drawing's advance, or half the font size per
     /// character of text.
     #[must_use]

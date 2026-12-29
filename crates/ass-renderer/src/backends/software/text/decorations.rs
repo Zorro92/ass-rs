@@ -1,5 +1,4 @@
-//! Decoration passes for the software text layer: sharp shadow, outline and
-//! underline/strikethrough.
+//! Decoration passes for the software text layer: sharp shadow and outline.
 
 use tiny_skia::Transform;
 
@@ -85,66 +84,6 @@ impl super::super::SoftwareBackend {
                         );
                     }
                 }
-            }
-        }
-    }
-
-    /// Underline / strikethrough decoration pass, positioned from the baseline
-    /// using libass's offsets and stroked in the primary colour.
-    pub(super) fn draw_text_decorations(&mut self, data: &TextData, run: &TextRun) {
-        let shaped = &run.shaped;
-        let baseline_y = run.baseline_y;
-        let text_paint = &run.text_paint;
-        let clip_mask = run.clip_mask.as_ref();
-
-        // Draw underline if present
-        if run.underline {
-            // Position underline according to libass formula: baseline + descent/2
-            // baseline_y is already calculated as data.y + (*shaped).baseline
-            // descent is negative, so we need to subtract half of its absolute value
-            let underline_y = baseline_y - shaped.descent / 2.0;
-            let mut builder = tiny_skia::PathBuilder::new();
-            builder.move_to(data.x, underline_y);
-            builder.line_to(data.x + shaped.width, underline_y);
-
-            if let Some(underline_path) = builder.finish() {
-                let stroke = tiny_skia::Stroke {
-                    width: data.font_size * 0.08,
-                    line_cap: tiny_skia::LineCap::Round,
-                    ..Default::default()
-                };
-                self.pixmap.stroke_path(
-                    &underline_path,
-                    text_paint,
-                    &stroke,
-                    Transform::identity(),
-                    clip_mask,
-                );
-            }
-        }
-
-        // Draw strikethrough if present
-        if run.strikethrough {
-            // Position strikethrough according to libass formula: baseline - ascent/3
-            // baseline_y is already calculated as data.y + (*shaped).baseline
-            let strike_y = baseline_y - shaped.ascent / 3.0;
-            let mut builder = tiny_skia::PathBuilder::new();
-            builder.move_to(data.x, strike_y);
-            builder.line_to(data.x + shaped.width, strike_y);
-
-            if let Some(strike_path) = builder.finish() {
-                let stroke = tiny_skia::Stroke {
-                    width: data.font_size * 0.06,
-                    line_cap: tiny_skia::LineCap::Round,
-                    ..Default::default()
-                };
-                self.pixmap.stroke_path(
-                    &strike_path,
-                    text_paint,
-                    &stroke,
-                    Transform::identity(),
-                    clip_mask,
-                );
             }
         }
     }

@@ -36,14 +36,6 @@ impl super::super::SoftwareBackend {
             .effects
             .iter()
             .any(|e| matches!(e, crate::pipeline::TextEffect::Italic));
-        let underline = data
-            .effects
-            .iter()
-            .any(|e| matches!(e, crate::pipeline::TextEffect::Underline));
-        let strikethrough = data
-            .effects
-            .iter()
-            .any(|e| matches!(e, crate::pipeline::TextEffect::Strikethrough));
 
         // Shape the text via the shared per-thread cache (persists across frames
         // and reuses the run the pipeline already shaped for layout).
@@ -156,6 +148,7 @@ impl super::super::SoftwareBackend {
                 &shaped,
                 self.fonts.database(),
                 data.spacing,
+                data.lines(),
             )?,
         };
 
@@ -190,7 +183,7 @@ impl super::super::SoftwareBackend {
             return Ok(None);
         }
 
-        // Vector path (blur / swept karaoke / clip / under-strike).
+        // Vector path (blur / \frx / \fry).
         // Record a generous dirty bbox so a bitmap-list crop scans only this region.
         #[cfg(not(feature = "nostd"))]
         if let Some(bbox) = text_vector_dirty_bbox(data, &paths, base_transform) {
@@ -293,8 +286,6 @@ impl super::super::SoftwareBackend {
             text_paint,
             bold,
             italic,
-            underline,
-            strikethrough,
         }))
     }
 }

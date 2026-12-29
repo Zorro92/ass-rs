@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use tiny_skia::Transform;
 
-use crate::pipeline::{TextData, TextEffect};
+use crate::pipeline::{shaping::TextLines, TextData, TextEffect};
 
 use super::super::cache::transform_key;
 use super::blur_layers::BlurMasks;
@@ -34,6 +34,7 @@ pub(super) struct BlurMaskKey {
     kerning: bool,
     bold: bool,
     italic: bool,
+    lines: TextLines,
     blur: u32,
     edge_blur: u32,
     outline: Option<(u32, u32)>,
@@ -61,6 +62,7 @@ impl BlurMaskKey {
             kerning: data.kerning,
             bold,
             italic,
+            lines: data.lines(),
             blur: effects.radius.unwrap_or(0.0).to_bits(),
             edge_blur: effects.edge_blur,
             outline: effects
@@ -96,8 +98,7 @@ pub(super) fn store_masks(key: BlurMaskKey, masks: Rc<BlurMasks>) {
 }
 
 /// Whether a blurred run draws nothing besides its blurred tile, so a cache
-/// hit can stand for the whole layer. A clip, underline or strikethrough
-/// draws beyond the tile.
+/// hit can stand for the whole layer. A clip cuts the tile.
 fn tile_is_whole_layer(data: &TextData) -> bool {
     data.effects.iter().all(|e| {
         matches!(
@@ -108,6 +109,8 @@ fn tile_is_whole_layer(data: &TextData) -> bool {
                 | TextEffect::Shadow { .. }
                 | TextEffect::Bold
                 | TextEffect::Italic
+                | TextEffect::Underline
+                | TextEffect::Strikethrough
                 | TextEffect::Rotation { .. }
                 | TextEffect::Scale { .. }
                 | TextEffect::Shear { .. }

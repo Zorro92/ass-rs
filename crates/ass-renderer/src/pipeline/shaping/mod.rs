@@ -26,6 +26,7 @@ mod sized_face;
 mod synthetic_style;
 #[cfg(test)]
 mod test_font;
+mod text_lines;
 mod vertical;
 
 pub use font_metrics::FontMetrics;
@@ -35,6 +36,7 @@ pub use run_width::run_stretch;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
 pub use shape_style::ShapeStyle;
 pub use synthetic_style::SyntheticStyle;
+pub use text_lines::TextLines;
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;

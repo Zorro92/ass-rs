@@ -3,8 +3,8 @@
 //! A text layer is rendered in passes: a shared per-run setup
 //! ([`SoftwareBackend::prepare_text_run`]) resolves the positioned glyph
 //! outlines, transform, colours and effect parameters (and takes the cached
-//! coverage / blur-tile fast paths), then the sharp shadow, outline, main fill
-//! and decorations are drawn in order. The main fill dispatches to one of three
+//! coverage / blur-tile fast paths), then the sharp shadow, outline and main fill
+//! are drawn in order. The main fill dispatches to one of three
 //! paths — blurred text (temp pixmap + blur + composite), swept/binary
 //! karaoke, or plain sharp text — kept separate here from the parent module's
 //! layer compositing.
@@ -26,7 +26,7 @@ mod fills;
 mod prepare;
 
 /// Resolved per-run drawing state shared by the shadow, outline, main-fill
-/// (blur / karaoke / sharp) and decoration passes. Built once by
+/// (blur / karaoke / sharp) passes. Built once by
 /// [`SoftwareBackend::prepare_text_run`] so every pass reads the same positioned
 /// glyph outlines, transform, colours and effect parameters.
 struct TextRun {
@@ -56,8 +56,6 @@ struct TextRun {
     text_paint: tiny_skia::Paint<'static>,
     bold: bool,
     italic: bool,
-    underline: bool,
-    strikethrough: bool,
 }
 
 impl TextRun {
@@ -89,8 +87,6 @@ impl super::SoftwareBackend {
         } else {
             self.draw_plain_text(&run);
         }
-
-        self.draw_text_decorations(data, &run);
 
         Ok(())
     }

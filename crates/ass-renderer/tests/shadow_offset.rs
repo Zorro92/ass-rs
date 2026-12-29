@@ -73,7 +73,7 @@ fn a_sheared_run_keeps_its_shadow_distance() {
     assert_shadow_is_down_right(r"\fax0.5");
 }
 
-/// Underlined text does not take the cached path that plain text does.
+/// The shadow is that of the letter and its underline.
 #[test]
 fn stretched_and_underlined_text_keep_the_shadow_distance() {
     for (tags, underline) in [
@@ -81,7 +81,7 @@ fn stretched_and_underlined_text_keep_the_shadow_distance() {
         (r"\fscx300", r"\u1"),
         (r"\frz90", r"\u1"),
     ] {
-        let text = extent(&render(&format!("{{{tags}}}I")), 255);
+        let text = extent(&render(&format!("{{{tags}{underline}}}I")), 255);
         let shadow = extent(&render(&format!(r"{{{tags}{underline}{SHADOW}}}I")), 0);
         for (s, t) in shadow.iter().zip(text) {
             assert!(

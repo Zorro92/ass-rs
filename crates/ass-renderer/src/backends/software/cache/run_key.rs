@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tiny_skia::Transform;
 
 use crate::backends::coverage::clip::ClipRect;
-use crate::pipeline::drawing::ClipShape;
+use crate::pipeline::{drawing::ClipShape, shaping::TextLines};
 
 /// Cache key for a text layer's coverage tiles: everything that determines the
 /// rasterized *geometry* (glyph shapes + the position-independent transform +
@@ -26,6 +26,7 @@ pub(super) struct RunCoverageKey {
     pub(super) kerning: bool,
     pub(super) bold: bool,
     pub(super) italic: bool,
+    pub(super) lines: TextLines,
     pub(super) outline: Option<(u32, u32)>,
     pub(super) shadow: Option<(u32, u32)>,
     pub(super) edge_blur: u32,
@@ -57,7 +58,7 @@ pub(super) struct CoverageRun {
 
 /// Build the coverage cache key (and extract the outline/shadow paints and the
 /// position-independent transform) for a text layer, or `None` if the layer uses
-/// an effect the coverage path does not handle (blur, underline, strikethrough)
+/// an effect the coverage path does not handle (blur)
 /// and must take the full vector path.
 #[cfg(not(feature = "nostd"))]
 pub(super) fn coverage_key(
@@ -96,6 +97,7 @@ pub(super) fn coverage_key(
             } => shadow = Some((*color, *x_offset, *y_offset)),
             TextEffect::Bold => bold = true,
             TextEffect::Italic => italic = true,
+            TextEffect::Underline | TextEffect::Strikethrough => {}
             TextEffect::EdgeBlur { radius } => {
                 edge_blur = crate::pipeline::edge_blur::passes(*radius);
             }
@@ -125,7 +127,7 @@ pub(super) fn coverage_key(
                 clip = clip.or(Some(ClipRect::from_corners(*x1, *y1, *x2, *y2, *inverse)));
             }
             TextEffect::ClipDrawing(shape) => clip_shape = Some(Arc::clone(shape)),
-            _ => return None,
+            TextEffect::Blur { .. } => return None,
         }
     }
 
@@ -141,6 +143,7 @@ pub(super) fn coverage_key(
         kerning: data.kerning,
         bold,
         italic,
+        lines: data.lines(),
         outline: outline.map(|(_, wx, wy)| (wx.to_bits(), wy.to_bits())),
         shadow: shadow.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
         edge_blur,

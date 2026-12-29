@@ -10,8 +10,8 @@ use tiny_skia::Path;
 
 use super::faces::LoadedFace;
 use super::outline::glyph_outline;
-use super::vertical::turn_transform;
-use super::{ShapedText, SyntheticStyle};
+use super::vertical::{turn_transform, vertical_advance};
+use super::{ShapedText, SyntheticStyle, TextLines};
 
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
@@ -25,6 +25,7 @@ struct GlyphKey {
     size: u32, // Font size in fixed point (16.16)
     turned: bool,
     synthetic: SyntheticStyle,
+    lines: TextLines,
 }
 
 impl Default for GlyphRenderer {
@@ -42,12 +43,14 @@ impl GlyphRenderer {
     }
 
     /// Render shaped text to paths, each glyph from the face it was shaped with,
-    /// with `spacing` between characters (the glyphs of a cluster stay together).
+    /// with `spacing` between characters (the glyphs of a cluster stay together)
+    /// and the `lines` drawn along the text.
     pub fn render_shaped_text(
         &mut self,
         shaped: &ShapedText,
         font_database: &FontDatabase,
         spacing: f32,
+        lines: TextLines,
     ) -> Result<Vec<Path>, RenderError> {
         let mut loaded: Vec<LoadedFace> = Vec::new();
         for glyph in &shaped.glyphs {
@@ -71,6 +74,7 @@ impl GlyphRenderer {
                 size: size_fixed,
                 turned: glyph.turned,
                 synthetic: glyph.synthetic,
+                lines,
             };
 
             // Check cache first
@@ -98,6 +102,12 @@ impl GlyphRenderer {
                     Some(path)
                 }
             });
+            let advance = if glyph.turned {
+                vertical_advance(font, glyph_id)
+            } else {
+                font.glyph_hor_advance(glyph_id).map_or(0.0, f32::from)
+            };
+            let path = lines.add_to(path, font, advance * scale, scale);
             if let Some(path) = path {
                 // Cache the base glyph path
                 self.glyph_cache.insert(key, path.clone());
