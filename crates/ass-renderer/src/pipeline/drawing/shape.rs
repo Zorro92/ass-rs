@@ -48,13 +48,25 @@ impl DrawingShape {
             0.0,
             -ascent_units * sy,
         ))?;
-        Some(Self {
-            advance: bounds.width() * sx,
-            ascent: ascent_units * sy,
-            descent: pbo * sy,
+        Some(Self::placed(
+            path,
+            bounds.width() * sx,
+            ascent_units * sy,
+            pbo * sy,
+        ))
+    }
+
+    /// A drawing whose outline `path` is already in place: in screen pixels,
+    /// with x from the pen and y from the baseline.
+    #[must_use]
+    pub fn placed(path: Path, advance: f32, ascent: f32, descent: f32) -> Self {
+        Self {
+            advance,
+            ascent,
+            descent,
             key: outline_key(&path),
             path,
-        })
+        }
     }
 
     /// The run metrics the layout and the backend read in place of shaping.

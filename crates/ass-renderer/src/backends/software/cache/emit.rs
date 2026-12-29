@@ -108,7 +108,8 @@ fn crop_coverage_columns(
 /// Composite cached coverage tiles (shadow, then outline, then fill) onto the
 /// premultiplied `frame`-sized buffer at the run's rounded screen anchor:
 /// emits the layer's bitmaps in the current colours, crops them to the
-/// layer's rectangular clip like libass, and blends them in order.
+/// layer's rectangular clip like libass, and blends them in order. As in
+/// libass, the shadow's offset is on the screen, not turned with the text.
 #[cfg(not(feature = "nostd"))]
 pub(super) fn composite_cached(
     dst: &mut [u8],
@@ -119,10 +120,9 @@ pub(super) fn composite_cached(
     baseline_y: f32,
 ) {
     use crate::backends::coverage::{clip::clip_bitmap, composite_bitmap};
-    use crate::backends::geometry::shadow_delta;
     let shadow = run
         .shadow
-        .map(|(color, sx, sy)| (color, shadow_delta(run.local, sx, sy)));
+        .map(|(color, sx, sy)| (color, (sx.round() as i32, sy.round() as i32)));
     let mut bitmaps = emit_cached(
         cached,
         (data.x.round() as i32, baseline_y.round() as i32),

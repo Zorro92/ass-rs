@@ -59,14 +59,9 @@ impl GlyphRenderer {
             .collect::<Result<Vec<_>, RenderError>>()?;
 
         let mut paths = Vec::new();
-        let mut accumulated_spacing = 0.0;
 
         // Render each glyph
-        let mut cluster = shaped.glyphs.first().map(|glyph| glyph.cluster);
-        for glyph in &shaped.glyphs {
-            if cluster.replace(glyph.cluster) != Some(glyph.cluster) {
-                accumulated_spacing += spacing;
-            }
+        for (glyph, adjusted_x) in shaped.spaced_glyphs(spacing) {
             let size_fixed = (glyph.font_size * 65536.0) as u32; // Convert to 16.16 fixed point
             let key = GlyphKey {
                 font_id: glyph.font_id,
@@ -74,9 +69,6 @@ impl GlyphRenderer {
                 size: size_fixed,
                 turned: glyph.turned,
             };
-
-            // Apply spacing to x position (accumulated for all previous clusters)
-            let adjusted_x = glyph.x_position + accumulated_spacing;
 
             // Check cache first
             if let Some(cached_path) = self.glyph_cache.get(&key) {

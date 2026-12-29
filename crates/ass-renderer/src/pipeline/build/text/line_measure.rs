@@ -2,6 +2,7 @@
 //! ascent and descent, which give the line its height as libass's `measure_text` does.
 
 use super::run_font::RunFont;
+use super::trim::has_visible_text;
 use super::types::TextDefaults;
 use crate::pipeline::text_segmenter::TextSegment;
 
@@ -24,8 +25,9 @@ impl LineMeasure {
 impl super::super::SoftwarePipeline {
     /// Measure `segments` (with `\t` animations applied): text by its shaped
     /// size, letter spacing and `\fscx` (see [`RunFont::width`]), and drawings
-    /// by their own metrics. A line with no text (an empty line
-    /// between newlines) is half as tall as its font, as in libass.
+    /// by their own metrics. As in libass, a line of only spaces has no
+    /// width, and a line with no text at all (an empty line between newlines)
+    /// is half as tall as its font.
     pub(super) fn measure_line(
         &mut self,
         segments: &[TextSegment],
@@ -54,6 +56,9 @@ impl super::super::SoftwarePipeline {
                     shaped.height - shaped.baseline,
                 );
             }
+        }
+        if !has_visible_text(segments) {
+            measure.width = 0.0;
         }
         if segments.iter().all(|seg| seg.text.is_empty()) {
             measure.ascent *= 0.5;

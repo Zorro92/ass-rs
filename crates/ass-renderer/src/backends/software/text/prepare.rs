@@ -189,7 +189,7 @@ impl super::super::SoftwareBackend {
             return Ok(None);
         }
 
-        // Vector path (blur / swept karaoke / clip / opaque box / under-strike).
+        // Vector path (blur / swept karaoke / clip / under-strike).
         // Record a generous dirty bbox so a bitmap-list crop scans only this region.
         #[cfg(not(feature = "nostd"))]
         if let Some(bbox) = text_vector_dirty_bbox(data, &paths, base_transform) {

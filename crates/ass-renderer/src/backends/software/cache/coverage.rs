@@ -52,8 +52,8 @@ fn rasterize_run_coverage(
 impl super::super::SoftwareBackend {
     /// Render a text layer from A8 coverage tiles (shadow, outline, fill) and
     /// return `true`, or `false` when the layer uses an effect this fast path
-    /// does not cover (blur, opaque box, underline, strikethrough) so
-    /// the caller falls back to the full vector path.
+    /// does not cover (blur, underline, strikethrough) so the caller falls back
+    /// to the full vector path.
     ///
     /// `base_transform` already bakes rotation/scale/shear, so the rasterized
     /// coverage depends only on the layer geometry — which is what makes the

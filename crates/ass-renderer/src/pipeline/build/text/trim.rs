@@ -1,0 +1,42 @@
+//! Dropping the spaces at the ends of a line, as libass's `trim_whitespace`
+//! does once an event is broken into lines.
+
+#[cfg(feature = "nostd")]
+use alloc::{string::ToString, vec::Vec};
+
+use crate::pipeline::text_segmenter::TextSegment;
+
+/// Whether `line` has something besides spaces on it.
+pub(super) fn has_visible_text(line: &[TextSegment]) -> bool {
+    line.iter().any(is_visible)
+}
+
+/// Drop the spaces at both ends of `line`, along with the segments that held
+/// nothing else, so they add no width and their fonts no height. A line of
+/// only spaces keeps them: it is as tall as their font.
+pub(super) fn trim_spaces(line: &mut Vec<TextSegment>) {
+    let Some(last) = line.iter().rposition(is_visible) else {
+        return;
+    };
+    line.truncate(last + 1);
+    let first = line.iter().position(is_visible).unwrap_or(last);
+    line.drain(..first);
+    if let Some(segment) = line.first_mut().filter(|segment| !is_drawing(segment)) {
+        segment.text = segment.text.trim_start_matches(' ').to_string();
+    }
+    if let Some(segment) = line.last_mut().filter(|segment| !is_drawing(segment)) {
+        segment
+            .text
+            .truncate(segment.text.trim_end_matches(' ').len());
+    }
+}
+
+/// Whether `segment` draws something: a `\p` drawing, or text with more than
+/// spaces in it.
+fn is_visible(segment: &TextSegment) -> bool {
+    is_drawing(segment) || segment.text.contains(|ch| ch != ' ')
+}
+
+fn is_drawing(segment: &TextSegment) -> bool {
+    segment.tags.drawing_mode.is_some_and(|level| level > 0)
+}

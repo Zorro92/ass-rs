@@ -1,7 +1,7 @@
 //! Shared layout types for the software pipeline's text builder: style-derived
-//! defaults, per-call and per-line context, pen state, and resolved effect
-//! colours. Consumed by the descendant `defaults`/`position`/`effects` modules
-//! and the orchestrator in the parent module.
+//! defaults, per-call and per-line context, and pen state. Consumed by the
+//! descendant `defaults`/`position`/`effects` modules and the orchestrator in
+//! the parent module.
 
 use ass_core::parser::Event;
 
@@ -63,10 +63,4 @@ pub(super) struct LineLayout {
 pub(super) struct Pen {
     pub(super) current_x: f32,
     pub(super) needs_initial_position: bool,
-}
-
-/// Resolved outline and shadow colours handed to the effects builder.
-pub(super) struct EffectColors {
-    pub(super) outline_color: [u8; 4],
-    pub(super) shadow_color: [u8; 4],
 }

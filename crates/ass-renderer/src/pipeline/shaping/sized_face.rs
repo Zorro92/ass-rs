@@ -101,6 +101,8 @@ impl<'a> SizedFace<'a> {
                 cluster: cluster.saturating_add(cluster_offset),
                 font_id: self.id,
                 font_size: self.em_size,
+                ascent: self.ascent,
+                descent: self.descent,
                 turned,
             });
             cursor.0 += x_advance * scale;

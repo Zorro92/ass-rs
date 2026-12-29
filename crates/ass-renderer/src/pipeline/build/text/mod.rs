@@ -17,24 +17,29 @@ use crate::pipeline::{
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
 
+mod border;
 mod clip;
 mod colors;
 mod defaults;
 mod effects;
 mod line_measure;
+mod opaque_box;
 mod position;
 mod reset_style;
 mod rotation_origin;
 mod run_font;
+mod trim;
 mod types;
 mod wrap;
 
 use super::transition::Transition;
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use line_measure::LineMeasure;
+use opaque_box::{BoxLayers, BoxedRun};
 use rotation_origin::{set_default_rotation_origin, EventBox};
 use run_font::RunFont;
-use types::{EffectColors, LineLayout, Pen, RunCtx};
+use trim::{has_visible_text, trim_spaces};
+use types::{LineLayout, Pen, RunCtx};
 
 impl super::SoftwarePipeline {
     pub(super) fn process_text_segments(
@@ -46,6 +51,7 @@ impl super::SoftwarePipeline {
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
         let mut all_layers = Vec::new();
+        let mut boxes = BoxLayers::default();
 
         // Calculate scaling factors for sizes
         let scale_x = context.width() as f32 / self.play_res_x;
@@ -111,6 +117,8 @@ impl super::SoftwarePipeline {
             logical_lines = wrapped;
         }
 
+        logical_lines.iter_mut().for_each(trim_spaces);
+
         let default_colors = (
             defaults.primary_color,
             defaults.secondary_color,
@@ -160,6 +168,7 @@ impl super::SoftwarePipeline {
                 line_ascent: measure.ascent,
             };
 
+            let line_is_visible = has_visible_text(&line_segments);
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
                 let line_text = &segment.text;
@@ -235,19 +244,25 @@ impl super::SoftwarePipeline {
                     drawing,
                 };
 
-                // Add effects (formatting, outline/shadow/blur/opaque-box, rotation,
-                // shear, scale, clip).
-                self.push_text_effects(
-                    &mut layer,
+                // Add effects (formatting, outline/shadow/blur, rotation, shear,
+                // scale, clip).
+                let border = self.run_border(
                     &tags,
-                    EffectColors {
-                        outline_color,
-                        shadow_color,
-                    },
-                    &run_ctx,
-                    &defaults,
                     segment_style,
+                    &defaults,
+                    &run_ctx,
+                    (outline_color, shadow_color),
                 );
+                self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
+                if border.boxed && line_is_visible {
+                    boxes.add_run(&BoxedRun {
+                        text: &layer,
+                        shaped: &shaped,
+                        border: &border,
+                        stretch: font.stretch,
+                        font_scale: (font_scale_x, font_scale_y),
+                    });
+                }
                 Self::fit_effects_to_drawing(&mut layer, (font_scale_x, font_scale_y));
 
                 // Handle karaoke - track per-syllable timing
@@ -299,6 +314,7 @@ impl super::SoftwarePipeline {
             line_top += measure.ascent + measure.descent;
         }
 
+        let mut all_layers = boxes.under(all_layers);
         if let Some(origin) = pos_anchor.or_else(|| event_box.alignment_point(event_alignment)) {
             set_default_rotation_origin(&mut all_layers, origin);
         }

@@ -92,8 +92,8 @@ pub(super) fn store_masks(key: BlurMaskKey, masks: Rc<BlurMasks>) {
 }
 
 /// Whether a blurred run draws nothing besides its blurred tile, so a cache
-/// hit can stand for the whole layer. A clip, opaque box, underline or
-/// strikethrough draws beyond the tile.
+/// hit can stand for the whole layer. A clip, underline or strikethrough
+/// draws beyond the tile.
 fn tile_is_whole_layer(data: &TextData) -> bool {
     data.effects.iter().all(|e| {
         matches!(
