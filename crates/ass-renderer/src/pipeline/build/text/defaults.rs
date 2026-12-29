@@ -79,6 +79,7 @@ impl super::super::SoftwarePipeline {
             spacing: default_spacing,
             alignment: default_alignment,
             angle: default_angle,
+            kerning: self.kerning,
         }
     }
 }

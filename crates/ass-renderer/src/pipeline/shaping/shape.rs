@@ -13,7 +13,7 @@ use super::charmap::Charmap;
 use super::face_runs::face_runs;
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char, has_glyph};
-use super::sized_face::{ink_extents, SizedFace};
+use super::sized_face::{ink_extents, RunFeatures, SizedFace};
 use super::vertical::is_vertical_family;
 use super::{ShapeStyle, ShapedText};
 
@@ -98,7 +98,7 @@ pub fn shape_text_with_style(
     style: ShapeStyle,
     font_database: &FontDatabase,
 ) -> Result<ShapedText, RenderError> {
-    let ShapeStyle { bold, italic } = style;
+    let ShapeStyle { bold, italic, .. } = style;
     let primary = LoadedFace::load(
         font_database,
         find_font(font_database, font_family, bold, italic)?,
@@ -126,6 +126,10 @@ pub fn shape_text_with_style(
         .collect::<Result<Vec<_>, _>>()?;
 
     let vertical = is_vertical_family(font_family);
+    let with = RunFeatures {
+        features: style.features(vertical),
+        vertical,
+    };
     let mut glyphs = Vec::new();
     let mut cursor = (0.0, 0.0);
     for (range, direction) in directional_runs(text) {
@@ -147,7 +151,7 @@ pub fn shape_text_with_style(
                 &text[piece],
                 direction,
                 offset,
-                vertical,
+                &with,
                 &mut glyphs,
                 &mut cursor,
             );

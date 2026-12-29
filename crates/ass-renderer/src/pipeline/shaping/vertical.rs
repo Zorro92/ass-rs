@@ -5,9 +5,8 @@
 //! left as they are. A style or `\frz` angle of 270 then stands the line
 //! upright, as in vertical Japanese subtitles.
 
-use rustybuzz::Feature;
 use tiny_skia::Transform;
-use ttf_parser::{Face, GlyphId, Tag};
+use ttf_parser::{Face, GlyphId};
 
 /// The first character whose glyph is turned in an `@` font.
 const VERTICAL_LOWER_BOUND: u32 = 0x02F1;
@@ -20,14 +19,6 @@ pub(super) fn is_vertical_family(family: &str) -> bool {
 /// Whether the glyph of `ch` is turned in an `@` font.
 pub(super) fn turns(ch: char) -> bool {
     u32::from(ch) >= VERTICAL_LOWER_BOUND
-}
-
-/// The font features `@` fonts shape with.
-pub(super) fn vertical_features() -> [Feature; 2] {
-    [
-        Feature::new(Tag::from_bytes(b"vert"), 1, ..),
-        Feature::new(Tag::from_bytes(b"vkna"), 1, ..),
-    ]
 }
 
 /// The vertical advance of `glyph` in font units: its `vmtx` advance, else

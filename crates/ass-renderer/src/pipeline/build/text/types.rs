@@ -29,6 +29,8 @@ pub(super) struct TextDefaults<'a> {
     pub(super) alignment: u8,
     /// The style's Angle: the `\frz` of runs that set none.
     pub(super) angle: f32,
+    /// Whether the script asks for kerning.
+    pub(super) kerning: bool,
 }
 
 /// Per-call rendering context shared by the per-segment helpers (constant

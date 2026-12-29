@@ -224,6 +224,7 @@ impl super::SoftwarePipeline {
                     y: segment_y,
                     effects: SmallVec::new(),
                     spacing,
+                    kerning: defaults.kerning,
                     border_under_fill,
                     shadow_under_fill,
                     drawing,

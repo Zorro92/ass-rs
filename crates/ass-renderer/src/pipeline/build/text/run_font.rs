@@ -33,6 +33,8 @@ impl<'a> RunFont<'a> {
             style: ShapeStyle {
                 bold: tags.formatting.bold.unwrap_or(defaults.bold),
                 italic: tags.formatting.italic.unwrap_or(defaults.italic),
+                kerning: defaults.kerning,
+                spaced: tags.font.spacing.unwrap_or(defaults.spacing) != 0.0,
             },
         }
     }

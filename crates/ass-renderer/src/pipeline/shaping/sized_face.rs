@@ -5,13 +5,21 @@ use alloc::vec::Vec;
 
 use crate::utils::RenderError;
 use fontdb::ID as FontId;
-use rustybuzz::{Direction, UnicodeBuffer};
+use rustybuzz::{Direction, Feature, UnicodeBuffer};
 
 use super::charmap::Charmap;
 use super::faces::LoadedFace;
 use super::legacy_layout::{legacy_units, GlyphUnits};
-use super::vertical::{turned_ink_x, turns, vertical_advance, vertical_features};
+use super::vertical::{turned_ink_x, turns, vertical_advance};
 use super::{FontMetrics, ShapedGlyph};
+
+/// What the runs of a text are shaped with, whichever face they use.
+pub(super) struct RunFeatures {
+    /// The font features to turn on or off.
+    pub(super) features: Vec<Feature>,
+    /// Whether the font is an `@` font, whose glyphs are turned.
+    pub(super) vertical: bool,
+}
 
 /// A face parsed for shaping and scaled so its ascender-to-descender box is
 /// the ASS font size, as libass sizes every face of a font.
@@ -53,15 +61,15 @@ impl<'a> SizedFace<'a> {
     /// rustybuzz guesses from the script), and append its glyphs at `cursor`,
     /// advancing it. Clusters are offset by `cluster_offset` so they index the
     /// whole shaped text. Font units point up and pixels down, so vertical
-    /// offsets and advances change sign. With `vertical` (an `@` font) the
-    /// glyphs of characters from U+02F1 up are turned and advance by their
-    /// vertical advance.
+    /// offsets and advances change sign. In an `@` font the glyphs of
+    /// characters from U+02F1 up are turned and advance by their vertical
+    /// advance.
     pub(super) fn shape_run(
         &self,
         text: &str,
         direction: Option<Direction>,
         cluster_offset: u32,
-        vertical: bool,
+        with: &RunFeatures,
         glyphs: &mut Vec<ShapedGlyph>,
         cursor: &mut (f32, f32),
     ) {
@@ -69,10 +77,10 @@ impl<'a> SizedFace<'a> {
         let units = if self.charmap.is_legacy() {
             legacy_units(&self.ttf, self.charmap, text, direction)
         } else {
-            self.harfbuzz_run(text, direction, vertical)
+            self.harfbuzz_run(text, direction, &with.features)
         };
         for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
-            let turned = vertical
+            let turned = with.vertical
                 && text
                     .get(cluster as usize..)
                     .and_then(|rest| rest.chars().next())
@@ -101,23 +109,18 @@ impl<'a> SizedFace<'a> {
     }
 
     /// Glyphs, clusters and positions in font units, shaped by rustybuzz,
-    /// with the vertical features when `vertical`.
+    /// with `features`.
     fn harfbuzz_run(
         &self,
         text: &str,
         direction: Option<Direction>,
-        vertical: bool,
+        features: &[Feature],
     ) -> Vec<GlyphUnits> {
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
         if let Some(direction) = direction {
             buffer.set_direction(direction);
         }
-        let features = if vertical {
-            &vertical_features()[..]
-        } else {
-            &[]
-        };
         let output = rustybuzz::shape(&self.shaper, features, buffer);
         output
             .glyph_infos()
@@ -160,7 +163,7 @@ mod tests {
     use super::super::faces::LoadedFace;
     use super::super::test_font::{build, build_with_boxes, Name};
     use super::super::ShapedGlyph;
-    use super::SizedFace;
+    use super::{RunFeatures, SizedFace};
     use rustybuzz::Direction;
 
     /// Family and PostScript names, which fontdb needs to load a face.
@@ -174,7 +177,11 @@ mod tests {
         let loaded = LoadedFace::load(&db, id).expect("load");
         let face = SizedFace::new(&loaded, 10.0).expect("size");
         let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
-        face.shape_run(text, direction, 7, false, &mut glyphs, &mut cursor);
+        let with = RunFeatures {
+            features: Vec::new(),
+            vertical: false,
+        };
+        face.shape_run(text, direction, 7, &with, &mut glyphs, &mut cursor);
         assert!((cursor.0 - glyphs.iter().map(|g| g.x_advance).sum::<f32>() - 5.0).abs() < 1e-4);
         glyphs
     }

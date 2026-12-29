@@ -170,6 +170,8 @@ pub struct TextData {
     pub effects: SmallVec<[TextEffect; 4]>,
     /// Letter spacing in pixels
     pub spacing: f32,
+    /// Whether the script asks for kerning (its `Kerning` header).
+    pub kerning: bool,
     /// Whether the border covers the area under the fill. When `false`, the
     /// fill's coverage is cut out of the border so a translucent or fading fill
     /// shows what is behind the text rather than the border, as in libass.

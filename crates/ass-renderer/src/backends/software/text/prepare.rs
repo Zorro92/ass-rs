@@ -52,7 +52,12 @@ impl super::super::SoftwareBackend {
                 &data.text,
                 &data.font_family,
                 data.font_size,
-                ShapeStyle { bold, italic },
+                ShapeStyle {
+                    bold,
+                    italic,
+                    kerning: data.kerning,
+                    spaced: data.spacing != 0.0,
+                },
                 &self.font_database,
             )?,
         };
