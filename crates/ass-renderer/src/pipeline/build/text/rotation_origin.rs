@@ -38,13 +38,19 @@ impl EventBox {
     }
 }
 
-/// Turn every run about `centre`.
+/// Turn every run about the event's `centre`, which its rotation holds an
+/// offset from.
 pub(super) fn set_rotation_centre(layers: &mut [IntermediateLayer], centre: (f32, f32)) {
     for layer in layers {
         if let IntermediateLayer::Text(text) = layer {
             for effect in &mut text.effects {
-                if let TextEffect::Rotation { origin, .. } = effect {
-                    *origin = Some(centre);
+                if let TextEffect::Rotation {
+                    origin: Some((x, y)),
+                    ..
+                } = effect
+                {
+                    *x += centre.0;
+                    *y += centre.1;
                 }
             }
         }

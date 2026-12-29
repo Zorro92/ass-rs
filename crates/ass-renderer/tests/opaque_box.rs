@@ -130,6 +130,16 @@ fn a_box_casts_the_shadow_of_the_box() {
     assert_eq!(extent(&frame, Part::Box), extent(&render("H"), Part::Box));
 }
 
+/// The box and its shadow turn about (140, 90), not (200, 150).
+#[test]
+fn a_shadow_moves_the_centre_a_box_turns_about() {
+    let frame = render(r"{\shad60\frz-90}H");
+    let boxed = [36, 83, 146, 150 + H + 3];
+    assert_near(extent(&frame, Part::Box), boxed, "box");
+    let shadow = boxed.map(|edge| edge + 60);
+    assert_near(extent(&frame, Part::Shadow), shadow, "shadow");
+}
+
 #[test]
 fn without_a_border_only_the_shadow_has_a_box() {
     let bare = render(r"{\bord0}H");

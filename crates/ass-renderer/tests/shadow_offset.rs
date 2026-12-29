@@ -9,6 +9,10 @@ use ass_renderer::renderer::{RenderContext, Renderer};
 
 const W: usize = 640;
 
+/// A 60 px shadow. It also moves the point the text turns about, so `\org`
+/// puts that back to the `\pos` point.
+const SHADOW: &str = r"\shad60\org(360,210)";
+
 /// Render `text` at (300, 150) with a white fill and a green shadow, 40 px
 /// Arial, no border.
 fn render(text: &str) -> Vec<u8> {
@@ -44,7 +48,7 @@ fn extent(frame: &[u8], blue: u8) -> [i32; 4] {
 
 /// The shadow of a 40 px square, clear of the square itself.
 fn assert_shadow_is_down_right(tags: &str) {
-    let frame = render(&format!(r"{{{tags}\shad60\p1}}m 0 0 l 40 0 40 40 0 40"));
+    let frame = render(&format!(r"{{{tags}{SHADOW}\p1}}m 0 0 l 40 0 40 40 0 40"));
     let (fill, shadow) = (extent(&frame, 255), extent(&frame, 0));
     let moved: Vec<i32> = shadow.iter().zip(fill).map(|(s, f)| s - f).collect();
     assert!(
@@ -78,7 +82,7 @@ fn stretched_and_underlined_text_keep_the_shadow_distance() {
         (r"\frz90", r"\u1"),
     ] {
         let text = extent(&render(&format!("{{{tags}}}I")), 255);
-        let shadow = extent(&render(&format!(r"{{{tags}{underline}\shad60}}I")), 0);
+        let shadow = extent(&render(&format!(r"{{{tags}{underline}{SHADOW}}}I")), 0);
         for (s, t) in shadow.iter().zip(text) {
             assert!(
                 (59..=61).contains(&(s - t)),

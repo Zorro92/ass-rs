@@ -71,13 +71,16 @@ impl super::super::SoftwarePipeline {
         let rotation_y = tags.font.rotation_y.unwrap_or(0.0);
         let rotation_z = tags.font.rotation_z.or(tags.font.angle).unwrap_or(0.0);
         if rotation_x != 0.0 || rotation_y != 0.0 || rotation_z != 0.0 {
-            // The centre is known once the event is laid out (see
-            // `set_rotation_centre`).
+            // As in VSFilter and libass, a run with a shadow turns about a
+            // point that lies the shadow's offset up and to the left of the
+            // event's centre. That centre is known once the event is laid out
+            // (see `set_rotation_centre`).
+            let (shadow_x, shadow_y) = border.shadow;
             layer.effects.push(TextEffect::Rotation {
                 x: rotation_x,
                 y: rotation_y,
                 z: rotation_z,
-                origin: None,
+                origin: Some((-shadow_x, -shadow_y)),
             });
         }
 

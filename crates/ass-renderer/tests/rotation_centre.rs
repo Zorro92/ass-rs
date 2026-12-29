@@ -1,6 +1,8 @@
 //! Without `\org`, libass rotates an event about its alignment point: the
 //! `\pos` point of a positioned event, otherwise the matching corner or edge
-//! centre of the event's box (`calculate_rotation_params`).
+//! centre of the event's box (`calculate_rotation_params`). A run with a
+//! shadow turns about a point that lies the shadow's offset up and to the left
+//! of that.
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
@@ -66,6 +68,42 @@ fn org_still_sets_the_centre() {
     let frame = render(r"\an7\pos(100,100)\org(150,125)\frz90");
     assert_eq!(alpha(&frame, 150, 150), 255, "turned about the box centre");
     assert_eq!(alpha(&frame, 125, 50), 0);
+}
+
+/// White, the fill colour: the shadow is black.
+fn is_fill(frame: &[u8], x: usize, y: usize) -> bool {
+    frame[4 * (y * W + x)..][..4] == [255; 4]
+}
+
+/// The 100 by 50 box at (200, 150) turns about (180, 130) to
+/// (200, 10)..(250, 110).
+#[test]
+fn a_shadow_moves_the_centre() {
+    for tags in [
+        r"\an7\pos(200,150)\shad20\frz90",
+        r"\an7\pos(200,150)\shad20\org(200,150)\frz90",
+    ] {
+        let frame = render(tags);
+        assert!(is_fill(&frame, 210, 15), "{tags}: top end");
+        assert!(is_fill(&frame, 210, 105), "{tags}: bottom end");
+        assert_eq!(alpha(&frame, 210, 140), 0, "{tags}: turned about \\pos");
+    }
+}
+
+/// The first box turns about (200, 150), the second about (180, 130).
+#[test]
+fn each_run_turns_about_its_own_shadowed_centre() {
+    let frame = render(r"\an7\pos(200,150)\frz180\p1}m 0 0 l 100 0 100 50 0 50{\shad20");
+    assert!(is_fill(&frame, 105, 105) && is_fill(&frame, 195, 145));
+    assert!(is_fill(&frame, 5, 65) && is_fill(&frame, 55, 105));
+    assert_eq!(alpha(&frame, 50, 145), 0, "turned about \\pos");
+}
+
+#[test]
+fn a_perspective_turn_uses_the_shadowed_centre() {
+    let frame = render(r"\an7\pos(200,150)\shad20\fry180");
+    assert!(is_fill(&frame, 65, 155) && is_fill(&frame, 155, 195));
+    assert_eq!(alpha(&frame, 190, 160), 0, "turned about \\pos");
 }
 
 /// Both boxes turn about (150, 125), though only the second one has the tag.
