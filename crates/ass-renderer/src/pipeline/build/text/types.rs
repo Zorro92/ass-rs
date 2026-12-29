@@ -16,7 +16,7 @@ use crate::renderer::RenderContext;
 
 /// Style-derived defaults (font, size, colours, formatting) resolved once per
 /// event. Borrows the run's resolved style for its zero-copy font name.
-pub(super) struct TextDefaults<'a> {
+pub(in super::super) struct TextDefaults<'a> {
     pub(super) font_name: &'a str,
     pub(super) font_size_base: f32,
     pub(super) bold: bool,

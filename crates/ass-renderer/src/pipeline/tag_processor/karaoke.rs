@@ -1,6 +1,6 @@
 //! The karaoke tags `\k`, `\kf`, `\K`, `\ko` and `\kt`.
 
-use crate::utils::c_atof;
+use crate::utils::{c_atof, to_i32};
 
 /// Karaoke effects
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,13 +41,13 @@ pub struct KaraokeData {
 impl KaraokeData {
     /// Read the karaoke tag `name`. A second syllable at the same place
     /// starts when the first one ends, which leaves the first one no text.
-    pub(crate) fn apply(&mut self, name: &str, args: &str) {
+    pub(crate) fn apply(&mut self, name: &str, value: Option<&str>) {
         let style = match name {
             "kf" => KaraokeStyle::Fill,
             "K" => KaraokeStyle::Sweep,
             "ko" => KaraokeStyle::Outline,
             "kt" => {
-                self.skip_ms = milliseconds(args, 0.0);
+                self.skip_ms = milliseconds(value, 0.0);
                 self.duration_ms = 0;
                 self.from_event_start = true;
                 return;
@@ -56,7 +56,7 @@ impl KaraokeData {
         };
         self.style = Some(style);
         self.skip_ms = self.skip_ms.wrapping_add(self.duration_ms);
-        self.duration_ms = milliseconds(args, 100.0);
+        self.duration_ms = milliseconds(value, 100.0);
     }
 
     /// The karaoke of text that follows this syllable without a tag of its
@@ -71,23 +71,19 @@ impl KaraokeData {
 }
 
 /// A tag's time in centiseconds, or `default` without one, in milliseconds.
-fn milliseconds(args: &str, default: f64) -> i32 {
-    let centiseconds = if args.trim().is_empty() {
-        default
-    } else {
-        c_atof(args)
-    };
-    (centiseconds * 10.0) as i32
+fn milliseconds(value: Option<&str>, default: f64) -> i32 {
+    to_i32(value.map_or(default, c_atof) * 10.0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{KaraokeData, KaraokeStyle};
 
+    /// The state after tags, `""` standing for no value.
     fn read(tags: &[(&str, &str)]) -> KaraokeData {
         let mut karaoke = KaraokeData::default();
-        for (name, args) in tags {
-            karaoke.apply(name, args);
+        for (name, value) in tags {
+            karaoke.apply(name, Some(*value).filter(|value| !value.is_empty()));
         }
         karaoke
     }
@@ -106,7 +102,7 @@ mod tests {
                 ..KaraokeData::default()
             };
             assert_eq!(read(&[(name, "25.59")]), expected);
-            assert_eq!(read(&[(name, " ")]).duration_ms, 1000);
+            assert_eq!(read(&[(name, "")]).duration_ms, 1000);
         }
     }
 

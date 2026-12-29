@@ -1,8 +1,6 @@
 //! Position, alignment, and margin resolution for the software pipeline.
 
-use crate::pipeline::{
-    animation::calculate_move_progress, tag_processor::ProcessedTags, IntermediateLayer, TextEffect,
-};
+use crate::pipeline::{tag_processor::ProcessedTags, IntermediateLayer, TextEffect};
 use crate::renderer::RenderContext;
 use ass_core::parser::Event;
 
@@ -53,20 +51,23 @@ impl super::SoftwarePipeline {
 
         // Check for movement
         if let Some((x1, y1, x2, y2, t1, t2)) = tags.movement {
-            // Movement times are relative to event start
-            let event_start_cs = event.start_time_cs().unwrap_or(0);
-            let event_end_cs = event.end_time_cs().unwrap_or(u32::MAX);
-
-            // t1/t2 already arrive in centiseconds: the \move parser converted the
-            // tag's milliseconds once. With both zero the movement spans the whole
-            // event duration (libass default).
-            let (move_start_cs, move_end_cs) = if t1 == 0 && t2 == 0 {
-                (event_start_cs, event_end_cs)
+            // Movement times are relative to event start. With both zero the
+            // movement spans the whole event duration (libass default).
+            let start_cs = event.start_time_cs().unwrap_or(0);
+            let since_start = |cs: u32| f64::from(cs.saturating_sub(start_cs)) * 10.0;
+            let (start, end) = if t1 == 0 && t2 == 0 {
+                (0.0, since_start(event.end_time_cs().unwrap_or(u32::MAX)))
             } else {
-                (event_start_cs + t1, event_start_cs + t2)
+                (f64::from(t1), f64::from(t2))
             };
-
-            let progress = calculate_move_progress(time_cs, move_start_cs, move_end_cs);
+            let now = since_start(time_cs);
+            let progress = if now <= start {
+                0.0
+            } else if now >= end {
+                1.0
+            } else {
+                ((now - start) / (end - start)) as f32
+            };
             let x = x1 + (x2 - x1) * progress;
             let y = y1 + (y2 - y1) * progress;
 

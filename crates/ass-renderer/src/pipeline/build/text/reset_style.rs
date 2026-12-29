@@ -32,7 +32,7 @@ impl super::super::SoftwarePipeline {
                 }
             }
             if let Some(style) = found.iter().find(|style| style.name == name) {
-                let defaults = self.resolve_text_defaults(Some(style), 1.0);
+                let defaults = self.resolve_text_defaults(Some(style));
                 fill_unset(&mut segment.tags, &defaults);
             }
         }
@@ -79,14 +79,8 @@ fn fill_unset(tags: &mut ProcessedTags, defaults: &TextDefaults) {
     formatting.italic.get_or_insert(defaults.italic);
     formatting.underline.get_or_insert(defaults.underline);
     formatting.strikeout.get_or_insert(defaults.strikeout);
-    formatting.border.get_or_insert(defaults.outline);
-    formatting.shadow.get_or_insert(defaults.shadow);
-}
-
-/// Give the values the `\t` animations of `tags` can start from to those that
-/// are unset: they are the ones of the event's style, in `defaults`.
-pub(super) fn fill_animation_starts(tags: &mut ProcessedTags, defaults: &TextDefaults) {
-    if !tags.transforms.is_empty() {
-        fill_unset(tags, defaults);
-    }
+    formatting.border_x.get_or_insert(defaults.outline);
+    formatting.border_y.get_or_insert(defaults.outline);
+    formatting.shadow_x.get_or_insert(defaults.shadow);
+    formatting.shadow_y.get_or_insert(defaults.shadow);
 }

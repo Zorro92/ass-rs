@@ -69,7 +69,7 @@ impl super::super::SoftwarePipeline {
         // Add rotation effects if present
         let rotation_x = tags.font.rotation_x.unwrap_or(0.0);
         let rotation_y = tags.font.rotation_y.unwrap_or(0.0);
-        let rotation_z = tags.font.rotation_z.or(tags.font.angle).unwrap_or(0.0);
+        let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
         if rotation_x != 0.0 || rotation_y != 0.0 || rotation_z != 0.0 {
             // As in VSFilter and libass, a run with a shadow turns about a
             // point that lies the shadow's offset up and to the left of the

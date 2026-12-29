@@ -1,9 +1,5 @@
 //! Text segmentation for handling inline formatting changes
 
-mod apply;
-mod reset;
-mod split;
-
 use core::mem;
 
 #[cfg(feature = "nostd")]
@@ -11,9 +7,7 @@ use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::String, vec::Vec};
 
-use super::tag_processor::{KaraokeData, ProcessedTags};
-use crate::utils::RenderError;
-use apply::process_tag_block;
+use super::tag_processor::{KaraokeData, ProcessedTags, TagContext, TagReader};
 
 /// A text segment with its own formatting
 #[derive(Debug, Clone)]
@@ -45,24 +39,27 @@ impl TextSegment {
     }
 }
 
-/// Split `text` into segments at the override blocks that change its tags.
+/// Split `text` into segments at the override blocks that change its tags,
+/// which are read against `context`.
 ///
 /// A block runs from a `{` to the next `}`; a `{` with no `}` after it is
 /// text. Blocks without a backslash are comments and split nothing.
 ///
-/// `script_wrap_style` is the script's `WrapStyle`; a `banner` event starts
-/// with wrap style 2 instead. `\q` changes the style for the `\n` escapes
-/// after it. The style in force at the end of the text applies to the whole
-/// event, as do its place and its clips, and every segment carries them. The
-/// karaoke of a segment is what the tags right before it say.
+/// A `banner` event starts with wrap style 2 instead of the script's. `\q`
+/// changes the style for the `\n` escapes after it. The style in force at the
+/// end of the text applies to the whole event, as do its place and its clips,
+/// and every segment carries them. The karaoke of a segment is what the tags
+/// right before it say.
+#[must_use]
 pub fn segment_text_with_tags(
     text: &str,
-    script_wrap_style: u8,
+    context: &TagContext<'_>,
     banner: bool,
-) -> Result<Vec<TextSegment>, RenderError> {
+) -> Vec<TextSegment> {
     let mut segments = Vec::new();
-    let mut current_tags = ProcessedTags::default();
-    current_tags.formatting.wrap_style = banner.then_some(2);
+    let mut reader = TagReader::new(context);
+    let wrap_style = if banner { 2 } else { context.wrap_style };
+    reader.tags.formatting.wrap_style = Some(wrap_style);
     let mut current_text = String::new();
     let mut segment_start = 0;
     let mut pos = 0;
@@ -77,33 +74,28 @@ pub fn segment_text_with_tags(
                         text: mem::take(&mut current_text),
                         start: segment_start,
                         end: pos,
-                        tags: current_tags.clone(),
+                        tags: reader.tags.clone(),
                         ends_italics: false,
                     });
-                    current_tags.karaoke = None;
+                    reader.tags.karaoke = None;
                 }
-                process_tag_block(block, &mut current_tags)?;
+                reader.read_block(block);
                 segment_start = block_end;
             }
             pos = block_end;
         } else {
-            let wrap_style = current_tags.formatting.wrap_style;
-            let soft_breaks = wrap_style.unwrap_or(script_wrap_style) == 2;
+            let soft_breaks = reader.tags.formatting.wrap_style == Some(2);
             pos += push_next_char(rest, soft_breaks, &mut current_text);
         }
     }
 
-    current_tags
-        .formatting
-        .wrap_style
-        .get_or_insert(script_wrap_style);
-    let last_tags = current_tags.clone();
+    let last_tags = reader.tags;
     if !current_text.is_empty() || segments.is_empty() {
         segments.push(TextSegment {
             text: current_text,
             start: segment_start,
             end: text.len(),
-            tags: current_tags,
+            tags: last_tags.clone(),
             ends_italics: false,
         });
     }
@@ -111,7 +103,7 @@ pub fn segment_text_with_tags(
     for segment in &mut segments {
         segment.tags.copy_event_tags(&last_tags);
     }
-    Ok(segments)
+    segments
 }
 
 /// The inside of the override block `text` starts with, if it starts with one.
@@ -141,6 +133,3 @@ fn push_next_char(text: &str, soft_breaks: bool, out: &mut String) -> usize {
     out.push(escaped);
     2
 }
-
-// Re-export helper functions from tag_processor
-pub use super::tag_processor::{parse_alpha, parse_color, parse_move_args, parse_pos_args};

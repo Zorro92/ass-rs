@@ -13,12 +13,12 @@ use std::{
 };
 
 use crate::pipeline::{
-    tag_processor::{KaraokeStyle, ProcessedTags},
+    tag_processor::{faded, KaraokeStyle, ProcessedTags},
     text_segmenter::TextSegment,
 };
 
 use super::italic_end::has_letters;
-use super::types::{RunCtx, TextDefaults};
+use super::types::TextDefaults;
 
 /// Split the event's tagged segments into logical lines on explicit `\N`
 /// newlines, preserving per-segment tags.
@@ -111,91 +111,23 @@ pub(super) fn run_palette(tags: &ProcessedTags, defaults: &TextDefaults) -> [[u8
 /// primary and secondary colours are opaque and no fade is in progress, and
 /// the shadow keeps it unless the fill is fully transparent (or the run uses
 /// `\kf`/`\K`/`\ko` karaoke).
-pub(super) fn resolve_run_colors(
-    tags: &ProcessedTags,
-    defaults: &TextDefaults,
-    ctx: &RunCtx,
-) -> RunColors {
-    let event = ctx.event;
-    let time_cs = ctx.time_cs;
-    let mut palette = run_palette(tags, defaults);
+pub(super) fn resolve_run_colors(tags: &ProcessedTags, defaults: &TextDefaults) -> RunColors {
+    let palette = run_palette(tags, defaults);
     let fill_opaque = palette[0][3] == 255 && palette[1][3] == 255;
     let shadow_under_fill = palette[0][3] != 0
         || tags
             .karaoke
             .and_then(|karaoke| karaoke.style)
             .is_some_and(|style| style != KaraokeStyle::Basic);
-    let mut fading = false;
-
-    // Apply fade effect
-    if let Some(fade) = &tags.fade {
-        // For \fad(t1,t2), t1 is fade-in duration, t2 is fade-out duration
-        // Calculate actual fade times relative to event
-        let event_start = event.start_time_cs().unwrap_or(0);
-        let event_end = event.end_time_cs().unwrap_or(u32::MAX);
-
-        let fade_alpha = if let Some(alpha_mid) = fade.alpha_middle {
-            // Complex \fade(a1,a2,a3,t1,t2,t3,t4): a 5-segment piecewise
-            // alpha over event-relative times (a1 before t1, ramp a1->a2
-            // over t1..t2, hold a2 over t2..t3, ramp a2->a3 over t3..t4,
-            // a3 after t4). ASS alphas are inverted (00=opaque).
-            let (a1, a2, a3) = (
-                fade.alpha_start as f32,
-                alpha_mid as f32,
-                fade.alpha_end as f32,
-            );
-            let t1 = event_start + fade.time_start;
-            let t2 = t1 + fade.time_fade_in.unwrap_or(0);
-            let t4 = event_start + fade.time_end;
-            let t3 = t4.saturating_sub(fade.time_fade_out.unwrap_or(0));
-            let ass_alpha = if time_cs <= t1 {
-                a1
-            } else if time_cs < t2 {
-                a1 + (a2 - a1) * (time_cs - t1) as f32 / (t2 - t1).max(1) as f32
-            } else if time_cs <= t3 {
-                a2
-            } else if time_cs < t4 {
-                a2 + (a3 - a2) * (time_cs - t3) as f32 / (t4 - t3).max(1) as f32
-            } else {
-                a3
-            };
-            // Convert ASS alpha (00=opaque, FF=transparent) to opacity.
-            255.0 - ass_alpha
-        } else {
-            // Simple fade - times are durations
-            let fade_in_end = event_start + fade.time_start;
-            let fade_out_start = event_end.saturating_sub(fade.time_end);
-
-            if time_cs < fade_in_end {
-                // During fade in
-                let progress =
-                    (time_cs.saturating_sub(event_start)) as f32 / fade.time_start.max(1) as f32;
-                255.0 * progress.min(1.0)
-            } else if time_cs >= fade_out_start && fade_out_start < event_end {
-                // During fade out
-                let progress =
-                    (event_end.saturating_sub(time_cs)) as f32 / fade.time_end.max(1) as f32;
-                255.0 * progress.min(1.0)
-            } else {
-                // Fully visible
-                255.0
-            }
-        };
-
-        let fade_factor = fade_alpha / 255.0;
-        fading = fade_alpha < 255.0;
-        for color in &mut palette {
-            color[3] = (color[3] as f32 * fade_factor) as u8;
-        }
-    }
-
-    let [fill, unsung, outline, shadow] = palette;
+    let fade = tags.fade.unwrap_or(0);
+    let [fill, unsung, outline, shadow] =
+        palette.map(|[red, green, blue, opacity]| [red, green, blue, faded(opacity, fade)]);
     RunColors {
         fill,
         unsung,
         outline,
         shadow,
-        border_under_fill: fill_opaque && !fading,
+        border_under_fill: fill_opaque && fade == 0,
         shadow_under_fill,
     }
 }

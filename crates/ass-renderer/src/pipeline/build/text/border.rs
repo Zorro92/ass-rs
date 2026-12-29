@@ -63,19 +63,17 @@ impl super::super::SoftwarePipeline {
 /// The border width of a run with `tags` per axis, in script values.
 pub(super) fn script_border(tags: &ProcessedTags, defaults: &TextDefaults) -> (f32, f32) {
     let format = &tags.formatting;
-    let border = format.border.unwrap_or(defaults.outline);
     (
-        format.border_x.unwrap_or(border),
-        format.border_y.unwrap_or(border),
+        format.border_x.unwrap_or(defaults.outline),
+        format.border_y.unwrap_or(defaults.outline),
     )
 }
 
 /// The shadow offset of a run with `tags` per axis, in script values.
 pub(super) fn script_shadow(tags: &ProcessedTags, defaults: &TextDefaults) -> (f32, f32) {
     let format = &tags.formatting;
-    let shadow = format.shadow.unwrap_or(defaults.shadow);
     (
-        format.shadow_x.unwrap_or(shadow),
-        format.shadow_y.unwrap_or(shadow),
+        format.shadow_x.unwrap_or(defaults.shadow),
+        format.shadow_y.unwrap_or(defaults.shadow),
     )
 }

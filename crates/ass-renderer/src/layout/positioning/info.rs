@@ -156,12 +156,12 @@ impl PositionInfo {
 
         // Apply movement if present
         if let Some((x1, y1, x2, y2, t1, t2)) = tags.movement {
-            let event_time = current_time_ms.saturating_sub(event_start_ms);
+            let event_time = f64::from(current_time_ms) - f64::from(event_start_ms);
 
             // Calculate interpolation factor
             let factor = if t2 > t1 {
-                let progress = (event_time.saturating_sub(t1)) as f32 / (t2 - t1) as f32;
-                progress.clamp(0.0, 1.0)
+                let (start, end) = (f64::from(t1), f64::from(t2));
+                ((event_time - start) / (end - start)).clamp(0.0, 1.0) as f32
             } else {
                 1.0 // Instant movement
             };

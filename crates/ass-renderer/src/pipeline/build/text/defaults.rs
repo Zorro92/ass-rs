@@ -3,14 +3,14 @@
 
 use super::super::OwnedStyle;
 use super::types::TextDefaults;
+use crate::pipeline::tag_processor::StyleValues;
 
 impl super::super::SoftwarePipeline {
     /// Resolve the style-derived defaults (font, size, colours, and formatting)
     /// shared by every segment of the event.
-    pub(super) fn resolve_text_defaults<'a>(
+    pub(in super::super) fn resolve_text_defaults<'a>(
         &self,
         style: Option<&'a OwnedStyle>,
-        scale_y: f32,
     ) -> TextDefaults<'a> {
         // Get base style properties
         let default_font_name = style.map(|s| s.fontname.as_ref()).unwrap_or("Arial");
@@ -80,6 +80,26 @@ impl super::super::SoftwarePipeline {
             alignment: default_alignment,
             angle: default_angle,
             kerning: self.kerning,
+        }
+    }
+}
+
+impl TextDefaults<'_> {
+    /// The values tags start from when they change them step by step.
+    pub(in super::super) fn style_values(&self) -> StyleValues {
+        StyleValues {
+            font_size: self.font_size_base,
+            scale: (self.scale_x, self.scale_y),
+            spacing: self.spacing,
+            angle: self.angle,
+            border: self.outline,
+            shadow: self.shadow,
+            colors: [
+                self.primary_color,
+                self.secondary_color,
+                self.outline_color,
+                self.back_color,
+            ],
         }
     }
 }

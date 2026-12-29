@@ -13,7 +13,9 @@ use super::text::EventLayout;
 use super::transition::Transition;
 use super::OwnedStyle;
 use crate::collision::PositionedEvent;
-use crate::pipeline::{text_segmenter::segment_text_with_tags, IntermediateLayer, Pipeline};
+use crate::pipeline::tag_processor::TagContext;
+use crate::pipeline::text_segmenter::{segment_text_with_tags, TextSegment};
+use crate::pipeline::{IntermediateLayer, Pipeline};
 use crate::renderer::RenderContext;
 use crate::utils::{DirtyRegion, RenderError};
 
@@ -24,10 +26,8 @@ impl super::SoftwarePipeline {
         time_cs: u32,
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {
-        // Get text segments with their individual tags
         let transition = self.event_transition(event, time_cs, context);
         let banner = matches!(transition, Some(Transition::Banner { .. }));
-        let segments = segment_text_with_tags(event.text, self.wrap_style, banner)?;
 
         // Clone the style to avoid borrow issues
         let style_cloned = self
@@ -35,9 +35,39 @@ impl super::SoftwarePipeline {
             .get(event.style)
             .or(self.default_style.as_ref())
             .cloned();
+        let segments = self.read_segments(event, style_cloned.as_ref(), time_cs, banner);
 
         // Process text segments with proper style inheritance
         self.process_text_segments(segments, event, style_cloned.as_ref(), time_cs, context)
+    }
+
+    /// The text of `event`, drawn in `style`, with its tags as they are at
+    /// `time_cs`.
+    fn read_segments(
+        &self,
+        event: &Event,
+        style: Option<&OwnedStyle>,
+        time_cs: u32,
+        banner: bool,
+    ) -> Vec<TextSegment> {
+        let start_cs = event.start_time_cs().unwrap_or(0);
+        let end_cs = event.end_time_cs().unwrap_or(u32::MAX);
+        let since_start = |cs: u32| {
+            let ms = i64::from(cs.saturating_sub(start_cs)) * 10;
+            i32::try_from(ms).unwrap_or(i32::MAX)
+        };
+        let context = TagContext {
+            now_ms: since_start(time_cs),
+            duration_ms: since_start(end_cs),
+            wrap_style: self.wrap_style,
+            play_res: (self.play_res_x, self.play_res_y),
+            style: self.resolve_text_defaults(style).style_values(),
+            named_style: &|name| {
+                let style = self.styles_map.get(name)?;
+                Some(self.resolve_text_defaults(Some(style)).style_values())
+            },
+        };
+        segment_text_with_tags(event.text, &context, banner)
     }
 }
 

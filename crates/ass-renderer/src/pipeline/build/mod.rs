@@ -9,7 +9,6 @@ use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::GlyphRenderer;
 use ahash::AHashMap;
 
-mod animation;
 mod drawing;
 mod margins;
 mod position;

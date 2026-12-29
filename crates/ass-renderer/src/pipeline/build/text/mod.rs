@@ -9,7 +9,7 @@ use std::{string::ToString, vec::Vec};
 use ass_core::parser::Event;
 use smallvec::SmallVec;
 
-use super::{animation::apply_transform_animations, OwnedStyle};
+use super::OwnedStyle;
 use crate::collision::BoundingBox;
 use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
 use crate::renderer::RenderContext;
@@ -39,7 +39,7 @@ use italic_end::mark_italic_ends;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
-use reset_style::{fill_animation_starts, segment_style};
+use reset_style::segment_style;
 use rotation_origin::{set_rotation_centre, EventBox};
 use run_font::RunFont;
 use style_runs::join_runs;
@@ -72,7 +72,7 @@ impl super::SoftwarePipeline {
         let scale_y = context.height() as f32 / self.play_res_y;
 
         // Resolve the style-derived defaults (font/size/colours/formatting) once.
-        let defaults = self.resolve_text_defaults(style, scale_y);
+        let defaults = self.resolve_text_defaults(style);
         // `\rName` segments take their unset overrides from the named style.
         let reset_styles = self.apply_reset_styles(&mut segments);
         // Every segment carries the tags that belong to the whole event.
@@ -102,19 +102,12 @@ impl super::SoftwarePipeline {
             .unwrap_or(self.wrap_style);
 
         let start_cs = event.start_time_cs().unwrap_or(0);
-        let end_cs = event.end_time_cs().unwrap_or(u32::MAX);
-        let clip = segments[0].tags.clip_at(
-            time_cs.saturating_sub(start_cs).saturating_mul(10),
-            end_cs.saturating_sub(start_cs).saturating_mul(10),
-            (self.play_res_x, self.play_res_y),
-        );
+        let clip = segments[0].tags.clip.clone();
         let clip_shape = self.clip_shape(&segments[0].tags, (scale_x, scale_y));
 
         for segment in &mut segments {
-            let tags = &mut segment.tags;
-            tags.font.rotation_z.get_or_insert(defaults.angle);
-            fill_animation_starts(tags, &defaults);
-            apply_transform_animations(tags, start_cs, end_cs, time_cs);
+            let rotation_z = &mut segment.tags.font.rotation_z;
+            rotation_z.get_or_insert(defaults.angle);
         }
 
         let mut segments = join_runs(segments, style, &reset_styles, &defaults);
@@ -229,7 +222,7 @@ impl super::SoftwarePipeline {
                 };
 
                 // Resolve colours, alpha overrides, and fade for this run.
-                let mut colors = resolve_run_colors(&tags, &defaults, &run_ctx);
+                let mut colors = resolve_run_colors(&tags, &defaults);
                 let karaoke = tags.karaoke.and_then(|run| {
                     let now_ms = i64::from(time_cs.saturating_sub(start_cs)) * 10;
                     let rotation_z = tags.font.rotation_z.unwrap_or(0.0);

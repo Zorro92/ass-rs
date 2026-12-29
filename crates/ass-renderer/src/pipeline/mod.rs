@@ -12,7 +12,6 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::String, sync::Arc, vec::Vec};
 
-pub mod animation;
 pub mod compositing;
 pub mod drawing;
 pub mod edge_blur;
@@ -22,7 +21,6 @@ pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;
 pub mod text_segmenter;
-pub mod transform;
 pub mod validation;
 
 mod build;

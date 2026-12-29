@@ -40,9 +40,25 @@ pub(crate) fn c_atof(text: &str) -> f64 {
     text[..end].parse().unwrap_or(0.0)
 }
 
+/// Cut a number to an `i32` as libass does: one out of range, too large ones
+/// included, and one that is no number become the lowest `i32`.
+pub(crate) fn to_i32(value: f64) -> i32 {
+    if value > f64::from(i32::MIN) && value < f64::from(i32::MAX) + 1.0 {
+        value as i32
+    } else {
+        i32::MIN
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{c_atof, c_atoi};
+    use super::{c_atof, c_atoi, to_i32};
+
+    #[test]
+    fn numbers_out_of_range_become_the_lowest() {
+        assert_eq!([2.9, -2.9, 2_147_483_647.9].map(to_i32), [2, -2, i32::MAX]);
+        assert_eq!([3e9, -3e9, f64::NAN].map(to_i32), [i32::MIN; 3]);
+    }
 
     #[test]
     fn reads_values_like_atoi() {
