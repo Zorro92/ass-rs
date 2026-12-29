@@ -2,9 +2,9 @@
 //! per-run colours/alpha/fade, effects, and the positioned `TextData` layers.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::ToString, vec::Vec};
+use alloc::{boxed::Box, string::ToString, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{string::ToString, vec::Vec};
+use std::{boxed::Box, string::ToString, vec::Vec};
 
 use ass_core::parser::Event;
 use smallvec::SmallVec;
@@ -222,7 +222,7 @@ impl super::SoftwarePipeline {
                     language: defaults.language,
                     border_under_fill: colors.border_under_fill,
                     shadow_under_fill: colors.shadow_under_fill,
-                    drawing,
+                    drawing: drawing.map(Box::new),
                 };
 
                 // Add effects (formatting, outline/shadow/blur, rotation, shear,

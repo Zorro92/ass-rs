@@ -140,6 +140,16 @@ fn sung_text_has_no_trace_of_the_unsung_colour() {
     }
 }
 
+/// A drawing is drawn at the nearest eighth of a pixel, but it is swept from
+/// where it belongs: the edge is at 109.507 here, not at 109.46.
+#[test]
+fn a_sweep_starts_where_the_drawing_belongs() {
+    let square = r"{\an7\pos(100.05,20)\bord0\shad0\kf100\p1}m 0 0 l 22 0 22 20 0 20";
+    let frame = render(square, 43);
+    let sung = columns(&frame, GREEN).expect("sung");
+    assert_eq!(sung, (100, 109));
+}
+
 /// Text turned by more than 90 and less than 270 degrees sweeps from right to
 /// left, along its reading direction. libass compares the angle as it is.
 #[test]

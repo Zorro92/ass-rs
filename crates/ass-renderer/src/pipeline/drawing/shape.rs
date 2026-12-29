@@ -31,6 +31,9 @@ pub struct DrawingShape {
     pub ascent: f32,
     /// Depth below the baseline, from `\pbo`.
     pub descent: f32,
+    /// The width and height of a drawing unit in screen pixels, which the
+    /// places of the outline's edges are rounded by.
+    pub unit: (f32, f32),
     /// The outline's verbs and point bits, for cache keys.
     pub key: Arc<[u32]>,
 }
@@ -48,6 +51,7 @@ impl DrawingShape {
         let path = outline.path.clone();
         Self::placed(
             path.and_then(|path| path.transform(place)),
+            (sx, sy),
             to_64ths(bounds.width() * sx),
             to_64ths(ascent_units * sy),
             to_64ths(pbo * sy),
@@ -55,10 +59,18 @@ impl DrawingShape {
     }
 
     /// A drawing whose outline `path` is already in place: in screen pixels,
-    /// with x from the pen and y from the baseline.
+    /// with x from the pen and y from the baseline. `unit` is the size of a
+    /// drawing unit.
     #[must_use]
-    pub fn placed(path: Option<Path>, advance: f32, ascent: f32, descent: f32) -> Self {
+    pub fn placed(
+        path: Option<Path>,
+        unit: (f32, f32),
+        advance: f32,
+        ascent: f32,
+        descent: f32,
+    ) -> Self {
         Self {
+            unit,
             advance,
             ascent,
             descent,

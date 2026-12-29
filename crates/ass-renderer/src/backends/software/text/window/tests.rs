@@ -33,18 +33,20 @@ fn effects() -> RunEffects {
 }
 
 /// A wheel with a hub, 800 pixels across.
-fn wheel() -> [PlacedOutline; 1] {
+fn wheel() -> PlacedOutline {
     let mut builder = PathBuilder::new();
     builder.push_circle(400.0, 400.0, 400.0);
     builder.push_circle(400.0, 400.0, 30.0);
-    [PlacedOutline {
+    PlacedOutline {
         path: builder.finish().expect("wheel"),
         pen: Point::zero(),
-    }]
+        unit: (1.0, 1.0),
+    }
 }
 
-/// The masks of the wheel at `(x, y)` in a `frame`-sized picture.
-fn masks((x, y): (f32, f32), frame: (u32, u32)) -> RunMasks {
+/// The masks of the wheel at `(x, y)` in a `frame`-sized picture, and the pixel
+/// they are placed from.
+fn masks((x, y): (f32, f32), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
     let run = effects();
     let shaped = ShapedText {
         glyphs: Vec::new(),
@@ -58,9 +60,10 @@ fn masks((x, y): (f32, f32), frame: (u32, u32)) -> RunMasks {
         ink_max: 800.0,
     };
     let wheel = wheel();
-    let placement = Placement::new(&run, &shaped, (x, y), 1.0, wheel.first());
+    let placement = Placement::new(&run, &shaped, (x, y), 1.0, Some(&wheel));
     let window = Window::new(&run, placement.pixel, frame);
-    RunMasks::new(&wheel, &run, &placement, &window)
+    let masks = RunMasks::new(vec![wheel], &run, &placement, &window);
+    (masks, placement.pixel)
 }
 
 /// What shows of `mask` in the frame when the run is placed from `pixel`.
@@ -85,7 +88,8 @@ fn shown(mask: Option<&Positioned>, pixel: (i32, i32)) -> Vec<u8> {
 fn a_cut_mask_shows_what_the_whole_one_does() {
     for (x, y) in [(-20, -30), (-355, -385), (40, 25), (-770, -300), (60, -790)] {
         let place = (x as f32, y as f32);
-        let (cut, whole) = (masks(place, FRAME), masks(place, (4000, 4000)));
+        let (cut, pixel) = masks(place, FRAME);
+        let (whole, _) = masks(place, (4000, 4000));
         assert!(cut.cut.is_some() && whole.cut.is_none());
         for (kind, under_fill) in [
             ("fill", true),
@@ -104,7 +108,7 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
                 got_size < 200 * 200,
                 "{kind} at {place:?}: {got_size} pixels"
             );
-            let (got, want) = (shown(got.as_ref(), (x, y)), shown(want.as_ref(), (x, y)));
+            let (got, want) = (shown(got.as_ref(), pixel), shown(want.as_ref(), pixel));
             let differ = got
                 .iter()
                 .zip(&want)
@@ -122,16 +126,16 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
 fn a_small_mask_is_whole_and_serves_every_window() {
     let run = effects();
     let window = |pixel| Window::new(&run, pixel, FRAME);
-    let whole = masks((0.0, 0.0), (4000, 4000)).cut;
-    assert!(whole.is_none() && window((7, 7)).shows(whole));
-    let cut = masks((0.0, 0.0), FRAME).cut;
-    assert!(window((0, 0)).shows(cut));
-    assert!(!window((1, 0)).shows(cut));
+    let (whole, _) = masks((0.0, 0.0), (4000, 4000));
+    assert!(whole.cut.is_none() && window((7, 7)).shows(whole.cut));
+    let (cut, (x, y)) = masks((0.0, 0.0), FRAME);
+    assert!(window((x, y)).shows(cut.cut));
+    assert!(!window((x + 1, y)).shows(cut.cut));
 }
 
 #[test]
 fn the_size_of_masks_counts_the_ones_made_later() {
-    let masks = masks((0.0, 0.0), (4000, 4000));
+    let (masks, _) = masks((0.0, 0.0), (4000, 4000));
     let most = masks.max_size();
     let later = [masks.border(false).cloned(), masks.shadow((0.5, 0.5), true)];
     let made = [masks.fill.clone(), masks.border(true).cloned()];

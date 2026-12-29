@@ -94,8 +94,11 @@ impl BoxedRun<'_> {
             Some(drawing) => drawing.advance,
             None => self.shaped.spaced_width(self.text.spacing) * self.stretch,
         };
+        let outline = outline.finish()?;
+        let bounds = outline.bounds();
         Some(DrawingShape::placed(
-            Some(outline.finish()?),
+            Some(outline),
+            (bounds.width(), bounds.height()),
             advance,
             self.shaped.baseline,
             self.shaped.height - self.shaped.baseline,

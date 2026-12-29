@@ -8,9 +8,9 @@ use ass_core::parser::{Event, Script};
 use smallvec::SmallVec;
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, sync::Arc, vec::Vec};
+use std::{boxed::Box, string::String, sync::Arc, vec::Vec};
 
 pub mod compositing;
 pub mod drawing;
@@ -210,7 +210,7 @@ pub struct TextData {
     /// transparent fill), the fill's coverage is cut out of the shadow too.
     pub shadow_under_fill: bool,
     /// A `\p` drawing drawn in place of the shaped `text`, or `None` for text.
-    pub drawing: Option<drawing::DrawingShape>,
+    pub drawing: Option<Box<drawing::DrawingShape>>,
 }
 
 impl TextData {
@@ -239,7 +239,7 @@ impl TextData {
             language: None,
             border_under_fill: true,
             shadow_under_fill: true,
-            drawing: Some(shape),
+            drawing: Some(Box::new(shape)),
         }
     }
 

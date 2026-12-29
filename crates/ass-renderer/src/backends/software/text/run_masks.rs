@@ -13,16 +13,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
-use crate::backends::geometry::stroke_outline;
+use crate::backends::geometry::joined;
 use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::{be_blur, blur};
 use crate::pipeline::{
-    shaping::{merged, PlacedOutline, TextLines},
+    shaping::{PlacedOutline, TextLines},
     TextData,
 };
 
 use super::effects::RunEffects;
-use super::placement::{Placement, PlacementKey, REACH};
+use super::placement::{Placement, PlacementKey};
 use super::window::{rasterize, Window};
 
 /// The memory that the masks may take, as in libass: a run whose shape is
@@ -49,8 +49,9 @@ pub(super) struct RunKey {
     edge_blur: u32,
     border: Option<(u32, u32)>,
     placement: PlacementKey,
-    /// The outline of a `\p` drawing, which replaces the shaped text.
-    drawing: Option<Arc<[u32]>>,
+    /// The outline of a `\p` drawing, which replaces the shaped text, and the
+    /// size of its unit.
+    drawing: Option<(Arc<[u32]>, [u32; 2])>,
 }
 
 impl RunKey {
@@ -76,7 +77,10 @@ impl RunKey {
             edge_blur: run.edge_blur,
             border: run.border.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
             placement: placement.key(),
-            drawing: data.drawing.as_ref().map(|shape| Arc::clone(&shape.key)),
+            drawing: data.drawing.as_ref().map(|shape| {
+                let (width, height) = shape.unit;
+                (Arc::clone(&shape.key), [width.to_bits(), height.to_bits()])
+            }),
         }
     }
 
@@ -92,7 +96,8 @@ impl RunKey {
 
     /// The memory that the key takes, in bytes.
     fn size(&self) -> usize {
-        let drawing = self.drawing.as_deref().map_or(0, size_of_val);
+        let drawing = self.drawing.as_ref();
+        let drawing = drawing.map_or(0, |(outline, _)| size_of_val(&**outline));
         size_of::<Self>() + self.text.len() + self.font.len() + drawing
     }
 }
@@ -106,7 +111,7 @@ struct MovedShadow {
     mask: Positioned,
 }
 
-/// The masks of one run, placed from the pixel its anchor lies in.
+/// The masks of one run, placed from the pixel of its [`Placement`].
 #[derive(Default)]
 pub(super) struct RunMasks {
     pub(super) fill: Option<Positioned>,
@@ -116,42 +121,31 @@ pub(super) struct RunMasks {
     cut_border: OnceCell<Option<Positioned>>,
     /// The last shadow that was moved by part of a pixel.
     shadow: RefCell<Option<MovedShadow>>,
-    /// The leftmost column of the glyphs' outline, where a karaoke sweep
-    /// starts.
-    pub(super) left: f32,
+    /// How far from the middle of the first glyph the glyphs start, for
+    /// [`Placement::sweep_start`].
+    pub(super) left: f64,
     /// The part that was rasterized of a run too large for whole masks.
     pub(super) cut: Option<PixelArea>,
 }
 
 impl RunMasks {
     /// Rasterize the sharp masks of `glyphs`, or what shows of them in the
-    /// `window` if they are large. As in libass, the border grows before the
-    /// glyphs are sheared, turned and tilted.
+    /// `window` if they are large.
     pub(super) fn new(
-        glyphs: &[PlacedOutline],
+        glyphs: Vec<PlacedOutline>,
         run: &RunEffects,
         placement: &Placement,
         window: &Window,
     ) -> Self {
-        let glyphs = placement.stretched(glyphs);
-        let band = run
-            .border
-            .filter(|(_, wx, wy)| wx.max(*wy) < REACH)
-            .and_then(|(_, wx, wy)| {
-                merged(glyphs.iter().filter_map(|glyph| {
-                    placement.sheared(PlacedOutline {
-                        path: stroke_outline(&glyph.path, wx, wy)?,
-                        pen: glyph.pen,
-                    })
-                }))
-            })
-            .and_then(|band| placement.turned(band));
-        let glyphs = glyphs
+        let width = run.border.map(|(_, across, down)| (across, down));
+        let shapes: Vec<_> = glyphs
             .into_iter()
-            .filter_map(|glyph| placement.sheared(glyph));
-        let Some(outline) = merged(glyphs).and_then(|outline| placement.turned(outline)) else {
+            .filter_map(|glyph| placement.shape(glyph, width))
+            .collect();
+        let Some(outline) = joined(shapes.iter().map(|shape| &shape.fill)) else {
             return Self::default();
         };
+        let band = joined(shapes.iter().filter_map(|shape| shape.border.as_ref()));
         let cut = window.cut(band.iter().chain([&outline]));
         let fill = rasterize(&outline, cut);
         let border = band
@@ -163,7 +157,7 @@ impl RunMasks {
         Self {
             fill,
             border,
-            left: outline.bounds().left(),
+            left: shapes.iter().map(|shape| shape.left).fold(0.0, f64::min),
             cut,
             ..Self::default()
         }

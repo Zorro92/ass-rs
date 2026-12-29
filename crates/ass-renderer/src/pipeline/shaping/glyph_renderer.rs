@@ -9,6 +9,7 @@ use fontdb::{Database as FontDatabase, ID as FontId};
 use tiny_skia::{Path, Point};
 
 use super::faces::LoadedFace;
+use super::hinted_advance::outline_steps;
 use super::outline::glyph_outline;
 use super::placed_outline::PlacedOutline;
 use super::vertical::{turn_transform, vertical_advance};
@@ -20,8 +21,8 @@ const MAX_OUTLINES: usize = 10_000;
 
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
-    /// `None` for glyphs that draw nothing.
-    glyph_cache: AHashMap<GlyphKey, Option<Path>>,
+    /// The outlines with their units, `None` for glyphs that draw nothing.
+    glyph_cache: AHashMap<GlyphKey, Option<(Path, f32)>>,
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
@@ -115,27 +116,32 @@ impl GlyphRenderer {
             synthetic: glyph.synthetic,
             lines,
         };
-        let path = match self.glyph_cache.get(&key) {
-            Some(path) => path.clone(),
+        let outline = match self.glyph_cache.get(&key) {
+            Some(outline) => outline.clone(),
             None => {
-                let path = load_outline(glyph, fonts, lines)?;
+                let outline = load_outline(glyph, fonts, lines)?;
                 if self.glyph_cache.len() >= MAX_OUTLINES {
                     self.glyph_cache.clear();
                 }
-                self.glyph_cache.insert(key, path.clone());
-                path
+                self.glyph_cache.insert(key, outline.clone());
+                outline
             }
         };
-        Ok(path.map(|path| PlacedOutline { path, pen }))
+        Ok(outline.map(|(path, unit)| PlacedOutline {
+            path,
+            pen,
+            unit: (unit, unit),
+        }))
     }
 }
 
-/// The outline of `glyph` from its font, with the `lines` along it.
+/// The outline of `glyph` from its font, with the `lines` along it, and the
+/// size of its [`PlacedOutline::unit`].
 fn load_outline(
     glyph: &ShapedGlyph,
     fonts: &FontDatabase,
     lines: TextLines,
-) -> Result<Option<Path>, RenderError> {
+) -> Result<Option<(Path, f32)>, RenderError> {
     let face = LoadedFace::load(fonts, glyph.font_id)?;
     let font = face.ttf()?;
     let glyph_id = ttf_parser::GlyphId(glyph.glyph_id as u16);
@@ -153,7 +159,9 @@ fn load_outline(
     } else {
         font.glyph_hor_advance(glyph_id).map_or(0.0, f32::from)
     };
-    Ok(lines.add_to(path, &font, advance * scale, scale))
+    let path = lines.add_to(path, &font, advance * scale, scale);
+    let unit = 64.0 * f64::from(scale) / outline_steps(&font);
+    Ok(path.map(|path| (path, unit as f32)))
 }
 
 #[cfg(test)]

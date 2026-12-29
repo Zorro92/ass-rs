@@ -19,11 +19,11 @@ use crate::utils::RenderError;
 use super::clip_masks::clip_mask;
 
 mod effects;
-mod eighths;
+mod glyph_map;
+mod matrix;
 mod passes;
 mod placement;
 mod run_masks;
-mod tilt;
 mod window;
 
 use effects::{Colour, RunEffects};
@@ -49,7 +49,8 @@ impl super::SoftwareBackend {
 
         let pixel = placement.pixel;
         let stretch = run.stretch * data.pixel_aspect;
-        let sweep_width = || (shaped.spaced_width(data.spacing) - data.spacing) * stretch;
+        let sweep_width =
+            || f64::from((shaped.spaced_width(data.spacing) - data.spacing) * stretch);
         if let Some((colour, x, y)) = run.shadow {
             let shadow = masks.shadow((x, y), data.shadow_under_fill);
             let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));
@@ -65,8 +66,8 @@ impl super::SoftwareBackend {
             let (sung, unsung) = match run.karaoke {
                 Some((progress, unsung)) if progress <= 0.0 => (None, Some(fill(unsung))),
                 Some((progress, unsung)) if progress < 1.0 => {
-                    let reached = (masks.left + progress * sweep_width()).round() as i32;
-                    let column = pixel.0.saturating_add(reached);
+                    let start = placement.sweep_start(masks.left);
+                    let column = (start + f64::from(progress) * sweep_width()).round() as i32;
                     let sung = split_bitmap(fill(data.color), column).0;
                     (sung, split_bitmap(fill(unsung), column).1)
                 }
@@ -167,7 +168,7 @@ impl super::SoftwareBackend {
                 data.lines(),
             )?,
         };
-        Ok(RunMasks::new(&glyphs, run, placement, window))
+        Ok(RunMasks::new(glyphs, run, placement, window))
     }
 
     /// What the run's clips keep of its `bitmaps`.
@@ -199,10 +200,11 @@ impl super::SoftwareBackend {
 fn drawn_outline(shape: &DrawingShape, run: &RunEffects) -> Option<PlacedOutline> {
     let path = shape.path.clone()?;
     let pen = Point::from_xy(run.shear.0 * shape.ascent, 0.0);
-    Some(PlacedOutline { path, pen })
+    let unit = shape.unit;
+    Some(PlacedOutline { path, pen, unit })
 }
 
-/// A run's `mask` in one colour, with the run's anchor in `pixel`.
+/// A run's `mask` in one colour, placed from `pixel`.
 fn coloured((tile, x, y): &Positioned, pixel: (i32, i32), color: Colour) -> RenderBitmap {
     RenderBitmap::Coverage {
         width: tile.width,

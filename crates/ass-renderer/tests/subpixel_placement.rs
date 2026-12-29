@@ -58,12 +58,21 @@ fn the_place_is_rounded_to_an_eighth() {
 }
 
 /// The square is an eighth of a pixel wider than ten, so its middle lies
-/// between two eighths, of which the even one is taken.
+/// between two eighths, of which the even one is taken. Its edges are 41.5
+/// eighths from the middle with the room that libass adds, which become 42.
 #[test]
 fn the_middle_is_rounded_and_not_the_edge() {
     let frame = render(r"{\an7\pos(100,50)\p4}m 0 0 l 81 0 81 160 0 160", 0);
     let edges = [99, 100, 109, 110].map(|x| alpha(&frame, x, 60));
-    assert_eq!(edges, [16, 255, 255, 16]);
+    assert_eq!(edges, [32, 255, 255, 32]);
+}
+
+/// The size of a shape changes in steps too, as in libass.
+#[test]
+fn a_little_wider_is_as_wide() {
+    let square = sides(r"\pos(100.5,50)");
+    assert_eq!(sides(r"\pos(100.5,50)\fscx100.5"), square);
+    assert_ne!(sides(r"\pos(100.5,50)\fscx102"), square);
 }
 
 /// The left edges of equal letters differ by whole eighths of a pixel, though
