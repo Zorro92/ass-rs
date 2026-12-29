@@ -9,6 +9,7 @@ use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use rustybuzz::Direction;
 
+use super::bidi::{single_runs, visual_runs, DirectionalRun};
 use super::charmap::Charmap;
 use super::face_runs::face_runs;
 use super::faces::LoadedFace;
@@ -127,7 +128,7 @@ pub fn shape_text_with_style(
     };
     let mut glyphs = Vec::new();
     let mut cursor = (0.0, 0.0);
-    for (range, direction) in directional_runs(text) {
+    for (range, direction) in directional_runs(text, style.spaced) {
         let mut pieces: Vec<_> = runs
             .iter()
             .filter_map(|run| {
@@ -185,20 +186,23 @@ pub fn shape_text_with_style(
 
 /// The text's directional runs in display order: one run in the guessed
 /// direction for text without right-to-left characters, else the bidi runs.
-fn directional_runs(text: &str) -> Vec<(Range<usize>, Option<Direction>)> {
-    super::bidi::visual_runs(text).map_or_else(
-        || vec![(0..text.len(), None)],
-        |runs| {
-            runs.into_iter()
-                .map(|run| {
-                    let direction = if run.rtl {
-                        Direction::RightToLeft
-                    } else {
-                        Direction::LeftToRight
-                    };
-                    (run.range, Some(direction))
-                })
-                .collect()
-        },
-    )
+/// With letter spacing (`spaced`) each character is a run.
+fn directional_runs(text: &str, spaced: bool) -> Vec<(Range<usize>, Option<Direction>)> {
+    let runs = if spaced {
+        Some(single_runs(text))
+    } else {
+        visual_runs(text)
+    };
+    let Some(runs) = runs else {
+        return vec![(0..text.len(), None)];
+    };
+    let with_direction = |run: DirectionalRun| {
+        let direction = if run.rtl {
+            Direction::RightToLeft
+        } else {
+            Direction::LeftToRight
+        };
+        (run.range, Some(direction))
+    };
+    runs.into_iter().map(with_direction).collect()
 }

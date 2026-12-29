@@ -11,6 +11,9 @@
 //! extensions, so brackets here resolve like any other neutral character.
 //! The style runs themselves stay in logical order, so this module only works
 //! on the text of one run.
+//!
+//! In a run with letter spacing every character is a paragraph of its own, as
+//! in VSFilter: the letters stay in logical order and do not join.
 
 use core::ops::Range;
 
@@ -63,9 +66,21 @@ pub(super) fn visual_runs(text: &str) -> Option<Vec<DirectionalRun>> {
     Some(runs)
 }
 
+/// Split `text` into its characters, each with its own direction.
+pub(super) fn single_runs(text: &str) -> Vec<DirectionalRun> {
+    let run = |(start, ch): (usize, char)| DirectionalRun {
+        range: start..start + ch.len_utf8(),
+        rtl: matches!(
+            UnpairedBrackets.bidi_class(ch),
+            BidiClass::R | BidiClass::AL
+        ),
+    };
+    text.char_indices().map(run).collect()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{visual_runs, DirectionalRun};
+    use super::{single_runs, visual_runs, DirectionalRun};
 
     fn pieces(text: &str) -> Vec<(&str, bool)> {
         visual_runs(text)
@@ -104,6 +119,14 @@ mod tests {
             vec![("שלום", true), (" world", false)],
             "a line that starts right to left still lays out left to right"
         );
+    }
+
+    #[test]
+    fn spaced_letters_keep_their_order() {
+        let runs = single_runs("aש1ب");
+        let is_rtl: Vec<bool> = runs.iter().map(|run| run.rtl).collect();
+        assert_eq!(is_rtl, [false, true, false, true]);
+        assert_eq!(runs[3].range, 4..6);
     }
 
     #[test]

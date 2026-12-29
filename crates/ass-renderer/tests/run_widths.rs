@@ -117,11 +117,12 @@ fn fscy_does_not_change_the_width() {
     assert_near(flat.1, plain.1, "right edge of the second run");
 }
 
+/// libass spaces every character, so a mark moves away from its letter.
 #[test]
-fn a_letter_and_its_mark_stay_together() {
+fn a_mark_is_spaced_like_a_letter() {
     let plain = ink_columns("{\\an7}x\u{301}H");
     let spaced = ink_columns("{\\an7\\fsp20}x\u{301}H");
-    assert_near(spaced.1, plain.1 + 20, "right edge");
+    assert_near(spaced.1, plain.1 + 40, "right edge");
 }
 
 /// Three words are 591 px wide with 20 px between the letters and fit on a

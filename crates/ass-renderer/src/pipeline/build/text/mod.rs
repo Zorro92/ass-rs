@@ -213,6 +213,7 @@ impl super::SoftwarePipeline {
                     y: baseline - shaped.baseline,
                     effects: SmallVec::new(),
                     spacing,
+                    spaced: font.is_spaced(),
                     kerning: defaults.kerning,
                     border_under_fill: colors.border_under_fill,
                     shadow_under_fill: colors.shadow_under_fill,

@@ -56,6 +56,11 @@ impl<'a> RunFont<'a> {
         }
     }
 
+    /// Whether there is letter spacing, however little.
+    pub(super) fn is_spaced(&self) -> bool {
+        self.style.spaced
+    }
+
     /// Shape `text` with this font.
     pub(super) fn shape(&self, text: &str, fonts: &FontSet) -> Result<ShapedText, RenderError> {
         shape_text_cached(text, self.family, self.size, self.style, fonts)

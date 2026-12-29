@@ -80,7 +80,7 @@ mod tests {
     }
 
     #[test]
-    fn marks_get_no_spacing_of_their_own() {
+    fn the_glyphs_of_a_cluster_stay_together() {
         let shape = |text| shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
         let shaped = shape("Hx\u{301}H");
         assert!((shaped.spaced_width(10.0) - shaped.width - 30.0).abs() < 1e-3);

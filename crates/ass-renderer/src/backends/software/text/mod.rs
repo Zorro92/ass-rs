@@ -86,7 +86,7 @@ impl super::SoftwareBackend {
             weight: run.weight,
             italic: run.italic,
             kerning: data.kerning,
-            spaced: data.spacing != 0.0,
+            spaced: data.spaced,
         };
         shape_text_cached(
             &data.text,

@@ -5,13 +5,17 @@
 #![cfg(feature = "software-backend")]
 
 use ass_renderer::pipeline::font_set::FontSet;
-use ass_renderer::pipeline::shaping::shape_text;
+use ass_renderer::pipeline::shaping::{shape_text, shape_text_with_style, ShapeStyle, ShapedText};
 
 /// The characters of `text` in the order its glyphs are drawn, left to
 /// right. Glyph order does not depend on which font covers the script, so
 /// this holds whatever fonts the system has.
 fn display_order(text: &str) -> String {
     let shaped = shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
+    order_of(text, &shaped)
+}
+
+fn order_of(text: &str, shaped: &ShapedText) -> String {
     let mut order = String::new();
     let mut last = None;
     for glyph in &shaped.glyphs {
@@ -89,4 +93,32 @@ fn mark_offsets_are_placed_at_the_pen_and_scaled() {
             assert!((a * 2.0 - b).abs() < 1e-2, "{a} at 40 px, {b} at 80 px");
         }
     }
+}
+
+/// The glyphs of `text` with letter spacing.
+fn spaced(text: &str) -> ShapedText {
+    let style = ShapeStyle {
+        spaced: true,
+        ..ShapeStyle::default()
+    };
+    shape_text_with_style(text, "Arial", 40.0, style, &FontSet::system()).expect("shape")
+}
+
+#[test]
+fn letter_spacing_keeps_the_order_of_the_text() {
+    for text in ["שלום 2024", "a שלום", "مرحبا"] {
+        assert_eq!(order_of(text, &spaced(text)), text);
+    }
+}
+
+#[test]
+fn spaced_letters_do_not_join() {
+    let glyphs = |text| {
+        let shaped = spaced(text).glyphs;
+        shaped.iter().map(|g| g.glyph_id).collect::<Vec<_>>()
+    };
+    assert_eq!(glyphs("بب"), [glyphs("ب"), glyphs("ب")].concat());
+    let joined = shape_text("بب", "Arial", 40.0, &FontSet::system()).expect("shape");
+    let joined: Vec<u32> = joined.glyphs.iter().map(|g| g.glyph_id).collect();
+    assert_ne!(glyphs("بب"), joined);
 }

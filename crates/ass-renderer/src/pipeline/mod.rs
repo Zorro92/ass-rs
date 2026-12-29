@@ -188,6 +188,9 @@ pub struct TextData {
     pub effects: SmallVec<[TextEffect; 4]>,
     /// Letter spacing in pixels, before `TextEffect::Scale` stretches the run
     pub spacing: f32,
+    /// Whether the run has letter spacing, however little: its letters are
+    /// shaped one by one then.
+    pub spaced: bool,
     /// Whether the script asks for kerning (its `Kerning` header).
     pub kerning: bool,
     /// Whether the border covers the area under the fill. When `false`, the
@@ -221,6 +224,7 @@ impl TextData {
             y,
             effects: SmallVec::new(),
             spacing: 0.0,
+            spaced: false,
             kerning: false,
             border_under_fill: true,
             shadow_under_fill: true,
