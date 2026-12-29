@@ -23,9 +23,7 @@ impl super::SoftwarePipeline {
         context: &RenderContext,
     ) -> Option<Transition> {
         let elapsed_ms = EventTimes::of(event).elapsed_ms(time);
-        let (layout_x, layout_y) = self
-            .layout_res
-            .unwrap_or((context.storage_res_x(), context.storage_res_y()));
+        let (layout_x, layout_y) = self.layout_size(context);
         let layout_per_play = (
             f64::from(layout_x) / f64::from(self.play_res_x),
             f64::from(layout_y) / f64::from(self.play_res_y),

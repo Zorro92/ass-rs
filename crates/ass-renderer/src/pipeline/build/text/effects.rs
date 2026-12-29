@@ -81,7 +81,7 @@ impl super::super::SoftwarePipeline {
                 x: rotation_x,
                 y: rotation_y,
                 z: rotation_z,
-                origin: Some((-shadow_x, -shadow_y)),
+                origin: Some((-shadow_x / ctx.scales.aspect, -shadow_y)),
             });
         }
 

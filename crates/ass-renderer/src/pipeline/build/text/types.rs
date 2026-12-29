@@ -8,7 +8,7 @@ use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use super::super::transition::Transition;
+use super::super::{scale::Scales, transition::Transition};
 use crate::pipeline::{drawing::ClipShape, tag_processor::ClipData};
 use crate::renderer::RenderContext;
 
@@ -42,8 +42,7 @@ pub(in super::super) struct TextDefaults<'a> {
 /// across every line and segment of the event).
 pub(super) struct RunCtx<'a> {
     pub(super) context: &'a RenderContext,
-    pub(super) scale_x: f32,
-    pub(super) scale_y: f32,
+    pub(super) scales: Scales,
     /// The event's `Banner`/`Scroll` effect at this moment, if any.
     pub(super) transition: Option<Transition>,
     /// The event's `\clip`/`\iclip` rectangle at this moment, if any.

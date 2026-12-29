@@ -9,7 +9,7 @@ use crate::pipeline::TextEffect;
 /// bottom to a `Scroll` effect's band as libass cuts it (the band rounded
 /// to whole pixels; the whole frame width when there is no `\clip`).
 pub(super) fn clip_effect(ctx: &RunCtx) -> Option<TextEffect> {
-    let (scale_x, scale_y) = (ctx.scale_x, ctx.scale_y);
+    let (scale_x, scale_y) = ctx.scales.frame;
     let band = match ctx.transition {
         Some(Transition::Scroll { top, bottom, .. }) => {
             Some(((top * scale_y).round(), (bottom * scale_y).round()))

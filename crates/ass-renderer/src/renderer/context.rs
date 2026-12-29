@@ -43,7 +43,7 @@ impl RenderContext {
             storage_res_x: width,
             storage_res_y: height,
             frame_rate: 24.0,
-            par: 1.0,
+            par: 0.0,
         }
     }
 
@@ -64,7 +64,11 @@ impl RenderContext {
         self.frame_rate = fps;
     }
 
-    /// Set pixel aspect ratio
+    /// Set the pixel aspect ratio: the width of a pixel over its height, by
+    /// which text is stretched. At 0, the default, the video's shape gives it:
+    /// the frame's width over its height, over those of the storage
+    /// resolution. A script with a `LayoutResX` and `LayoutResY` uses these
+    /// instead of both.
     pub fn set_pixel_aspect_ratio(&mut self, par: f32) {
         self.par = par;
     }
@@ -130,7 +134,7 @@ impl RenderContext {
         self.frame_rate
     }
 
-    /// Get pixel aspect ratio
+    /// Get the pixel aspect ratio, 0 when the video's shape gives it
     pub fn pixel_aspect_ratio(&self) -> f32 {
         self.par
     }

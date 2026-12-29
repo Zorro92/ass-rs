@@ -4,7 +4,6 @@ use ass_core::parser::Event;
 
 use super::margins::Margins;
 use crate::pipeline::{tag_processor::ProcessedTags, IntermediateLayer, TextEffect};
-use crate::renderer::RenderContext;
 use crate::utils::{EventTimes, FrameTime};
 
 impl super::SoftwarePipeline {
@@ -34,19 +33,17 @@ impl super::SoftwarePipeline {
         }
     }
 
+    /// The point that an event's block is lined up with: its script position
+    /// at `time`, or a point on its margins, times `scale`.
     pub(super) fn calculate_position_from_tags(
         &self,
         tags: &ProcessedTags,
         event: &Event,
-        context: &RenderContext,
+        (scale_x, scale_y): (f32, f32),
         time: FrameTime,
         alignment: u8,
         margins: Margins,
     ) -> (f32, f32) {
-        // Calculate scaling factors
-        let scale_x = context.width() as f32 / self.play_res_x;
-        let scale_y = context.height() as f32 / self.play_res_y;
-
         // Check for explicit position
         if let Some((px, py)) = tags.position {
             // Positions are in PlayRes coordinates (LayoutRes does not move them).
@@ -74,27 +71,19 @@ impl super::SoftwarePipeline {
             let x = x1 + (x2 - x1) * progress;
             let y = y1 + (y2 - y1) * progress;
 
-            // Scale from script (PlayRes) coordinates to render coordinates
             return (x * scale_x, y * scale_y);
         }
 
         // Calculate based on alignment
-        self.calculate_position_from_alignment(alignment, margins, context)
+        self.calculate_position_from_alignment(alignment, margins, (scale_x, scale_y))
     }
 
     pub(super) fn calculate_position_from_alignment(
         &self,
         alignment: u8,
         margins: Margins,
-        context: &RenderContext,
+        (scale_x, scale_y): (f32, f32),
     ) -> (f32, f32) {
-        let width = context.width() as f32;
-        let height = context.height() as f32;
-
-        // Calculate scaling factors for margins
-        let scale_x = width / self.play_res_x;
-        let scale_y = height / self.play_res_y;
-
         // ASS alignment uses numpad layout
         // SubStation numpad-style alignment:
         // 7 8 9  (top-left, top-center, top-right)
@@ -128,7 +117,6 @@ impl super::SoftwarePipeline {
             _ => self.play_res_y - margin_v, // Bottom row (and default)
         };
 
-        // Transform from script coordinates to screen coordinates
         let y = y_script * scale_y;
 
         (x, y)

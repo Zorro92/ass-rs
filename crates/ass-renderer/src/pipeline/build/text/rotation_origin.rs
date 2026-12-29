@@ -4,7 +4,7 @@
 
 use crate::pipeline::{IntermediateLayer, TextEffect};
 
-/// The box around an event, in screen pixels: as high as all of its lines, and
+/// The box around an event, in square pixels: as high as all of its lines, and
 /// as wide as those with something on them.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct EventBox {

@@ -2,7 +2,8 @@
 //! they are stretched by `\fscx`, which is where the border grows, sheared by
 //! `\fax`/`\fay` one by one, each around its own origin, and then turned
 //! together by `\frz` as an affine transform and by `\frx` and `\fry` as a
-//! projection.
+//! projection. The picture this makes is stretched sideways last, if the
+//! frame's pixels are not square.
 //!
 //! As in libass (`quantize_transform`), the middle of the run's first glyph is
 //! moved to the nearest eighth of a pixel on the screen, and the other glyphs
@@ -43,23 +44,25 @@ pub(super) struct Placement {
     stretch: f32,
     /// The shear of the stretched glyphs.
     shear: Transform,
-    /// The turn about the anchor in the plane of the picture.
+    /// The turn about the anchor in the plane of the picture. Without a tilt
+    /// it stretches the picture to the frame's pixels too.
     flat: Transform,
     tilt: Option<Tilt>,
     first: FirstGlyph,
 }
 
 /// A [`Placement`] without its pixel, as bits.
-pub(super) type PlacementKey = ([u32; 11], Option<[u32; 4]>);
+pub(super) type PlacementKey = ([u32; 11], Option<[u32; 5]>);
 
 impl Placement {
-    /// The placement of a run with its anchor at `anchor` on the screen, whose
-    /// `first` glyph is this one. A rotation without an origin turns the run
-    /// about its own middle.
+    /// The placement of a run with its anchor at `anchor`, whose `first` glyph
+    /// is this one, in a frame whose pixels are `aspect` times as wide as high.
+    /// A rotation without an origin turns the run about its own middle.
     pub(super) fn new(
         run: &RunEffects,
         shaped: &ShapedText,
         anchor: (f32, f32),
+        aspect: f32,
         first: Option<&PlacedOutline>,
     ) -> Self {
         let stretch = run.stretch;
@@ -85,13 +88,16 @@ impl Placement {
             if z != 0.0 {
                 placement.flat = Transform::from_rotate_at(-z, centre.0, centre.1);
             }
-            placement.tilt = Tilt::new(x, y, centre);
+            placement.tilt = Tilt::new((x, y), centre, aspect);
         }
-        placement.move_to(anchor);
+        if placement.tilt.is_none() {
+            placement.flat = placement.flat.post_scale(aspect, 1.0);
+        }
+        placement.move_to((anchor.0 * aspect, anchor.1));
         placement
     }
 
-    /// Put the anchor at `anchor`, or next to it for the first glyph to be at
+    /// Put the anchor at `anchor` on the screen, or next to it for the first glyph to be at
     /// a whole eighth of a pixel.
     fn move_to(&mut self, anchor: (f32, f32)) {
         let FirstGlyph { pen, middle, .. } = self.first;

@@ -1,6 +1,7 @@
 //! A turn out of the picture's plane by `\frx` and `\fry`, seen through a
 //! pinhole camera as in libass (`calc_transform_matrix`): about X, then Y,
 //! then the division by the distance from the camera. `\frz` comes before it.
+//! What the camera sees is stretched sideways to the frame's pixels.
 
 use tiny_skia::{Path, PathBuilder, PathSegment, Point};
 
@@ -19,17 +20,21 @@ pub(super) struct Tilt {
     /// Sine and cosine of the turn about X, which libass takes the other way.
     about_x: (f32, f32),
     about_y: (f32, f32),
+    /// The width of a pixel of the frame over its height.
+    aspect: f32,
 }
 
 impl Tilt {
-    /// The turn by `x` and `y` degrees about `centre`, or `None` without one.
-    pub(super) fn new(x: f32, y: f32, centre: (f32, f32)) -> Option<Self> {
+    /// The turn by `x` and `y` degrees about `centre`, or `None` without one,
+    /// in a frame whose pixels are `aspect` times as wide as high.
+    pub(super) fn new((x, y): (f32, f32), centre: (f32, f32), aspect: f32) -> Option<Self> {
         let (sin_x, cos_x) = x.to_radians().sin_cos();
         (x != 0.0 || y != 0.0).then(|| Self {
             angles: (x, y),
             centre,
             about_x: (-sin_x, cos_x),
             about_y: y.to_radians().sin_cos(),
+            aspect,
         })
     }
 
@@ -53,7 +58,8 @@ impl Tilt {
         let (x, y) = (dx * cos_y - depth * sin_y, dy * cos_x);
         let distance = dx * sin_y + depth * cos_y + CAMERA_DISTANCE;
         let scale = CAMERA_DISTANCE / distance.max(NEAREST);
-        (Point::from_xy(cx + x * scale, cy + y * scale), distance)
+        let seen = Point::from_xy((cx + x * scale) * self.aspect, cy + y * scale);
+        (seen, distance)
     }
 
     /// `path` as the camera sees it, or `None` when nothing is left of it.
@@ -84,8 +90,8 @@ impl Tilt {
     }
 
     /// The bits of everything the turn depends on, for a cache key.
-    pub(super) fn key(&self) -> [u32; 4] {
+    pub(super) fn key(&self) -> [u32; 5] {
         let ((x, y), (cx, cy)) = (self.angles, self.centre);
-        [x, y, cx, cy].map(f32::to_bits)
+        [x, y, cx, cy, self.aspect].map(f32::to_bits)
     }
 }

@@ -15,8 +15,7 @@ const MAX_BLUR: f32 = 1024.0;
 /// A straight RGBA colour.
 pub(super) type Colour = [u8; 4];
 
-/// `\frx`, `\fry` and `\frz` in degrees, and the point the run turns about on
-/// the screen.
+/// `\frx`, `\fry` and `\frz` in degrees, and the point the run turns about.
 #[derive(Clone, Copy)]
 pub(super) struct Rotation {
     pub(super) x: f32,

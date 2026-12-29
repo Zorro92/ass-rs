@@ -70,9 +70,9 @@ impl super::SoftwarePipeline {
     ) -> Result<EventLayout, RenderError> {
         let mut all_layers = Vec::new();
 
-        // Calculate scaling factors for sizes
-        let scale_x = context.width() as f32 / self.play_res_x;
-        let scale_y = context.height() as f32 / self.play_res_y;
+        // Events are laid out in square pixels.
+        let scales = self.scales(context);
+        let scale = scales.square;
 
         // Resolve the style-derived defaults (font/size/colours/formatting) once.
         let defaults = self.resolve_text_defaults(style);
@@ -84,7 +84,7 @@ impl super::SoftwarePipeline {
             .formatting
             .alignment
             .unwrap_or(defaults.alignment);
-        let org = event_tags.origin.map(|(x, y)| (x * scale_x, y * scale_y));
+        let org = event_tags.origin.map(|(x, y)| (x * scale.0, y * scale.1));
         // libass keeps the style of the last `\r` as the event's own.
         let end = &segments[segments.len() - 1];
         let end_style = segment_style(end, &reset_styles, style);
@@ -93,7 +93,7 @@ impl super::SoftwarePipeline {
         let anchor = self.calculate_position_from_tags(
             event_tags,
             event,
-            context,
+            scale,
             time,
             event_alignment,
             margins,
@@ -110,7 +110,7 @@ impl super::SoftwarePipeline {
 
         let now_ms = i64::from(EventTimes::of(event).elapsed_ms(time));
         let clip = segments[0].tags.clip.clone();
-        let clip_shape = self.clip_shape(&segments[0].tags, (scale_x, scale_y));
+        let clip_shape = self.clip_shape(&segments[0].tags, scales.frame);
 
         for segment in &mut segments {
             let rotation_z = &mut segment.tags.font.rotation_z;
@@ -123,11 +123,11 @@ impl super::SoftwarePipeline {
         mark_italic_ends(&mut segments, &defaults);
 
         if event_wrap_style != 2 {
-            let available = (margins.band_width(self.play_res_x) * scale_x).max(1.0);
+            let available = (margins.band_width(self.play_res_x) * scale.0).max(1.0);
             self.wrap_lines(
                 &mut segments,
                 &defaults,
-                (scale_x, scale_y),
+                scale,
                 available,
                 event_wrap_style != 1,
             )?;
@@ -138,15 +138,14 @@ impl super::SoftwarePipeline {
 
         let measures: Vec<LineMeasure> = logical_lines
             .iter()
-            .map(|line| self.measure_line(line, &defaults, (scale_x, scale_y)))
+            .map(|line| self.measure_line(line, &defaults, scale))
             .collect();
         let block_height: f32 = measures.iter().map(|m| m.ascent + m.descent).sum();
         let block_width = measures.iter().map(|m| m.width).fold(0.0, f32::max);
 
         let run_ctx = RunCtx {
             context,
-            scale_x,
-            scale_y,
+            scales,
             transition,
             clip,
             clip_shape,
@@ -157,7 +156,7 @@ impl super::SoftwarePipeline {
 
         let start = pos_anchor
             .is_none()
-            .then_some(margins.left as f32 * scale_x);
+            .then_some(margins.left as f32 * scale.0);
         let mut line_top = measures
             .first()
             .map_or(block.top, |line| block.first_line_top(line.ascent));
@@ -176,11 +175,11 @@ impl super::SoftwarePipeline {
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
                 // Shape the text first to get dimensions for proper alignment
-                let font = RunFont::resolve(&tags, &defaults, (scale_x, scale_y));
+                let font = RunFont::resolve(&tags, &defaults, scale);
                 let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0;
 
-                let drawing = self.drawing_shape(&segment, defaults.scale(), (scale_x, scale_y));
+                let drawing = self.drawing_shape(&segment, defaults.scale(), scale);
                 let shaped = match &drawing {
                     Some(shape) => shape.shaped(),
                     None => font.shape_run(&segment, &self.fonts)?,
@@ -215,6 +214,7 @@ impl super::SoftwarePipeline {
                     color: colors.fill,
                     x: pen_x,
                     y: baseline - shaped.baseline,
+                    pixel_aspect: scales.aspect,
                     effects: SmallVec::new(),
                     spacing,
                     spaced: font.is_spaced(),

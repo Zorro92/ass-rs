@@ -43,11 +43,13 @@ impl super::SoftwareBackend {
         let shaped = self.shaped_run(data, &run)?;
         let baseline = data.y + shaped.baseline;
         let first = self.first_outline(data, &run, &shaped)?;
-        let placement = Placement::new(&run, &shaped, (data.x, baseline), first.as_ref());
+        let anchor = (data.x, baseline);
+        let placement = Placement::new(&run, &shaped, anchor, data.pixel_aspect, first.as_ref());
         let masks = self.run_masks(data, &run, &shaped, &placement)?;
 
         let pixel = placement.pixel;
-        let sweep_width = || (shaped.spaced_width(data.spacing) - data.spacing) * run.stretch;
+        let stretch = run.stretch * data.pixel_aspect;
+        let sweep_width = || (shaped.spaced_width(data.spacing) - data.spacing) * stretch;
         if let Some((colour, x, y)) = run.shadow {
             let shadow = masks.shadow((x, y), data.shadow_under_fill);
             let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));

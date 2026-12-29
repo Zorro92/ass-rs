@@ -9,8 +9,8 @@ use crate::pipeline::text_segmenter::TextSegment;
 use crate::renderer::RenderContext;
 
 impl super::super::SoftwarePipeline {
-    /// The room of an event whose `lines` form `block`. `None` when it has no
-    /// area.
+    /// The room of an event whose `lines` form `block`, in frame pixels. `None`
+    /// when it has no area.
     ///
     /// The block grows by the border of the first line on top, of the last
     /// line below, and by the widest one on both sides.
@@ -26,9 +26,10 @@ impl super::super::SoftwarePipeline {
         let above = border(lines.first()?).1;
         let below = border(lines.last()?).1;
 
-        let left = f64::from(block.left) - f64::from(side) + 0.5;
+        let aspect = f64::from(self.pixel_aspect(context));
+        let left = f64::from(block.left) * aspect - f64::from(side) + 0.5;
         let top = f64::from(block.top) - f64::from(above);
-        let width = f64::from(block.width) + 2.0 * f64::from(side) + 0.5;
+        let width = f64::from(block.width) * aspect + 2.0 * f64::from(side) + 0.5;
         let height = f64::from(block.height) + f64::from(above) + f64::from(below);
         let whole = |value: f64| value.trunc() as f32;
         let room = BoundingBox::new(whole(left), whole(top), whole(width), whole(height));

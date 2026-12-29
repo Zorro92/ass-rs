@@ -153,6 +153,7 @@ impl BoxedRun<'_> {
             .collect();
         let place = (self.text.x, self.text.y);
         let mut layer = TextData::of_shape(shape, color, place, DrawPass::Border);
+        layer.pixel_aspect = self.text.pixel_aspect;
         layer.effects = effects;
         super::super::SoftwarePipeline::fit_effects_to_drawing(&mut layer, self.font_scale);
         layer

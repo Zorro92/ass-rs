@@ -7,13 +7,14 @@ use crate::pipeline::tag_processor::ProcessedTags;
 use crate::renderer::RenderContext;
 use crate::utils::c_atoi;
 
-/// The border and shadow of one run, sized in frame pixels per axis.
+/// The border and shadow of one run.
 pub(super) struct RunBorder {
     pub(super) outline_color: [u8; 4],
     pub(super) shadow_color: [u8; 4],
-    /// Border width (`\bord`, `\xbord`, `\ybord`).
+    /// Border width (`\bord`, `\xbord`, `\ybord`) per axis in square pixels,
+    /// as the border is stretched with the text.
     pub(super) width: (f32, f32),
-    /// Shadow offset (`\shad`, `\xshad`, `\yshad`).
+    /// Shadow offset (`\shad`, `\xshad`, `\yshad`) per axis in frame pixels.
     pub(super) shadow: (f32, f32),
     /// Whether the border is an opaque box behind the text (`BorderStyle: 3`)
     /// rather than an outline around it.
@@ -37,10 +38,11 @@ impl super::super::SoftwarePipeline {
     ) -> RunBorder {
         let scale = self.border_scale(ctx.context);
         let shadow = script_shadow(tags, defaults);
+        let width = self.border_width(tags, defaults, ctx.context);
         RunBorder {
             outline_color,
             shadow_color,
-            width: self.border_width(tags, defaults, ctx.context),
+            width: (width.0 / ctx.scales.aspect, width.1),
             shadow: (shadow.0 * scale.0, shadow.1 * scale.1),
             boxed: border_style(style) == 3,
         }

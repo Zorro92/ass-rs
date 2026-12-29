@@ -5,7 +5,7 @@ use super::super::transition::Transition;
 use super::types::RunCtx;
 use crate::utils::to_64ths;
 
-/// The room that an event's lines take up together, in frame pixels.
+/// The room that an event's lines take up together, in square pixels.
 pub(super) struct Block {
     pub(super) left: f32,
     pub(super) top: f32,
@@ -52,15 +52,16 @@ impl super::super::SoftwarePipeline {
     ) -> Block {
         let (mut left, mut top) =
             self.apply_alignment_offset(anchor.0, anchor.1, width, height, alignment);
+        let (scale_x, scale_y) = ctx.scales.square;
         match ctx.transition {
             Some(Transition::Banner {
                 left_to_right,
                 shift,
             }) => {
                 left = if left_to_right {
-                    shift * ctx.scale_x - width
+                    shift * scale_x - width
                 } else {
-                    (self.play_res_x - shift) * ctx.scale_x
+                    (self.play_res_x - shift) * scale_x
                 };
             }
             Some(Transition::Scroll {
@@ -70,9 +71,9 @@ impl super::super::SoftwarePipeline {
                 shift,
             }) => {
                 top = if down {
-                    (band_top + shift) * ctx.scale_y - height
+                    (band_top + shift) * scale_y - height
                 } else {
-                    (band_bottom - shift) * ctx.scale_y
+                    (band_bottom - shift) * scale_y
                 };
             }
             None => {}

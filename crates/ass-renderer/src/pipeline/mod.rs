@@ -96,10 +96,12 @@ impl IntermediateLayer {
                 }
             }
             Self::Text(data) => {
+                let left = data.x * data.pixel_aspect;
+                let width = data.approx_width() * data.pixel_aspect;
                 let approx_bounds = (
-                    data.x as u32,
+                    left as u32,
                     data.y as u32,
-                    (data.x + data.approx_width().max(200.0)) as u32,
+                    (left + width.max(200.0)) as u32,
                     (data.y + data.font_size * 1.5) as u32,
                 );
                 region.intersects(approx_bounds)
@@ -180,10 +182,15 @@ pub struct TextData {
     pub font_size: f32,
     /// Text color (RGBA)
     pub color: [u8; 4],
-    /// X position
+    /// X position in square pixels: `pixel_aspect` pixels of the frame each
     pub x: f32,
     /// Y position
     pub y: f32,
+    /// The width of a pixel of the frame over its height, by which the run is
+    /// stretched sideways once it is turned. The run's place, its size and all
+    /// of its effects are in square pixels before that, except the offset of
+    /// the shadow, the blur and the clips, which are in the frame's.
+    pub pixel_aspect: f32,
     /// Text effects
     pub effects: SmallVec<[TextEffect; 4]>,
     /// Letter spacing in pixels, before `TextEffect::Scale` stretches the run
@@ -222,6 +229,7 @@ impl TextData {
             color,
             x,
             y,
+            pixel_aspect: 1.0,
             effects: SmallVec::new(),
             spacing: 0.0,
             spaced: false,
@@ -296,8 +304,9 @@ pub enum TextEffect {
         style: u8,
         secondary: [u8; 4],
     },
-    /// 3D rotation (in degrees). `origin`, when set, is the rotation centre in
-    /// screen-space pixels (`\org`); otherwise the text's own centre is used.
+    /// 3D rotation (in degrees). `origin`, when set, is the rotation centre
+    /// (`\org`), in square pixels like the run's place; otherwise the text's
+    /// own centre is used.
     Rotation {
         x: f32,
         y: f32,

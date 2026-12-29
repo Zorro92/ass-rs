@@ -55,7 +55,7 @@ fn masks((x, y): (f32, f32), frame: (u32, u32)) -> RunMasks {
         ink_max: 800.0,
     };
     let wheel = wheel();
-    let placement = Placement::new(&run, &shaped, (x, y), wheel.first());
+    let placement = Placement::new(&run, &shaped, (x, y), 1.0, wheel.first());
     let window = Window::new(&run, placement.pixel, frame);
     RunMasks::new(&wheel, &run, &placement, &window)
 }
