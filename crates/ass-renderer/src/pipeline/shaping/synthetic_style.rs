@@ -1,17 +1,16 @@
 //! Bold and italic made from a font that does not have them.
 
-use tiny_skia::{Path, Transform};
 use ttf_parser::{Face, Tag};
 
-use super::embolden::embolden;
+use super::glyph_outline::GlyphOutline;
 use super::{BOLD, REGULAR};
 
 /// How much lighter than wanted a font may be before it is emboldened.
 const WEIGHT_TOLERANCE: u16 = 150;
 /// How far a point moves to the right for its height in slanted TrueType
 /// outlines, as GDI slants them, and in `PostScript` ones (10 degrees).
-const TRUETYPE_SLANT: f32 = 0x5700 as f32 / 0x1_0000 as f32;
-const POSTSCRIPT_SLANT: f32 = 0x2D24 as f32 / 0x1_0000 as f32;
+const TRUETYPE_SLANT: f64 = 0x5700 as f64 / 0x1_0000 as f64;
+const POSTSCRIPT_SLANT: f64 = 0x2D24 as f64 / 0x1_0000 as f64;
 
 /// What a font lacks of the style asked for. Its outlines are altered to make
 /// up for that, as libass does; its advances stay.
@@ -33,26 +32,21 @@ impl SyntheticStyle {
         }
     }
 
-    /// `outline` of a glyph of `face` in this style. The outline has its
-    /// origin on the baseline, y pointing down, and `steps` units to a font
-    /// unit.
-    pub(super) fn apply(self, outline: Path, face: &Face<'_>, steps: f64) -> Option<Path> {
-        let outline = if self.italic {
+    /// Put the `outline` of a glyph of `face` into this style. A font unit is
+    /// `steps` units of the outline.
+    pub(super) fn apply(self, outline: &mut GlyphOutline, face: &Face<'_>, steps: f64) {
+        if self.italic {
             let tables = face.tables();
-            let slant = if tables.cff.is_some() || tables.cff2.is_some() {
+            let is_postscript = tables.cff.is_some() || tables.cff2.is_some();
+            outline.slant(if is_postscript {
                 POSTSCRIPT_SLANT
             } else {
                 TRUETYPE_SLANT
-            };
-            outline.transform(Transform::from_skew(-slant, 0.0))?
-        } else {
-            outline
-        };
+            });
+        }
         if self.bold {
             let em = f64::from(face.units_per_em()) * steps;
-            embolden(&outline, (em / 64.0).trunc() as f32)
-        } else {
-            Some(outline)
+            outline.embolden((em.round() / 64.0) as i32);
         }
     }
 }

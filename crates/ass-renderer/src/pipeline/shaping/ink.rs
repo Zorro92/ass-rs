@@ -3,8 +3,8 @@
 use ttf_parser::GlyphId;
 
 use super::hinted_advance::unit_size;
-use super::outline::glyph_outline;
 use super::sized_face::SizedFace;
+use super::source::glyph_path;
 use super::vertical::Turn;
 use super::{ShapedGlyph, SyntheticStyle};
 
@@ -22,13 +22,8 @@ pub(super) fn glyph_ink(
         let column = |units: i16| f32::from(units) * face.scale;
         return Some((column(bbox.x_min), column(bbox.x_max)));
     }
-    let steps = face.advances.steps();
-    let mut outline = glyph_outline(&face.ttf, glyph, steps)?;
-    outline = synthetic.apply(outline, &face.ttf, steps)?;
-    if turned {
-        let turn = Turn::of(&face.ttf, glyph, face.advances);
-        outline = outline.transform(turn.transform())?;
-    }
+    let turn = turned.then(|| Turn::of(&face.ttf, glyph, face.advances));
+    let outline = glyph_path(&face.ttf, glyph, face.advances, synthetic, turn.as_ref())?;
     let bounds = outline.bounds();
     let column = |units: f32| units * unit_size(face.font_size) as f32;
     Some((column(bounds.left()), column(bounds.right())))
