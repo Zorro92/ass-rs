@@ -84,6 +84,17 @@ fn parse_ass_time_edge_cases() {
 }
 
 #[test]
+fn a_time_beyond_the_last_one_is_the_last_one() {
+    assert_eq!(parse_ass_time("11930:27:52.95").unwrap(), u32::MAX);
+    assert_eq!(parse_ass_time("11930:27:52.96").unwrap(), u32::MAX);
+    assert_eq!(parse_ass_time("99999:00:00.00").unwrap(), u32::MAX);
+    assert_eq!(
+        parse_ass_time("4294967295:59:59.4294967295").unwrap(),
+        u32::MAX
+    );
+}
+
+#[test]
 fn format_ass_time_edge_cases() {
     // Test very large values
     assert_eq!(format_ass_time(u32::MAX), "11930:27:52.95");

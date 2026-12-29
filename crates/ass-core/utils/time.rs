@@ -19,6 +19,9 @@ use super::CoreError;
 /// and `.100` is 100cs (one second). This matches the reference player rather than
 /// interpreting a 3-digit field as true milliseconds.
 ///
+/// A time too late for a `u32` is read as the last one that fits, so an event
+/// that ends in the far future still lasts.
+///
 /// # Example
 ///
 /// ```rust
@@ -83,7 +86,10 @@ pub fn parse_ass_time(time_str: &str) -> Result<u32, CoreError> {
         )));
     }
 
-    Ok(hours * 360_000 + minutes * 6_000 + seconds * 100 + centiseconds)
+    Ok(hours
+        .saturating_mul(360_000)
+        .saturating_add(minutes * 6_000 + seconds * 100)
+        .saturating_add(centiseconds))
 }
 
 /// Format centiseconds back to ASS time format
