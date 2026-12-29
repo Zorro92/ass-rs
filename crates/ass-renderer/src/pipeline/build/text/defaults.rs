@@ -54,6 +54,9 @@ impl super::super::SoftwarePipeline {
         let default_spacing = style
             .map(|s| s.spacing.parse::<f32>().unwrap_or(0.0))
             .unwrap_or(0.0);
+        let default_angle = style
+            .map(|s| s.angle.trim().parse::<f32>().unwrap_or(0.0))
+            .unwrap_or(0.0);
         let default_alignment = style
             .map(|s| s.alignment.parse::<u8>().unwrap_or(2))
             .unwrap_or(2);
@@ -75,6 +78,7 @@ impl super::super::SoftwarePipeline {
             scale_y: default_scale_y,
             spacing: default_spacing,
             alignment: default_alignment,
+            angle: default_angle,
         }
     }
 }

@@ -10,6 +10,7 @@ use rustybuzz::{Direction, UnicodeBuffer};
 use super::charmap::Charmap;
 use super::faces::LoadedFace;
 use super::legacy_layout::{legacy_units, GlyphUnits};
+use super::vertical::{turned_ink_x, turns, vertical_advance, vertical_features};
 use super::{FontMetrics, ShapedGlyph};
 
 /// A face parsed for shaping and scaled so its ascender-to-descender box is
@@ -52,12 +53,15 @@ impl<'a> SizedFace<'a> {
     /// rustybuzz guesses from the script), and append its glyphs at `cursor`,
     /// advancing it. Clusters are offset by `cluster_offset` so they index the
     /// whole shaped text. Font units point up and pixels down, so vertical
-    /// offsets and advances change sign.
+    /// offsets and advances change sign. With `vertical` (an `@` font) the
+    /// glyphs of characters from U+02F1 up are turned and advance by their
+    /// vertical advance.
     pub(super) fn shape_run(
         &self,
         text: &str,
         direction: Option<Direction>,
         cluster_offset: u32,
+        vertical: bool,
         glyphs: &mut Vec<ShapedGlyph>,
         cursor: &mut (f32, f32),
     ) {
@@ -65,34 +69,56 @@ impl<'a> SizedFace<'a> {
         let units = if self.charmap.is_legacy() {
             legacy_units(&self.ttf, self.charmap, text, direction)
         } else {
-            self.harfbuzz_run(text, direction)
+            self.harfbuzz_run(text, direction, vertical)
         };
         for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
+            let turned = vertical
+                && text
+                    .get(cluster as usize..)
+                    .and_then(|rest| rest.chars().next())
+                    .is_some_and(turns);
+            let x_advance = if turned {
+                vertical_advance(&self.ttf, ttf_parser::GlyphId(glyph_id as u16))
+            } else {
+                x_advance as f32
+            };
             glyphs.push(ShapedGlyph {
                 glyph_id,
                 x_position: cursor.0 + x_offset as f32 * scale,
                 y_position: cursor.1 - y_offset as f32 * scale,
                 x_offset: x_offset as f32 * scale,
                 y_offset: -y_offset as f32 * scale,
-                x_advance: x_advance as f32 * scale,
+                x_advance: x_advance * scale,
                 y_advance: -y_advance as f32 * scale,
                 cluster: cluster.saturating_add(cluster_offset),
                 font_id: self.id,
                 font_size: self.em_size,
+                turned,
             });
-            cursor.0 += x_advance as f32 * scale;
+            cursor.0 += x_advance * scale;
             cursor.1 -= y_advance as f32 * scale;
         }
     }
 
-    /// Glyphs, clusters and positions in font units, shaped by rustybuzz.
-    fn harfbuzz_run(&self, text: &str, direction: Option<Direction>) -> Vec<GlyphUnits> {
+    /// Glyphs, clusters and positions in font units, shaped by rustybuzz,
+    /// with the vertical features when `vertical`.
+    fn harfbuzz_run(
+        &self,
+        text: &str,
+        direction: Option<Direction>,
+        vertical: bool,
+    ) -> Vec<GlyphUnits> {
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
         if let Some(direction) = direction {
             buffer.set_direction(direction);
         }
-        let output = rustybuzz::shape(&self.shaper, &[], buffer);
+        let features = if vertical {
+            &vertical_features()[..]
+        } else {
+            &[]
+        };
+        let output = rustybuzz::shape(&self.shaper, features, buffer);
         output
             .glyph_infos()
             .iter()
@@ -114,12 +140,16 @@ pub(super) fn ink_extents(glyphs: &[ShapedGlyph], faces: &[SizedFace<'_>]) -> Op
         .iter()
         .filter_map(|glyph| {
             let face = faces.iter().find(|face| face.id == glyph.font_id)?;
-            let bbox = face
-                .ttf
-                .glyph_bounding_box(ttf_parser::GlyphId(glyph.glyph_id as u16))?;
+            let id = ttf_parser::GlyphId(glyph.glyph_id as u16);
+            let (min, max) = if glyph.turned {
+                turned_ink_x(&face.ttf, id)?
+            } else {
+                let bbox = face.ttf.glyph_bounding_box(id)?;
+                (f32::from(bbox.x_min), f32::from(bbox.x_max))
+            };
             Some((
-                glyph.x_position + f32::from(bbox.x_min) * face.scale,
-                glyph.x_position + f32::from(bbox.x_max) * face.scale,
+                glyph.x_position + min * face.scale,
+                glyph.x_position + max * face.scale,
             ))
         })
         .reduce(|(min, max), (lo, hi)| (min.min(lo), max.max(hi)))
@@ -144,7 +174,7 @@ mod tests {
         let loaded = LoadedFace::load(&db, id).expect("load");
         let face = SizedFace::new(&loaded, 10.0).expect("size");
         let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
-        face.shape_run(text, direction, 7, &mut glyphs, &mut cursor);
+        face.shape_run(text, direction, 7, false, &mut glyphs, &mut cursor);
         assert!((cursor.0 - glyphs.iter().map(|g| g.x_advance).sum::<f32>() - 5.0).abs() < 1e-4);
         glyphs
     }

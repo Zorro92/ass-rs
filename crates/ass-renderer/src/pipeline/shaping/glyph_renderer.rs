@@ -9,6 +9,7 @@ use fontdb::{Database as FontDatabase, ID as FontId};
 use tiny_skia::{Path, PathBuilder};
 
 use super::faces::LoadedFace;
+use super::vertical::turn_transform;
 use super::ShapedText;
 
 /// Glyph rendering context for caching
@@ -21,6 +22,7 @@ struct GlyphKey {
     font_id: FontId,
     glyph_id: u32,
     size: u32, // Font size in fixed point (16.16)
+    turned: bool,
 }
 
 impl Default for GlyphRenderer {
@@ -65,6 +67,7 @@ impl GlyphRenderer {
                 font_id: glyph.font_id,
                 glyph_id: glyph.glyph_id,
                 size: size_fixed,
+                turned: glyph.turned,
             };
 
             // Apply spacing to x position (accumulated for all previous glyphs)
@@ -142,7 +145,15 @@ impl GlyphRenderer {
                 builder = outline_builder.builder;
             }
 
-            if let Some(path) = builder.finish() {
+            let path = builder.finish().and_then(|path| {
+                if glyph.turned {
+                    let scale = glyph.font_size / font.units_per_em() as f32;
+                    path.transform(turn_transform(font, glyph_id, scale))
+                } else {
+                    Some(path)
+                }
+            });
+            if let Some(path) = path {
                 // Cache the base glyph path
                 self.glyph_cache.insert(key, path.clone());
 
