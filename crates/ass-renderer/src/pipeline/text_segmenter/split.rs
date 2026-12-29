@@ -1,50 +1,30 @@
 //! Tag-block splitting and tag-name extraction
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
+use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, vec::Vec};
+use std::vec::Vec;
 
-/// Split tags carefully, handling nested parentheses in \t tags
-pub(super) fn split_tags_carefully(content: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut current = String::new();
-    let mut depth = 0;
-    let mut chars = content.chars().peekable();
-
-    while let Some(ch) = chars.next() {
-        if ch == '\\' && depth == 0 {
-            // Start of a new tag
-            if !current.is_empty() {
-                parts.push(current);
-                current = String::new();
-            }
+/// Split an override block into its tags, without their backslashes.
+///
+/// As in libass, a tag's arguments run from its first `(` to the next `)`,
+/// also when they hold tags themselves: in `\t(\clip(1,2,3,4)\fs20)` the
+/// `\fs20` is a tag of its own. A tag without a `(` ends at a stray `)`, and
+/// text that belongs to no tag is dropped.
+pub(super) fn split_tags(block: &str) -> Vec<&str> {
+    let mut tags = Vec::new();
+    let mut rest = block;
+    while let Some((_, after)) = rest.split_once('\\') {
+        let name_end = after.find(['(', ')', '\\']).unwrap_or(after.len());
+        let end = if after[name_end..].starts_with('(') {
+            after.find(')').map_or(after.len(), |close| close + 1)
         } else {
-            current.push(ch);
-
-            // Track parentheses depth for \t tags
-            if ch == '(' {
-                depth += 1;
-            } else if ch == ')' {
-                depth -= 1;
-
-                // If we closed all parentheses, this tag is complete
-                if depth == 0 && !current.is_empty() {
-                    // Check if next char is a backslash (new tag) or continue
-                    if chars.peek() == Some(&'\\') {
-                        parts.push(current.clone());
-                        current = String::new();
-                    }
-                }
-            }
-        }
+            name_end
+        };
+        tags.push(&after[..end]);
+        rest = &after[end..];
     }
-
-    if !current.is_empty() {
-        parts.push(current);
-    }
-
-    parts
+    tags
 }
 
 /// Extract the tag name and its argument string from a single tag fragment.

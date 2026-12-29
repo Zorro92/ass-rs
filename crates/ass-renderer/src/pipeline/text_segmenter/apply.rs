@@ -7,7 +7,7 @@ use crate::pipeline::tag_processor::{
 use crate::pipeline::transform::TransformAnimation;
 use crate::utils::RenderError;
 
-use super::split::{extract_tag_name_and_args, split_tags_carefully};
+use super::split::{extract_tag_name_and_args, split_tags};
 
 #[cfg(feature = "nostd")]
 use alloc::string::ToString;
@@ -22,14 +22,7 @@ pub(super) fn process_tag_block(
     current: &mut ProcessedTags,
     karaoke_clock: &mut u32,
 ) -> Result<(), RenderError> {
-    // Parse tags more carefully to handle nested parentheses in \t tags
-    let parts = split_tags_carefully(content);
-
-    for part in &parts {
-        if part.is_empty() {
-            continue;
-        }
-
+    for part in split_tags(content) {
         let (name, args) = extract_tag_name_and_args(part);
 
         // Process based on tag name
