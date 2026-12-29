@@ -86,6 +86,21 @@ fn a_clipped_fading_blurred_line_matches_a_fresh_render() {
     );
 }
 
+#[test]
+fn an_animated_blur_matches_a_fresh_render() {
+    for text in [
+        r"\blur0\t(0,1000,\blur8)}Soft",
+        r"\bord0\blur1\t(0,1000,\blur5)}Soft",
+        r"\bord0\shad0\be1\t(0,1000,\be9)}Soft",
+        r"\be2\blur3\t(0,1000,\be0\blur0)}Soft",
+        r"\fscx6000\fscy6000\blur2\t(0,1000,\blur20)}I",
+    ] {
+        let text = format!(r"{{\pos(320,180){text}");
+        assert_cached_frame_matches(&text, 20, 70);
+        assert_cached_frame_matches(&text, 70, 100);
+    }
+}
+
 /// Render `first` and then `second` on one thread, and `second` alone on
 /// another, and require the two `second` frames to be equal.
 fn assert_second_line_matches(first: &str, second: &str) {

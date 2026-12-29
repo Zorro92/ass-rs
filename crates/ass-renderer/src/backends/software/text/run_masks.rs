@@ -5,7 +5,8 @@
 //! copy of the border, or of the fill without one. `\blur` and `\be` soften
 //! the border, and the fill only when there is no border. Colour, alpha and
 //! position are left out, so a run that moves, fades or changes colour is
-//! rasterized once.
+//! rasterized once. So is a run whose blur is animated: its sharp masks are
+//! kept as well.
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
@@ -79,6 +80,16 @@ impl RunKey {
         }
     }
 
+    /// The key of the same run without `\blur` and `\be`, unless it has none.
+    pub(super) fn sharp(&self) -> Option<Self> {
+        let is_soft = self.blur != (0, 0) || self.edge_blur > 0;
+        is_soft.then(|| Self {
+            blur: (0, 0),
+            edge_blur: 0,
+            ..self.clone()
+        })
+    }
+
     /// The memory that the key takes, in bytes.
     fn size(&self) -> usize {
         let drawing = self.drawing.as_deref().map_or(0, size_of_val);
@@ -113,9 +124,9 @@ pub(super) struct RunMasks {
 }
 
 impl RunMasks {
-    /// Rasterize the masks of `glyphs`, or what shows of them in the `window`
-    /// if they are large. As in libass, the border grows before the glyphs are
-    /// sheared, turned and tilted.
+    /// Rasterize the sharp masks of `glyphs`, or what shows of them in the
+    /// `window` if they are large. As in libass, the border grows before the
+    /// glyphs are sheared, turned and tilted.
     pub(super) fn new(
         glyphs: &[PlacedOutline],
         run: &RunEffects,
@@ -141,24 +152,39 @@ impl RunMasks {
         let Some(outline) = merged(glyphs).and_then(|outline| placement.turned(outline)) else {
             return Self::default();
         };
-        let softened = |tile| be_blur::blur_tile(blur::blur_tile(tile, run.blur), run.edge_blur);
         let cut = window.cut(band.iter().chain([&outline]));
         let fill = rasterize(&outline, cut);
-        let border = band.and_then(|band| rasterize(&band, cut)).map(|band| {
-            softened(match &fill {
+        let border = band
+            .and_then(|band| rasterize(&band, cut))
+            .map(|band| match &fill {
                 Some(fill) => ops::union(&band, fill),
                 None => band,
-            })
-        });
+            });
         Self {
-            fill: if border.is_none() {
-                fill.map(softened)
-            } else {
-                fill
-            },
+            fill,
             border,
             left: outline.bounds().left(),
             cut,
+            ..Self::default()
+        }
+    }
+
+    /// These sharp masks softened by the run's `\blur` and `\be`: the border,
+    /// or the fill without one.
+    pub(super) fn softened(&self, run: &RunEffects) -> Self {
+        let soften = |mask: &Option<Positioned>| {
+            let blurred = blur::blur_tile(mask.clone()?, run.blur);
+            Some(be_blur::blur_tile(blurred, run.edge_blur))
+        };
+        let (fill, border) = match &self.border {
+            Some(_) => (self.fill.clone(), soften(&self.border)),
+            None => (soften(&self.fill), None),
+        };
+        Self {
+            fill,
+            border,
+            left: self.left,
+            cut: self.cut,
             ..Self::default()
         }
     }

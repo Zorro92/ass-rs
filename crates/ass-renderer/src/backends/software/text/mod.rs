@@ -117,7 +117,7 @@ impl super::SoftwareBackend {
         }
     }
 
-    /// The run's masks, from the cache or rasterized now.
+    /// The run's masks, from the cache or made now.
     fn run_masks(
         &mut self,
         data: &TextData,
@@ -131,6 +131,34 @@ impl super::SoftwareBackend {
         if let Some(masks) = run_masks::cached(&key, &window) {
             return Ok(masks);
         }
+        let mut rasterize = || self.sharp_masks(data, run, shaped, placement, &window);
+        let masks = if let Some(sharp_key) = key.sharp() {
+            let sharp = match run_masks::cached(&sharp_key, &window) {
+                Some(sharp) => sharp,
+                None => {
+                    let sharp = Rc::new(rasterize()?);
+                    run_masks::store(sharp_key, &sharp);
+                    sharp
+                }
+            };
+            sharp.softened(run)
+        } else {
+            rasterize()?
+        };
+        let masks = Rc::new(masks);
+        run_masks::store(key, &masks);
+        Ok(masks)
+    }
+
+    /// The masks of the run without its `\blur` and `\be`, rasterized now.
+    fn sharp_masks(
+        &mut self,
+        data: &TextData,
+        run: &RunEffects,
+        shaped: &ShapedText,
+        placement: &Placement,
+        window: &Window,
+    ) -> Result<RunMasks, RenderError> {
         let glyphs = match &data.drawing {
             Some(shape) => drawn_outline(shape, run).into_iter().collect(),
             None => self.glyph_renderer.outlines(
@@ -139,9 +167,7 @@ impl super::SoftwareBackend {
                 data.lines(),
             )?,
         };
-        let masks = Rc::new(RunMasks::new(&glyphs, run, placement, &window));
-        run_masks::store(key, &masks);
-        Ok(masks)
+        Ok(RunMasks::new(&glyphs, run, placement, window))
     }
 
     /// What the run's clips keep of its `bitmaps`.
