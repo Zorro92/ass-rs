@@ -5,6 +5,7 @@
 
 use ass_core::parser::Event;
 
+use super::super::transition::Transition;
 use crate::renderer::RenderContext;
 
 /// Style-derived defaults (font, size, colours, formatting) resolved once per
@@ -38,6 +39,8 @@ pub(super) struct RunCtx<'a, 'b> {
     pub(super) time_cs: u32,
     pub(super) scale_x: f32,
     pub(super) scale_y: f32,
+    /// The event's `Banner`/`Scroll` effect at this moment, if any.
+    pub(super) transition: Option<Transition>,
 }
 
 /// Per-line layout constants consumed when positioning each segment.
@@ -48,6 +51,8 @@ pub(super) struct LineLayout {
     pub(super) line_width: f32,
     /// Height of all the event's lines together.
     pub(super) block_height: f32,
+    /// Width of the event's widest line.
+    pub(super) block_width: f32,
     /// Distance from the top of the event's lines to the top of this line.
     pub(super) line_top: f32,
     /// Tallest ascent on this line: its baseline lies this far below its top.
