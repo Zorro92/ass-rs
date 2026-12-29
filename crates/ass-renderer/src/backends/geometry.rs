@@ -23,6 +23,15 @@ pub(crate) fn merge_transformed(
     builder.finish()
 }
 
+/// libass's `\fax`/`\fay` shear of a run, in run coordinates (x from the
+/// pen's start, y from the baseline) before `\fscx`/`\fscy`: x moves by
+/// `fax * (y + ascent)`, keeping the ascender line in place, and y by
+/// `fay * x`, keeping the run's start in place (`calc_transform_matrix` and
+/// `apply_baseline_shear`).
+pub(crate) fn run_shear(fax: f32, fay: f32, ascent: f32) -> Transform {
+    Transform::from_row(1.0, fay, fax, 1.0, fax * ascent, 0.0)
+}
+
 /// Stroke a glyph path to its outline, growing it outward by `wx` horizontally
 /// and `wy` vertically (`\xbord`/`\ybord`). tiny-skia strokes uniformly, so an
 /// asymmetric border is produced by stroking in a vertically-scaled space and
