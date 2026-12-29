@@ -171,8 +171,11 @@ impl super::super::SoftwarePipeline {
                     text.push(chars[i]);
                     i += 1;
                 }
+                let mut rest = (i..chars.len()).take_while(|&at| owner[at] == seg_idx);
+                let has_end = rest.all(|at| chars[at].is_whitespace());
                 let mut piece = TextSegment {
                     text,
+                    ends_italics: line[seg_idx].ends_italics && has_end,
                     ..line[seg_idx].clone()
                 };
                 if !has_start {

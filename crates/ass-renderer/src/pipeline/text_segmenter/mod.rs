@@ -26,6 +26,9 @@ pub struct TextSegment {
     pub end: usize,
     /// Active tags for this segment
     pub tags: ProcessedTags,
+    /// Whether upright text follows the last letter, which is italic, so that
+    /// the letter needs room for its slant.
+    pub ends_italics: bool,
 }
 
 impl TextSegment {
@@ -75,6 +78,7 @@ pub fn segment_text_with_tags(
                         start: segment_start,
                         end: pos,
                         tags: current_tags.clone(),
+                        ends_italics: false,
                     });
                     current_tags.karaoke = None;
                 }
@@ -100,6 +104,7 @@ pub fn segment_text_with_tags(
             start: segment_start,
             end: text.len(),
             tags: current_tags,
+            ends_italics: false,
         });
     }
 

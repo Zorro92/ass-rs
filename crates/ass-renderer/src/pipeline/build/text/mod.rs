@@ -21,6 +21,7 @@ mod colors;
 mod defaults;
 mod effects;
 mod event_room;
+mod italic_end;
 mod karaoke;
 mod line_measure;
 mod opaque_box;
@@ -34,6 +35,7 @@ mod types;
 mod wrap;
 
 use colors::{resolve_run_colors, split_into_logical_lines};
+use italic_end::mark_italic_ends;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
@@ -115,7 +117,8 @@ impl super::SoftwarePipeline {
             apply_transform_animations(tags, start_cs, end_cs, time_cs);
         }
 
-        let segments = join_runs(segments, style, &reset_styles, &defaults);
+        let mut segments = join_runs(segments, style, &reset_styles, &defaults);
+        mark_italic_ends(&mut segments, &defaults);
 
         // Restructure segments into logical lines
         let mut logical_lines = split_into_logical_lines(segments);
@@ -206,7 +209,7 @@ impl super::SoftwarePipeline {
                 }
                 let shaped = match &drawing {
                     Some(shape) => shape.shaped(),
-                    None => font.shape(line_text, &self.fonts)?,
+                    None => font.shape_run(&segment, &self.fonts)?,
                 };
 
                 // Calculate position for this segment

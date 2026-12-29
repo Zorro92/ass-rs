@@ -6,6 +6,7 @@ use super::types::TextDefaults;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::{run_stretch, shape_text_cached, ShapeStyle, ShapedText};
 use crate::pipeline::tag_processor::ProcessedTags;
+use crate::pipeline::text_segmenter::TextSegment;
 use crate::utils::RenderError;
 
 /// Family, size and style of a run's font, and its horizontal layout.
@@ -56,6 +57,20 @@ impl<'a> RunFont<'a> {
     /// Shape `text` with this font.
     pub(super) fn shape(&self, text: &str, fonts: &FontSet) -> Result<ShapedText, RenderError> {
         shape_text_cached(text, self.family, self.size, self.style, fonts)
+    }
+
+    /// Shape the text of `run`, with room for the slant of its last letter
+    /// where upright text follows.
+    pub(super) fn shape_run(
+        &self,
+        run: &TextSegment,
+        fonts: &FontSet,
+    ) -> Result<ShapedText, RenderError> {
+        let mut shaped = self.shape(&run.text, fonts)?;
+        if run.ends_italics {
+            shaped.make_room_for_last_letter(&run.text, self.spacing);
+        }
+        Ok(shaped)
     }
 
     /// The width `shaped` takes up on its line.

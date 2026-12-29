@@ -17,6 +17,7 @@ use crate::pipeline::{
     text_segmenter::TextSegment,
 };
 
+use super::italic_end::has_letters;
 use super::types::{RunCtx, TextDefaults};
 
 /// Split the event's tagged segments into logical lines on explicit `\N`
@@ -38,7 +39,9 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
             current_line_segments.push(segment);
             continue;
         }
+        let mut rest = segment.text.as_str();
         for (i, part) in segment.text.split('\n').enumerate() {
+            rest = rest.get(part.len() + 1..).unwrap_or_default();
             if i > 0 {
                 if current_line_segments.is_empty() {
                     current_line_segments.push(TextSegment {
@@ -46,6 +49,7 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
                         start: segment.start,
                         end: segment.start,
                         tags: segment.tags.clone(),
+                        ends_italics: false,
                     });
                 }
                 logical_lines.push(core::mem::take(&mut current_line_segments));
@@ -53,6 +57,7 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
             if !part.is_empty() {
                 let mut piece = TextSegment {
                     text: part.to_string(),
+                    ends_italics: segment.ends_italics && !has_letters(rest),
                     ..segment.clone()
                 };
                 if i > 0 {
