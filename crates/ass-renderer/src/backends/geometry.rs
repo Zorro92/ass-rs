@@ -36,13 +36,14 @@ pub(crate) fn run_shear(fax: f32, fay: f32, ascent: f32) -> Transform {
 /// and `wy` vertically (`\xbord`/`\ybord`). tiny-skia strokes uniformly, so an
 /// asymmetric border is produced by stroking in a vertically-scaled space and
 /// scaling back. The symmetric case (`wx == wy`, almost all content) is a plain
-/// uniform stroke. The stroke width is doubled to match libass's outward grow.
+/// uniform stroke. The stroke width is doubled to match libass's outward grow,
+/// and goes round corners as libass's does.
 #[cfg(not(feature = "nostd"))]
 pub(crate) fn stroke_outline(path: &tiny_skia::Path, wx: f32, wy: f32) -> Option<tiny_skia::Path> {
     let mk = |w: f32| tiny_skia::Stroke {
         width: w * 2.0,
-        line_cap: tiny_skia::LineCap::Square,
-        line_join: tiny_skia::LineJoin::Miter,
+        line_cap: tiny_skia::LineCap::Round,
+        line_join: tiny_skia::LineJoin::Round,
         ..Default::default()
     };
     let mut stroker = tiny_skia::PathStroker::new();
