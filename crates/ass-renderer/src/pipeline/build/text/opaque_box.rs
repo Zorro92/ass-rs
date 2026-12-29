@@ -9,7 +9,7 @@
 //! run or line.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
+use alloc::vec::Vec;
 
 use smallvec::SmallVec;
 use tiny_skia::{PathBuilder, Rect};
@@ -145,22 +145,9 @@ impl BoxedRun<'_> {
             })
             .cloned()
             .collect();
-        let mut layer = TextData {
-            event: self.text.event,
-            fill_pass: DrawPass::Border,
-            text: String::new(),
-            font_family: String::new(),
-            font_size: self.shaped.height,
-            color,
-            x: self.text.x,
-            y: self.text.y,
-            effects,
-            spacing: 0.0,
-            kerning: false,
-            border_under_fill: true,
-            shadow_under_fill: true,
-            drawing: Some(shape),
-        };
+        let place = (self.text.x, self.text.y);
+        let mut layer = TextData::of_shape(shape, color, place, DrawPass::Border);
+        layer.effects = effects;
         super::super::SoftwarePipeline::fit_effects_to_drawing(&mut layer, self.font_scale);
         layer
     }

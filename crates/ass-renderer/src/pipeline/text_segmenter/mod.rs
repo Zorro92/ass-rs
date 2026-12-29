@@ -50,6 +50,9 @@ impl TextSegment {
 /// end of the text applies to the whole event, as do its place and its clips,
 /// and every segment carries them. The karaoke of a segment is what the tags
 /// right before it say.
+///
+/// The tags of the last segment are the ones in force at the end of the text.
+/// It is empty when a block ends the text.
 #[must_use]
 pub fn segment_text_with_tags(
     text: &str,
@@ -90,7 +93,7 @@ pub fn segment_text_with_tags(
     }
 
     let last_tags = reader.tags;
-    if !current_text.is_empty() || segments.is_empty() {
+    if !current_text.is_empty() || segments.is_empty() || segment_start == text.len() {
         segments.push(TextSegment {
             text: current_text,
             start: segment_start,

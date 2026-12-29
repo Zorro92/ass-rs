@@ -29,6 +29,7 @@ mod position;
 mod reset_style;
 mod rotation_origin;
 mod run_font;
+mod shadow_box;
 mod style_runs;
 mod trim;
 mod types;
@@ -42,6 +43,7 @@ use opaque_box::BoxedRun;
 use reset_style::segment_style;
 use rotation_origin::{set_rotation_centre, EventBox};
 use run_font::RunFont;
+use shadow_box::drop_shadow;
 use style_runs::join_runs;
 use trim::{has_visible_text, trim_spaces};
 use types::RunCtx;
@@ -109,6 +111,12 @@ impl super::SoftwarePipeline {
             rotation_z.get_or_insert(defaults.angle);
         }
 
+        let shadow_box = segments.last().and_then(|end| {
+            let style = segment_style(end, &reset_styles, style);
+            self.shadow_box(&end.tags, style, &defaults, context)
+        });
+        segments.retain(|segment| !segment.text.is_empty());
+
         let mut segments = join_runs(segments, style, &reset_styles, &defaults);
         mark_italic_ends(&mut segments, &defaults);
 
@@ -154,11 +162,7 @@ impl super::SoftwarePipeline {
         };
         let size = (block_width, block_height);
         let block = self.place_block(size, anchor, event_alignment, &run_ctx);
-        let room = if is_pinned || run_ctx.transition.is_some() {
-            None
-        } else {
-            self.event_room(&logical_lines, &defaults, context, &block)
-        };
+        let room = self.event_room(&logical_lines, &defaults, context, &block);
 
         let mut line_top = block.top;
         for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
@@ -265,10 +269,15 @@ impl super::SoftwarePipeline {
         {
             set_rotation_centre(&mut all_layers, centre);
         }
+        if let Some(shadow_box) = shadow_box {
+            all_layers.iter_mut().for_each(drop_shadow);
+            let layer = room.and_then(|room| shadow_box.layer(&room, context));
+            all_layers.splice(0..0, layer.map(IntermediateLayer::Text));
+        }
         Ok(EventLayout {
             layers: all_layers,
             alignment: event_alignment,
-            room,
+            room: room.filter(|_| !is_pinned && transition.is_none()),
         })
     }
 }

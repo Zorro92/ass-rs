@@ -169,7 +169,8 @@ pub struct TextData {
     /// Which of the frame's events the run belongs to, in drawing order. The
     /// neighbouring layers of an event are drawn together, by [`DrawPass`].
     pub event: usize,
-    /// The pass that draws the run's fill: `Fill`, or `Border` for an opaque box
+    /// The pass that draws the run's fill: `Fill`, `Border` for an opaque box
+    /// behind a run, or `Shadow` for a box behind the event
     pub fill_pass: DrawPass,
     /// Text content
     pub text: String,
@@ -201,6 +202,32 @@ pub struct TextData {
 }
 
 impl TextData {
+    /// `shape` in `color` at the point `(x, y)` on the screen, drawn in
+    /// `pass`, without effects.
+    pub(crate) fn of_shape(
+        shape: drawing::DrawingShape,
+        color: [u8; 4],
+        (x, y): (f32, f32),
+        pass: DrawPass,
+    ) -> Self {
+        Self {
+            event: 0,
+            fill_pass: pass,
+            text: String::new(),
+            font_family: String::new(),
+            font_size: shape.ascent + shape.descent,
+            color,
+            x,
+            y,
+            effects: SmallVec::new(),
+            spacing: 0.0,
+            kerning: false,
+            border_under_fill: true,
+            shadow_under_fill: true,
+            drawing: Some(shape),
+        }
+    }
+
     /// The underline and strikeout of the text.
     #[must_use]
     pub fn lines(&self) -> shaping::TextLines {
