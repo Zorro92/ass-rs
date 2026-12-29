@@ -6,8 +6,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
+use std::sync::OnceLock;
 
 use fontdb::Database as FontDatabase;
+
+use super::shaping::face_names::NameIndex;
 
 /// Id of the installed fonts, which every renderer shares.
 const SYSTEM_ID: u64 = 0;
@@ -20,6 +23,7 @@ const SYSTEM_ID: u64 = 0;
 #[derive(Clone)]
 pub struct FontSet {
     database: Arc<FontDatabase>,
+    names: Arc<OnceLock<NameIndex>>,
     id: u64,
 }
 
@@ -28,20 +32,23 @@ impl FontSet {
     pub fn new(database: FontDatabase) -> Self {
         Self {
             database: Arc::new(database),
+            names: Arc::default(),
             id: new_id(),
         }
     }
 
     /// The installed fonts, which are looked up once per process.
     pub fn system() -> Self {
-        #[cfg(not(feature = "nostd"))]
-        let database = super::font_loader::shared_system_fonts();
-        #[cfg(feature = "nostd")]
-        let database = Arc::default();
-        Self {
-            database,
+        static SYSTEM: OnceLock<FontSet> = OnceLock::new();
+        let fonts = || Self {
+            #[cfg(not(feature = "nostd"))]
+            database: super::font_loader::shared_system_fonts(),
+            #[cfg(feature = "nostd")]
+            database: Arc::default(),
+            names: Arc::default(),
             id: SYSTEM_ID,
-        }
+        };
+        SYSTEM.get_or_init(fonts).clone()
     }
 
     /// These fonts, after those in `files`: of two fonts with the same name,
@@ -70,7 +77,13 @@ impl FontSet {
     /// it keep the fonts they have.
     pub fn database_mut(&mut self) -> &mut FontDatabase {
         self.id = new_id();
+        self.names = Arc::default();
         Arc::make_mut(&mut self.database)
+    }
+
+    /// The names of the fonts, which are read the first time they are needed.
+    pub(crate) fn names(&self) -> &NameIndex {
+        self.names.get_or_init(|| NameIndex::of(&self.database))
     }
 
     /// A number that sets with different fonts never share.

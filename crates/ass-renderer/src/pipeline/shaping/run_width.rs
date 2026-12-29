@@ -43,7 +43,7 @@ impl ShapedText {
 #[cfg(test)]
 mod tests {
     use super::run_stretch;
-    use crate::pipeline::font_loader::shared_system_fonts;
+    use crate::pipeline::font_set::FontSet;
     use crate::pipeline::shaping::shape_text;
 
     #[test]
@@ -55,7 +55,7 @@ mod tests {
 
     #[test]
     fn marks_get_no_spacing_of_their_own() {
-        let shape = |text| shape_text(text, "Arial", 40.0, &shared_system_fonts()).expect("shape");
+        let shape = |text| shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
         let shaped = shape("Hx\u{301}H");
         assert!((shaped.spaced_width(10.0) - shaped.width - 30.0).abs() < 1e-3);
         assert_eq!(shape("").spaced_width(10.0), 0.0);

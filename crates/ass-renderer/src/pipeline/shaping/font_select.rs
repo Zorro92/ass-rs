@@ -8,10 +8,12 @@
 #[cfg(feature = "nostd")]
 use alloc::{format, vec::Vec};
 
+use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use fontdb::{Database as FontDatabase, FaceInfo, ID as FontId};
 
 use super::aliases::with_aliases;
+use super::face_names::NameMatch;
 
 /// Family used when the requested one has no face or lacks a character, as
 /// players configure libass.
@@ -21,13 +23,13 @@ const DEFAULT_FAMILY: &str = "Arial";
 /// text is ignored), then the default family, then the first system fallback
 /// font.
 pub fn find_font(
-    font_database: &FontDatabase,
+    fonts: &FontSet,
     family: &str,
     bold: bool,
     italic: bool,
 ) -> Result<FontId, RenderError> {
-    find_face(font_database, family, bold, italic, None)
-        .or_else(|| font_database.faces().next().map(|face| face.id))
+    find_face(fonts, family, bold, italic, None)
+        .or_else(|| fonts.database().faces().next().map(|face| face.id))
         .ok_or_else(|| {
             RenderError::FontError(format!(
                 "Font '{family}' not found and no fallback available"
@@ -38,58 +40,51 @@ pub fn find_font(
 /// Find a font with a glyph for `ch`, in the order [`find_font`] tries
 /// families. Returns `None` when no installed font has the character.
 pub fn find_font_for_char(
-    font_database: &FontDatabase,
+    fonts: &FontSet,
     family: &str,
     bold: bool,
     italic: bool,
     ch: char,
 ) -> Option<FontId> {
-    find_face(font_database, family, bold, italic, Some(ch))
+    find_face(fonts, family, bold, italic, Some(ch))
 }
 
 fn find_face(
-    db: &FontDatabase,
+    fonts: &FontSet,
     family: &str,
     bold: bool,
     italic: bool,
     ch: Option<char>,
 ) -> Option<FontId> {
     let family = family.strip_prefix('@').unwrap_or(family);
-    let in_family = |name: &str| select(db, &with_aliases(name), bold, italic, ch);
+    let in_family = |name: &str| select(fonts, &with_aliases(name), bold, italic, ch);
     Some(family)
         .filter(|name| !name.is_empty())
         .and_then(in_family)
         .or_else(|| in_family(DEFAULT_FAMILY))
         .or_else(|| {
-            let name = super::fallback::system_family(db, ch)?;
-            select(db, &[name.as_str()], bold, italic, ch)
+            let name = super::fallback::system_family(fonts.database(), ch)?;
+            select(fonts, &[name.as_str()], bold, italic, ch)
         })
 }
 
 /// The best face for the first of `names` that has one, as libass's
-/// `find_font`: a family member scored by style, or an exact PostScript name.
-/// Families named only in legacy-encoded name records match too.
+/// `find_font`: a family member scored by style, or the face with that name.
 fn select(
-    db: &FontDatabase,
+    fonts: &FontSet,
     names: &[&str],
     bold: bool,
     italic: bool,
     ch: Option<char>,
 ) -> Option<FontId> {
+    let db = fonts.database();
     names.iter().find_map(|name| {
         let mut best: Option<(u32, FontId)> = None;
         for face in db.faces() {
-            let score = if face
-                .families
-                .iter()
-                .any(|(f, _)| f.eq_ignore_ascii_case(name))
-                || super::legacy_names::has_legacy_name(db, face, name)
-            {
-                style_distance(face, bold, italic)
-            } else if face.post_script_name.eq_ignore_ascii_case(name) {
-                0
-            } else {
-                continue;
+            let score = match fonts.names().find(face, name) {
+                Some(NameMatch::Family) => style_distance(face, bold, italic),
+                Some(NameMatch::Face) => 0,
+                None => continue,
             };
             if best.is_some_and(|(min, _)| score >= min) || !has_glyph(db, face.id, ch) {
                 continue;

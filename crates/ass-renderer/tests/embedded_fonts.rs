@@ -12,10 +12,15 @@ const TEXTS: [&str; 2] = ["Willow", "{\\blur2}Willow"];
 
 /// The file of an installed font, with `from` in its names replaced by `to`.
 fn renamed_font(family: &str, from: &str, to: &str) -> Vec<u8> {
+    renamed_face(family, fontdb::Weight::NORMAL, from, to)
+}
+
+fn renamed_face(family: &str, weight: fontdb::Weight, from: &str, to: &str) -> Vec<u8> {
     assert_eq!(from.len(), to.len(), "the file's layout must not change");
     let fonts = shared_system_fonts();
     let query = fontdb::Query {
         families: &[fontdb::Family::Name(family)],
+        weight,
         ..fontdb::Query::default()
     };
     let id = fonts.query(&query).expect("the font is installed");
@@ -160,4 +165,31 @@ fn an_added_font_wins_over_an_installed_one_of_its_name() {
         let drawn = render(&mut renderer, &script("Liberation Sans", text, None));
         assert!(drawn == drawn_in("Liberation Mono", text), "{text}");
     }
+}
+
+#[test]
+fn a_font_is_found_by_its_full_name() {
+    let bold = renamed_face(
+        "Liberation Mono",
+        fontdb::Weight::BOLD,
+        "Liberation",
+        "Embedded00",
+    );
+    let mut renderer = renderer(RenderContext::new(SIZE.0, SIZE.1));
+    let expected = drawn_in("Liberation Mono", "{\\b1}Willow");
+    for (family, font) in [
+        ("Embedded00 Mono Bold", Some(&bold[..])),
+        ("Liberation Mono Bold", None),
+    ] {
+        let drawn = render(&mut renderer, &script(family, "Willow", font));
+        assert!(drawn == expected, "{family}");
+    }
+}
+
+/// libass uses the PostScript names of `PostScript` outlines only.
+#[test]
+fn a_truetype_font_is_not_found_by_its_postscript_name() {
+    let mut renderer = renderer(RenderContext::new(SIZE.0, SIZE.1));
+    let drawn = render(&mut renderer, &script("LiberationMono", "Willow", None));
+    assert!(drawn == drawn_in("Arial", "Willow"));
 }

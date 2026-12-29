@@ -1,0 +1,219 @@
+//! The names fonts are found by. fontdb reads only one kind of family name
+//! and none stored in a legacy encoding.
+
+#[cfg(feature = "nostd")]
+use alloc::{string::String, vec::Vec};
+
+use ahash::AHashMap;
+use fontdb::{Database as FontDatabase, FaceInfo, Source, ID};
+use ttf_parser::{name_id, Face, PlatformId};
+
+use super::encodings::decode_name;
+
+/// How a name stands for a face.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NameMatch {
+    /// It is the name of the face's family.
+    Family,
+    /// It is the name of this one face.
+    Face,
+}
+
+/// The names of the faces of a font database.
+pub(crate) struct NameIndex(AHashMap<ID, FaceNames>);
+
+impl NameIndex {
+    /// Read the names of every face.
+    pub(crate) fn of(database: &FontDatabase) -> Self {
+        let names = |face: &FaceInfo| (face.id, FaceNames::of(database, face));
+        Self(database.faces().map(names).collect())
+    }
+
+    /// Whether `face` has the name `name`, in any case.
+    pub(super) fn find(&self, face: &FaceInfo, name: &str) -> Option<NameMatch> {
+        self.0.get(&face.id)?.find(face, name)
+    }
+}
+
+#[derive(Default)]
+struct FaceNames {
+    families: Vec<String>,
+    full_names: Vec<String>,
+    /// Whether the outlines are `PostScript` ones.
+    postscript: bool,
+}
+
+impl FaceNames {
+    /// The names libass takes from a font: the Windows family and full names.
+    /// The family fontdb reads, which has all weights and widths where a
+    /// Windows family has four styles, counts for installed fonts too, as
+    /// with fontconfig. An embedded font has it only if it has no other.
+    fn of(database: &FontDatabase, info: &FaceInfo) -> Self {
+        let read = |data: &[u8], index| {
+            let face = Face::parse(data, index).ok()?;
+            Some(Self {
+                families: windows_names(&face, name_id::FAMILY),
+                full_names: windows_names(&face, name_id::FULL_NAME),
+                postscript: face.tables().cff.is_some() || face.tables().cff2.is_some(),
+            })
+        };
+        let mut names = database
+            .with_face_data(info.id, read)
+            .flatten()
+            .unwrap_or_default();
+        if names.families.is_empty() || !matches!(info.source, Source::Binary(_)) {
+            let families = info.families.iter().map(|(name, _)| name.clone());
+            names.families.extend(families);
+        }
+        names
+    }
+
+    /// The `PostScript` name counts for `PostScript` outlines and the full
+    /// names for others.
+    fn find(&self, info: &FaceInfo, name: &str) -> Option<NameMatch> {
+        let is_in = |names: &[String]| names.iter().any(|own| own.eq_ignore_ascii_case(name));
+        if is_in(&self.families) {
+            return Some(NameMatch::Family);
+        }
+        let is_face = if self.postscript {
+            info.post_script_name.eq_ignore_ascii_case(name)
+        } else {
+            is_in(&self.full_names)
+        };
+        is_face.then_some(NameMatch::Face)
+    }
+}
+
+/// The names `id` in Windows name records. Records in a legacy encoding hold
+/// either UTF-16 or the raw legacy bytes, so both readings are returned.
+fn windows_names(face: &Face<'_>, id: u16) -> Vec<String> {
+    face.names()
+        .into_iter()
+        .filter(|name| name.platform_id == PlatformId::Windows && name.name_id == id)
+        .flat_map(|name| {
+            let legacy = (2..=6)
+                .contains(&name.encoding_id)
+                .then(|| decode_name(name.encoding_id, name.name))
+                .flatten();
+            [utf16(name.name), legacy]
+        })
+        .flatten()
+        .collect()
+}
+
+fn utf16(bytes: &[u8]) -> Option<String> {
+    if bytes.len() % 2 != 0 {
+        return None;
+    }
+    let units = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+    char::decode_utf16(units)
+        .collect::<Result<String, _>>()
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::find_font;
+    use super::super::test_font::{build, Name};
+    use super::{windows_names, FontDatabase};
+    use crate::pipeline::font_set::FontSet;
+    use ttf_parser::{name_id, Face};
+
+    fn utf16(name: &str) -> Vec<u8> {
+        name.encode_utf16().flat_map(u16::to_be_bytes).collect()
+    }
+
+    /// Fonts with the given names, and which of them is found for a name. The
+    /// first font is also found for names that no font has.
+    fn found(fonts: &[&[Name<'_>]], name: &str) -> Option<usize> {
+        let mut database = FontDatabase::new();
+        for names in fonts {
+            database.load_font_data(build(2, &[], names));
+        }
+        let fonts = FontSet::new(database);
+        let ids: Vec<_> = fonts.database().faces().map(|face| face.id).collect();
+        let id = find_font(&fonts, name, false, false).ok()?;
+        ids.iter().position(|face| *face == id)
+    }
+
+    #[test]
+    fn legacy_name_records_are_read_both_ways() {
+        let names = [
+            (3, 2, 1, &[0x9E, 0x97, 0x6D, 0x41][..]),
+            (3, 4, 4, &[0xA4, 0xE5, 0xB9, 0xA9][..]),
+            (3, 1, 1, &[0, b'P'][..]),
+            (1, 0, 1, b"Mac"),
+            (3, 2, 2, &[0x9E, 0x97][..]),
+            (3, 2, 1, &[0x9E][..]),
+        ];
+        let font = build(1, &[], &names);
+        let face = Face::parse(&font, 0).expect("font");
+        let families = windows_names(&face, name_id::FAMILY);
+        let is_family = |name: &str| families.iter().any(|family| family == name);
+        assert!(is_family("麗流") && is_family("P"), "{families:?}");
+        assert!(!is_family("Mac") && !is_family("麗"), "{families:?}");
+        let full_names = windows_names(&face, name_id::FULL_NAME);
+        assert!(full_names.iter().any(|name| name == "文鼎"));
+    }
+
+    #[test]
+    fn fonts_named_only_in_legacy_records_are_found() {
+        let garbled = [0x97, 0xED, 0x97, 0xAC];
+        let fonts: [&[Name<'_>]; 3] = [
+            &[(1, 0, 1, b"Other"), (1, 0, 6, b"Other")],
+            &[
+                (1, 0, 1, &garbled),
+                (1, 0, 6, &garbled),
+                (3, 2, 1, &utf16("麗流")),
+            ],
+            &[
+                (1, 0, 1, b"Zed"),
+                (1, 0, 6, b"Zed"),
+                (3, 2, 4, &utf16("麗")),
+            ],
+        ];
+        assert_eq!(found(&fonts, "麗流"), Some(1));
+        assert_eq!(found(&fonts, "麗"), Some(2));
+        assert_eq!(found(&fonts, "zed"), Some(2));
+    }
+
+    /// The Windows family has four styles at most and the typographic one all.
+    #[test]
+    fn embedded_fonts_are_found_by_their_windows_names() {
+        let fonts: [&[Name<'_>]; 2] = [
+            &[(3, 1, 1, &utf16("First")), (3, 1, 6, &utf16("First"))],
+            &[
+                (3, 1, 1, &utf16("Open Light")),
+                (3, 1, 4, &utf16("Open Light Italic")),
+                (3, 1, 6, &utf16("Open-LightItalic")),
+                (3, 1, 16, &utf16("Open")),
+            ],
+        ];
+        assert_eq!(found(&fonts, "Open Light"), Some(1));
+        assert_eq!(found(&fonts, "open light italic"), Some(1));
+        assert_eq!(found(&fonts, "Open"), Some(0));
+        assert_eq!(found(&fonts, "Open-LightItalic"), Some(0));
+    }
+
+    #[test]
+    fn installed_fonts_are_found_by_their_typographic_family_too() {
+        let names: [Name<'_>; 3] = [
+            (3, 1, 1, &utf16("Open Light")),
+            (3, 1, 6, &utf16("Open-Light")),
+            (3, 1, 16, &utf16("Open")),
+        ];
+        let path = std::env::temp_dir().join(format!("ass-names-{}.ttf", std::process::id()));
+        std::fs::write(&path, build(2, &[], &names)).expect("write");
+        let mut database = FontDatabase::new();
+        database.load_font_data(build(2, &[], &[(1, 0, 1, b"First"), (1, 0, 6, b"First")]));
+        database.load_font_file(&path).expect("load");
+        let fonts = FontSet::new(database);
+        let last = fonts.database().faces().last().map(|face| face.id);
+        for name in ["Open", "Open Light"] {
+            assert_eq!(find_font(&fonts, name, false, false).ok(), last, "{name}");
+        }
+        std::fs::remove_file(&path).expect("remove");
+    }
+}

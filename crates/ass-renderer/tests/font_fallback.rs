@@ -4,18 +4,20 @@
 //! Sans, Noto Sans Hebrew, Noto Sans Arabic and a CJK font).
 #![cfg(feature = "software-backend")]
 
-use ass_renderer::pipeline::font_loader::shared_system_fonts;
+use ass_renderer::pipeline::font_set::FontSet;
 use ass_renderer::pipeline::shaping::{
     find_font, find_font_for_char, shape_text, GlyphRenderer, ShapedText,
 };
-use fontdb::{Database, ID};
+use fontdb::ID;
 
-fn family(db: &Database, id: ID) -> String {
-    db.face(id).expect("face").families[0].0.clone()
+fn family(fonts: &FontSet, id: ID) -> String {
+    fonts.database().face(id).expect("face").families[0]
+        .0
+        .clone()
 }
 
 fn shape(text: &str, font: &str) -> ShapedText {
-    shape_text(text, font, 40.0, &shared_system_fonts()).expect("shape")
+    shape_text(text, font, 40.0, &FontSet::system()).expect("shape")
 }
 
 /// The face of the glyph drawn for byte offset `cluster` of the text.
@@ -30,18 +32,24 @@ fn face_at(shaped: &ShapedText, cluster: u32) -> ID {
 
 #[test]
 fn missing_digits_come_from_the_default_family() {
-    let db = shared_system_fonts();
+    let fonts = FontSet::system();
     let shaped = shape("שלום 2024", "Noto Sans Hebrew");
-    assert_eq!(family(&db, face_at(&shaped, 0)), "Noto Sans Hebrew");
+    assert_eq!(family(&fonts, face_at(&shaped, 0)), "Noto Sans Hebrew");
     let digit = face_at(&shaped, 9);
-    assert_eq!(digit, find_font(&db, "Arial", false, false).expect("Arial"));
+    assert_eq!(
+        digit,
+        find_font(&fonts, "Arial", false, false).expect("Arial")
+    );
     assert!(shaped.glyphs.iter().all(|glyph| glyph.glyph_id != 0));
 }
 
 #[test]
 fn arial_resolves_to_a_metric_compatible_font() {
-    let db = shared_system_fonts();
-    let arial = family(&db, find_font(&db, "Arial", false, false).expect("Arial"));
+    let fonts = FontSet::system();
+    let arial = family(
+        &fonts,
+        find_font(&fonts, "Arial", false, false).expect("Arial"),
+    );
     assert!(
         ["Arial", "Arimo", "Liberation Sans"].contains(&arial.as_str()),
         "{arial}"
@@ -50,11 +58,11 @@ fn arial_resolves_to_a_metric_compatible_font() {
 
 #[test]
 fn unknown_families_use_the_default_family() {
-    let db = shared_system_fonts();
-    let unknown = find_font(&db, "No Such Font Name", false, false).expect("font");
+    let fonts = FontSet::system();
+    let unknown = find_font(&fonts, "No Such Font Name", false, false).expect("font");
     assert_eq!(
         unknown,
-        find_font(&db, "Arial", false, false).expect("Arial")
+        find_font(&fonts, "Arial", false, false).expect("Arial")
     );
     let shaped = shape("The quick brown fox", "No Such Font Name");
     assert!(shaped.glyphs.iter().all(|glyph| glyph.font_id == unknown));
@@ -62,10 +70,10 @@ fn unknown_families_use_the_default_family() {
 
 #[test]
 fn the_closest_style_of_the_family_is_chosen() {
-    let db = shared_system_fonts();
+    let fonts = FontSet::system();
     let style = |bold, italic| {
-        let id = find_font(&db, "Liberation Sans", bold, italic).expect("font");
-        let face = db.face(id).expect("face");
+        let id = find_font(&fonts, "Liberation Sans", bold, italic).expect("font");
+        let face = fonts.database().face(id).expect("face");
         (face.weight.0, face.style)
     };
     assert_eq!(style(false, false), (400, fontdb::Style::Normal));
@@ -74,49 +82,63 @@ fn the_closest_style_of_the_family_is_chosen() {
     assert_eq!(style(true, true), (700, fontdb::Style::Italic));
 }
 
+/// The full name of a face stands for it, but the `PostScript` name only if
+/// it has `PostScript` outlines.
 #[test]
-fn postscript_names_select_that_face() {
-    let db = shared_system_fonts();
-    let id = find_font(&db, "LiberationSans-Bold", false, false).expect("font");
+fn full_and_postscript_names_select_that_face() {
+    let fonts = FontSet::system();
+    let post_script_name = |name| {
+        let id = find_font(&fonts, name, false, false).expect("font");
+        let face = fonts.database().face(id).expect("face");
+        face.post_script_name.clone()
+    };
     assert_eq!(
-        db.face(id).expect("face").post_script_name,
+        post_script_name("Liberation Sans Bold"),
         "LiberationSans-Bold"
+    );
+    assert_eq!(
+        post_script_name("LiberationMono"),
+        post_script_name("Arial")
+    );
+    assert_eq!(
+        post_script_name("NotoSansCJKjp-Regular"),
+        "NotoSansCJKjp-Regular"
     );
 }
 
 #[test]
 fn vertical_family_prefix_is_ignored() {
-    let db = shared_system_fonts();
-    let plain = find_font(&db, "Liberation Serif", false, false).expect("font");
+    let fonts = FontSet::system();
+    let plain = find_font(&fonts, "Liberation Serif", false, false).expect("font");
     assert_eq!(
-        find_font(&db, "@Liberation Serif", false, false).expect("font"),
+        find_font(&fonts, "@Liberation Serif", false, false).expect("font"),
         plain
     );
 }
 
 #[test]
 fn characters_no_font_has_keep_the_requested_font() {
-    let db = shared_system_fonts();
+    let fonts = FontSet::system();
     assert_eq!(
-        find_font_for_char(&db, "Liberation Sans", false, false, '\u{10FFFD}'),
+        find_font_for_char(&fonts, "Liberation Sans", false, false, '\u{10FFFD}'),
         None
     );
     let shaped = shape("a\u{10FFFD}", "Liberation Sans");
-    let primary = find_font(&db, "Liberation Sans", false, false).expect("font");
+    let primary = find_font(&fonts, "Liberation Sans", false, false).expect("font");
     assert!(shaped.glyphs.iter().all(|glyph| glyph.font_id == primary));
 }
 
 #[test]
 fn arabic_in_a_latin_line_uses_a_font_with_arabic() {
-    let db = shared_system_fonts();
+    let fonts = FontSet::system();
     let text = "Hello عالم end";
     let shaped = shape(text, "Liberation Sans");
-    let latin = find_font(&db, "Liberation Sans", false, false).expect("font");
+    let latin = find_font(&fonts, "Liberation Sans", false, false).expect("font");
     assert_eq!(face_at(&shaped, 0), latin);
     let arabic = face_at(&shaped, 6);
     assert_ne!(arabic, latin);
     assert_eq!(
-        find_font_for_char(&db, "Liberation Sans", false, false, 'ع'),
+        find_font_for_char(&fonts, "Liberation Sans", false, false, 'ع'),
         Some(arabic)
     );
     assert!(shaped.glyphs.iter().all(|glyph| glyph.glyph_id != 0));
@@ -161,10 +183,10 @@ fn empty_text_uses_the_requested_font_metrics() {
 
 #[test]
 fn fallback_glyph_outlines_come_from_their_own_face() {
-    let db = shared_system_fonts();
+    let fonts = FontSet::system();
     let shaped = shape("a中", "Liberation Sans");
     let paths = GlyphRenderer::new()
-        .render_shaped_text(&shaped, &db, 0.0)
+        .render_shaped_text(&shaped, fonts.database(), 0.0)
         .expect("paths");
     assert_eq!(paths.len(), 2);
     let cjk = paths[1].bounds();
@@ -174,9 +196,9 @@ fn fallback_glyph_outlines_come_from_their_own_face() {
 
 #[test]
 fn cff_fonts_are_used() {
-    let db = shared_system_fonts();
-    let id = find_font_for_char(&db, "Noto Sans CJK JP", false, false, '中').expect("CJK font");
-    assert_eq!(family(&db, id), "Noto Sans CJK JP");
+    let fonts = FontSet::system();
+    let id = find_font_for_char(&fonts, "Noto Sans CJK JP", false, false, '中').expect("CJK font");
+    assert_eq!(family(&fonts, id), "Noto Sans CJK JP");
 }
 
 #[test]
@@ -187,12 +209,12 @@ fn fallback_faces_chosen_earlier_are_reused() {
 
 #[test]
 fn glyph_outlines_are_cached_per_size() {
-    let db = shared_system_fonts();
+    let fonts = FontSet::system();
     let mut renderer = GlyphRenderer::new();
     let mut height = |size| {
-        let shaped = shape_text("H", "Liberation Sans", size, &db).expect("shape");
+        let shaped = shape_text("H", "Liberation Sans", size, &fonts).expect("shape");
         renderer
-            .render_shaped_text(&shaped, &db, 0.0)
+            .render_shaped_text(&shaped, fonts.database(), 0.0)
             .expect("paths")[0]
             .bounds()
             .height()
@@ -205,28 +227,30 @@ fn glyph_outlines_are_cached_per_size() {
 }
 
 /// Horizontal ink extent of glyph `index` of `shaped`, from its own face.
-fn glyph_ink(db: &Database, shaped: &ShapedText, index: usize) -> (f32, f32) {
+fn glyph_ink(fonts: &FontSet, shaped: &ShapedText, index: usize) -> (f32, f32) {
     let glyph = &shaped.glyphs[index];
-    db.with_face_data(glyph.font_id, |data, face_index| {
-        let face = ttf_parser::Face::parse(data, face_index).expect("face");
-        let bbox = face
-            .glyph_bounding_box(ttf_parser::GlyphId(glyph.glyph_id as u16))
-            .expect("bbox");
-        let scale = glyph.font_size / f32::from(face.units_per_em());
-        (
-            glyph.x_position + f32::from(bbox.x_min) * scale,
-            glyph.x_position + f32::from(bbox.x_max) * scale,
-        )
-    })
-    .expect("face data")
+    fonts
+        .database()
+        .with_face_data(glyph.font_id, |data, face_index| {
+            let face = ttf_parser::Face::parse(data, face_index).expect("face");
+            let bbox = face
+                .glyph_bounding_box(ttf_parser::GlyphId(glyph.glyph_id as u16))
+                .expect("bbox");
+            let scale = glyph.font_size / f32::from(face.units_per_em());
+            (
+                glyph.x_position + f32::from(bbox.x_min) * scale,
+                glyph.x_position + f32::from(bbox.x_max) * scale,
+            )
+        })
+        .expect("face data")
 }
 
 #[test]
 fn ink_extents_use_each_glyph_face() {
-    let db = shared_system_fonts();
+    let fonts = FontSet::system();
     let shaped = shape("H中", "Liberation Sans");
-    let (left, _) = glyph_ink(&db, &shaped, 0);
-    let (_, right) = glyph_ink(&db, &shaped, 1);
+    let (left, _) = glyph_ink(&fonts, &shaped, 0);
+    let (_, right) = glyph_ink(&fonts, &shaped, 1);
     assert!(left > 0.5, "H has a left side bearing");
     assert!((shaped.ink_min - left).abs() < 1e-3);
     assert!((shaped.ink_max - right).abs() < 1e-3);
