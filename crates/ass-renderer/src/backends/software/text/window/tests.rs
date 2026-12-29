@@ -25,7 +25,10 @@ fn effects() -> RunEffects {
             x_offset: 25.5,
             y_offset: -14.0,
         },
-        TextEffect::Blur { radius: 4.0 },
+        TextEffect::Blur {
+            radius_x: 4.0,
+            radius_y: 4.0,
+        },
     ])
 }
 

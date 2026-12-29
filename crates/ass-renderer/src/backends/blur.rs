@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use tiny_skia::Pixmap;
 
-use super::cascade_blur::gaussian_blur_in_place;
-use super::coverage::ops::{pad, Positioned};
+use super::cascade_blur::{gaussian_blur, gaussian_blur_in_place};
+use super::coverage::{ops::Positioned, CoverageTile};
 
 /// The standard deviation of a `\blur` with `radius` in screen pixels
 /// (libass's `blur_radius_scale`, `2 / sqrt(ln 256)`).
@@ -17,17 +17,22 @@ pub(crate) fn blur_sigma(radius: f32) -> f32 {
     radius * 2.0 / 256.0_f32.ln().sqrt()
 }
 
-/// `tile` softened by a `\blur` with `radius` in screen pixels, and grown by
-/// the three radii that the blur can spread.
-pub(crate) fn blur_tile(tile: Positioned, radius: f32) -> Positioned {
-    if radius <= 0.0 {
-        return tile;
+/// `tile` softened by a `\blur` with the `radius` in screen pixels across and
+/// down, and grown by as much as the blur spreads.
+pub(crate) fn blur_tile((tile, x, y): Positioned, radius: (f32, f32)) -> Positioned {
+    if radius.0 <= 0.0 && radius.1 <= 0.0 {
+        return (tile, x, y);
     }
-    let (mut tile, x, y) = pad(&tile, (radius * 3.0).ceil() as u32);
+    let variance = |radius: f32| f64::from(blur_sigma(radius)).powi(2);
     let (width, height) = (tile.width as usize, tile.height as usize);
-    let data = Arc::make_mut(&mut tile.data);
-    gaussian_blur_channels(data, width, height, 1, blur_sigma(radius));
-    (tile, x, y)
+    let (r2x, r2y) = (variance(radius.0), variance(radius.1));
+    let blurred = gaussian_blur(&tile.data, width, height, r2x, r2y);
+    let tile = CoverageTile {
+        width: blurred.width as u32,
+        height: blurred.height as u32,
+        data: Arc::new(blurred.data),
+    };
+    (tile, x + blurred.left, y + blurred.top)
 }
 
 /// Apply a Gaussian blur of standard deviation `sigma` (screen pixels) to a

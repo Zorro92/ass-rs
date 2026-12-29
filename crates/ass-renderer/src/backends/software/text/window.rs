@@ -30,9 +30,10 @@ impl Window {
             i32::try_from(frame.0).unwrap_or(i32::MAX),
             i32::try_from(frame.1).unwrap_or(i32::MAX),
         );
-        let spread = (run.blur * 3.0).ceil() as i32 + be_blur::padding(run.edge_blur) as i32 + 1;
+        let edge = be_blur::padding(run.edge_blur) as i32 + 1;
         let (shadow_x, shadow_y) = run.shadow.map_or((0.0, 0.0), |(_, x, y)| (x, y));
-        let along = |pixel: i32, size: i32, shadow: f32| {
+        let along = |pixel: i32, size: i32, shadow: f32, blur: f32| {
+            let spread = (blur * 3.0).ceil() as i32 + edge;
             let shadow = (shadow.ceil() as i32).clamp(-size, size);
             let start = 0_i32.saturating_sub(pixel).saturating_sub(spread);
             let end = size.saturating_sub(pixel).saturating_add(spread);
@@ -41,8 +42,8 @@ impl Window {
                 end.saturating_sub(shadow.min(0)),
             )
         };
-        let (left, right) = along(pixel.0, frame.0, shadow_x);
-        let (top, bottom) = along(pixel.1, frame.1, shadow_y);
+        let (left, right) = along(pixel.0, frame.0, shadow_x, run.blur.0);
+        let (top, bottom) = along(pixel.1, frame.1, shadow_y, run.blur.1);
         Self {
             area: (left, top, right, bottom),
             whole: MAX_FRAMES * i64::from(frame.0) * i64::from(frame.1),

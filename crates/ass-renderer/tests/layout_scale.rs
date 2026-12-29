@@ -1,5 +1,5 @@
-//! The camera of `\frx` and `\fry`, whose distance libass measures in pixels
-//! of the video that the script was made for.
+//! The camera of `\frx` and `\fry` and the reach of `\blur`, which libass
+//! measures in pixels of the video that the script was made for.
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
@@ -57,4 +57,20 @@ fn a_tilt_is_flatter_in_a_script_for_a_smaller_video() {
     };
     assert!(height((320, 180)) < height((640, 360)));
     assert!(height((640, 360)) < height((1280, 720)));
+}
+
+#[test]
+fn blur_reaches_as_far_as_in_the_video_on_each_axis() {
+    let halo = |layout| {
+        let [left, top, ..] = extent(&render((640, 360), layout, r"\blur8"), 640, 8);
+        (200 - left, 100 - top)
+    };
+    let (across, down) = halo((640, 360));
+    assert_eq!(across, down);
+    let (wide, same) = halo((320, 360));
+    assert_eq!(same, down);
+    assert!(wide > across * 3 / 2, "{wide} from {across}");
+    let (same, high) = halo((640, 180));
+    assert_eq!(same, across);
+    assert_eq!(high, wide);
 }

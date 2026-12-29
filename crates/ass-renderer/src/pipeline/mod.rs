@@ -289,8 +289,8 @@ pub enum TextEffect {
         x_offset: f32,
         y_offset: f32,
     },
-    /// Blur effect
-    Blur { radius: f32 },
+    /// Blur (`\blur`), with its radius across and down in pixels of the frame.
+    Blur { radius_x: f32, radius_y: f32 },
     /// Edge blur (`\be`): `radius` is the number of libass box-blur passes
     /// (a whole number, 1 to 127). Like `\blur`, it softens the border and
     /// shadow, and the fill only when the text has no border.

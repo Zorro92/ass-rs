@@ -60,8 +60,10 @@ impl super::super::SoftwarePipeline {
             // independent of ScaledBorderAndShadow; apply_gaussian_blur then
             // maps that screen radius to a Gaussian std-dev with
             // blur_radius_scale = 2/sqrt(ln 256).
+            let scale = ctx.scales.layout;
             layer.effects.push(TextEffect::Blur {
-                radius: blur_radius * self.layout_scale(ctx.context).1,
+                radius_x: blur_radius * scale.0,
+                radius_y: blur_radius * scale.1,
             });
         }
         let edge_blur_passes = crate::pipeline::edge_blur::passes(edge_blur);

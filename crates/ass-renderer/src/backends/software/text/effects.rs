@@ -30,8 +30,8 @@ pub(super) struct Rotation {
 pub(super) struct RunEffects {
     pub(super) weight: u16,
     pub(super) italic: bool,
-    /// `\blur` radius in screen pixels, 0 without one.
-    pub(super) blur: f32,
+    /// `\blur` radius across and down in screen pixels, 0 without one.
+    pub(super) blur: (f32, f32),
     /// `\be` passes.
     pub(super) edge_blur: u32,
     /// Border colour and its width along each axis.
@@ -59,7 +59,7 @@ impl RunEffects {
         let mut run = Self {
             weight: REGULAR,
             italic: false,
-            blur: 0.0,
+            blur: (0.0, 0.0),
             edge_blur: 0,
             border: None,
             shadow: None,
@@ -91,7 +91,9 @@ impl RunEffects {
                 x_offset,
                 y_offset,
             } => self.shadow = Some((color, x_offset, y_offset)),
-            TextEffect::Blur { radius } => self.blur = radius.min(MAX_BLUR),
+            TextEffect::Blur { radius_x, radius_y } => {
+                self.blur = (radius_x.min(MAX_BLUR), radius_y.min(MAX_BLUR));
+            }
             TextEffect::EdgeBlur { radius } => {
                 self.edge_blur = crate::pipeline::edge_blur::passes(radius);
             }
