@@ -11,7 +11,7 @@ use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::String, vec::Vec};
 
-use super::tag_processor::ProcessedTags;
+use super::tag_processor::{KaraokeData, ProcessedTags};
 use crate::utils::RenderError;
 use apply::process_tag_block;
 
@@ -33,6 +33,13 @@ impl TextSegment {
     pub(crate) fn is_drawing(&self) -> bool {
         self.tags.drawing_mode.is_some_and(|level| level > 0)
     }
+
+    /// Mark the segment as the rest of a run that a line break or a dropped
+    /// space cut off from its start: as in libass, it is a run of its own,
+    /// which the karaoke syllable of the start does not include.
+    pub(crate) fn cut_from_start(&mut self) {
+        self.tags.karaoke = self.tags.karaoke.map(KaraokeData::followed);
+    }
 }
 
 /// Split `text` into segments at the override blocks that change its tags.
@@ -43,7 +50,8 @@ impl TextSegment {
 /// `script_wrap_style` is the script's `WrapStyle`; a `banner` event starts
 /// with wrap style 2 instead. `\q` changes the style for the `\n` escapes
 /// after it. The style in force at the end of the text applies to the whole
-/// event, as do its place and its clips, and every segment carries them.
+/// event, as do its place and its clips, and every segment carries them. The
+/// karaoke of a segment is what the tags right before it say.
 pub fn segment_text_with_tags(
     text: &str,
     script_wrap_style: u8,
@@ -52,7 +60,6 @@ pub fn segment_text_with_tags(
     let mut segments = Vec::new();
     let mut current_tags = ProcessedTags::default();
     current_tags.formatting.wrap_style = banner.then_some(2);
-    let mut karaoke_clock = 0u32;
     let mut current_text = String::new();
     let mut segment_start = 0;
     let mut pos = 0;
@@ -69,8 +76,9 @@ pub fn segment_text_with_tags(
                         end: pos,
                         tags: current_tags.clone(),
                     });
+                    current_tags.karaoke = None;
                 }
-                process_tag_block(block, &mut current_tags, &mut karaoke_clock)?;
+                process_tag_block(block, &mut current_tags)?;
                 segment_start = block_end;
             }
             pos = block_end;

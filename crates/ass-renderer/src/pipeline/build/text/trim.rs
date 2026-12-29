@@ -22,7 +22,11 @@ pub(super) fn trim_spaces(line: &mut Vec<TextSegment>) {
     let first = line.iter().position(is_visible).unwrap_or(last);
     line.drain(..first);
     if let Some(segment) = line.first_mut().filter(|segment| !segment.is_drawing()) {
-        segment.text = segment.text.trim_start_matches(' ').to_string();
+        let trimmed = segment.text.trim_start_matches(' ').to_string();
+        if trimmed.len() < segment.text.len() {
+            segment.text = trimmed;
+            segment.cut_from_start();
+        }
     }
     if let Some(segment) = line.last_mut().filter(|segment| !segment.is_drawing()) {
         segment

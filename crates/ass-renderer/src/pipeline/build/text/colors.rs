@@ -51,12 +51,14 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
                 logical_lines.push(core::mem::take(&mut current_line_segments));
             }
             if !part.is_empty() {
-                current_line_segments.push(TextSegment {
+                let mut piece = TextSegment {
                     text: part.to_string(),
-                    start: segment.start,
-                    end: segment.end,
-                    tags: segment.tags.clone(),
-                });
+                    ..segment.clone()
+                };
+                if i > 0 {
+                    piece.cut_from_start();
+                }
+                current_line_segments.push(piece);
             }
         }
     }
@@ -114,8 +116,8 @@ pub(super) fn resolve_run_colors(
     let shadow_under_fill = color[3] != 0
         || tags
             .karaoke
-            .as_ref()
-            .is_some_and(|k| !matches!(k.style, KaraokeStyle::Basic));
+            .and_then(|karaoke| karaoke.style)
+            .is_some_and(|style| style != KaraokeStyle::Basic);
     let mut fading = false;
 
     // Apply fade effect

@@ -11,10 +11,7 @@ use smallvec::SmallVec;
 
 use super::{animation::apply_transform_animations, OwnedStyle};
 use crate::collision::BoundingBox;
-use crate::pipeline::{
-    tag_processor::KaraokeStyle, text_segmenter::TextSegment, IntermediateLayer, TextData,
-    TextEffect,
-};
+use crate::pipeline::{text_segmenter::TextSegment, IntermediateLayer, TextData};
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
 
@@ -24,6 +21,7 @@ mod colors;
 mod defaults;
 mod effects;
 mod event_room;
+mod karaoke;
 mod line_measure;
 mod opaque_box;
 mod position;
@@ -36,6 +34,7 @@ mod types;
 mod wrap;
 
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
+use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
 use opaque_box::{BoxLayers, BoxedRun};
 use reset_style::{fill_animation_starts, segment_style};
@@ -177,7 +176,6 @@ impl super::SoftwarePipeline {
                 current_x: 0.0,
                 needs_initial_position: true,
             };
-            let mut karaoke_accumulated_time = 0u32; // Track cumulative karaoke time for this line
 
             let layout = LineLayout {
                 line_width: measure.width,
@@ -280,45 +278,15 @@ impl super::SoftwarePipeline {
                 }
                 Self::fit_effects_to_drawing(&mut layer, (font_scale_x, font_scale_y));
 
-                // Handle karaoke - track per-syllable timing
-                if let Some(karaoke) = &tags.karaoke {
-                    // The syllable's start comes from the segmenter, which times
-                    // each karaoke tag once; summing durations per segment is the
-                    // fallback for karaoke data without a start.
-                    let syllable_start =
-                        start_cs + karaoke.start_time.unwrap_or(karaoke_accumulated_time);
-                    let syllable_end = syllable_start + karaoke.duration;
-
-                    let progress = if time_cs < syllable_start {
-                        0.0 // Not yet started
-                    } else if time_cs >= syllable_end {
-                        1.0 // Fully highlighted
-                    } else {
-                        // In progress
-                        (time_cs - syllable_start) as f32 / karaoke.duration as f32
-                    };
-
-                    // Unsung syllables use the secondary colour. `\2c` overrides are
-                    // 6-digit (no alpha), so inherit alpha from the style default.
-                    let mut karaoke_secondary =
-                        tags.colors.secondary.unwrap_or(defaults.secondary_color);
-                    karaoke_secondary[3] = defaults.secondary_color[3];
-
-                    // Add karaoke effect with correct progress
-                    layer.effects.push(TextEffect::Karaoke {
-                        progress,
-                        style: match karaoke.style {
-                            KaraokeStyle::Basic => 0,
-                            KaraokeStyle::Fill => 1,
-                            KaraokeStyle::Outline => 2,
-                            KaraokeStyle::Sweep => 3,
-                        },
-                        secondary: karaoke_secondary,
-                    });
-
-                    // Accumulate time for next syllable
-                    karaoke_accumulated_time += karaoke.duration;
-                }
+                // Unsung syllables use the secondary colour. `\2c` overrides are
+                // 6-digit (no alpha), so inherit alpha from the style default.
+                let mut secondary = tags.colors.secondary.unwrap_or(defaults.secondary_color);
+                secondary[3] = defaults.secondary_color[3];
+                let karaoke = tags.karaoke.and_then(|run| {
+                    let now_ms = i64::from(time_cs.saturating_sub(start_cs)) * 10;
+                    karaoke_effect(run, now_ms, secondary)
+                });
+                layer.effects.extend(karaoke);
 
                 // The next run on the line starts where this one ends.
                 pen.current_x += run_width;

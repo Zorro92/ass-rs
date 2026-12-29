@@ -1,6 +1,7 @@
 //! Processed tag data structures used during rendering
 
 use super::clip::{ClipAnimation, ClipDrawing};
+use super::karaoke::KaraokeData;
 use crate::pipeline::transform::TransformAnimation;
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
@@ -36,7 +37,7 @@ pub struct ProcessedTags {
     pub clip_drawing: Option<ClipDrawing>,
     /// Fade effects
     pub fade: Option<FadeData>,
-    /// Karaoke timing
+    /// Karaoke tags before the text
     pub karaoke: Option<KaraokeData>,
     /// Reset style
     pub reset: Option<String>,
@@ -135,30 +136,6 @@ pub struct FadeData {
     pub alpha_middle: Option<u8>,
     pub time_fade_in: Option<u32>,
     pub time_fade_out: Option<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-/// Karaoke timing and style data
-pub struct KaraokeData {
-    /// Duration of karaoke effect in centiseconds
-    pub duration: u32,
-    /// Style of karaoke effect
-    pub style: KaraokeStyle,
-    /// Karaoke syllable start time in centiseconds (for \kt)
-    pub start_time: Option<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-/// Karaoke effect styles
-pub enum KaraokeStyle {
-    /// Basic karaoke effect
-    Basic,
-    /// Fill-based karaoke effect
-    Fill,
-    /// Outline-based karaoke effect
-    Outline,
-    /// Sweep karaoke effect (\K capital K)
-    Sweep,
 }
 
 #[derive(Debug, Clone)]

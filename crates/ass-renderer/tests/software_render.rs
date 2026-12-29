@@ -182,7 +182,7 @@ fn karaoke_uses_primary_and_secondary_not_yellow() {
     let is_yellow = |r: u8, g: u8, b: u8| r > 150 && g > 150 && b < 100;
 
     // Before the syllable's time: secondary (red).
-    let (_, _, early) = render_at(0, "{\\k100}KARAOKE");
+    let (_, _, early) = render_at(0, "{\\k50\\k100}KARAOKE");
     assert_eq!(count_opaque(&early, is_yellow), 0, "no yellow karaoke fill");
     let red = count_opaque(&early, |r, g, b| r > 150 && g < 110 && b < 110);
     assert!(

@@ -5,16 +5,18 @@ mod alpha;
 mod clip;
 mod event_tags;
 mod hex_value;
+mod karaoke;
 mod parse;
 mod types;
 
 pub use alignment::parse_alignment_tag;
 pub use clip::{parse_clip_drawing, ClipAnimation, ClipDrawing};
 pub use hex_value::{ass_alpha_to_opacity, parse_alpha, parse_ass_alpha, parse_color};
+pub use karaoke::{KaraokeData, KaraokeStyle};
 pub use parse::{parse_clip_args, parse_fade_args, parse_move_args, parse_pos_args};
 pub use types::{
-    ClipData, ColorOverrides, FadeData, FontOverrides, FormattingOverrides, KaraokeData,
-    KaraokeStyle, LineBreakType, ProcessedTags, TransformData,
+    ClipData, ColorOverrides, FadeData, FontOverrides, FormattingOverrides, LineBreakType,
+    ProcessedTags, TransformData,
 };
 
 use crate::utils::RenderError;
@@ -274,57 +276,11 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
                 .or_else(|| parse_fade_args(tag.args()));
         }
 
-        // Karaoke (durations are already in centiseconds in ASS format)
-        "k" => {
-            if let Ok(duration) = tag.args().parse::<u32>() {
-                processed.karaoke = Some(KaraokeData {
-                    duration, // Already in centiseconds
-                    style: KaraokeStyle::Basic,
-                    start_time: None,
-                });
-            }
-        }
-        "kf" => {
-            if let Ok(duration) = tag.args().parse::<u32>() {
-                processed.karaoke = Some(KaraokeData {
-                    duration, // Already in centiseconds
-                    style: KaraokeStyle::Fill,
-                    start_time: None,
-                });
-            }
-        }
-        "ko" => {
-            if let Ok(duration) = tag.args().parse::<u32>() {
-                processed.karaoke = Some(KaraokeData {
-                    duration, // Already in centiseconds
-                    style: KaraokeStyle::Outline,
-                    start_time: None,
-                });
-            }
-        }
-        "K" => {
-            // Capital K is sweep karaoke
-            if let Ok(duration) = tag.args().parse::<u32>() {
-                processed.karaoke = Some(KaraokeData {
-                    duration, // Already in centiseconds
-                    style: KaraokeStyle::Sweep,
-                    start_time: None,
-                });
-            }
-        }
-        "kt" => {
-            // Karaoke syllable start time
-            if let Ok(start_time) = tag.args().parse::<u32>() {
-                if let Some(ref mut karaoke) = processed.karaoke {
-                    karaoke.start_time = Some(start_time);
-                } else {
-                    processed.karaoke = Some(KaraokeData {
-                        duration: 0,
-                        style: KaraokeStyle::Basic,
-                        start_time: Some(start_time),
-                    });
-                }
-            }
+        "k" | "kf" | "K" | "ko" | "kt" => {
+            processed
+                .karaoke
+                .get_or_insert_with(KaraokeData::default)
+                .apply(tag.name(), tag.args());
         }
 
         // Transform animation

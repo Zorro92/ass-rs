@@ -10,6 +10,7 @@ use std::vec::Vec;
 use super::super::OwnedStyle;
 use super::border::{script_border, script_shadow};
 use super::colors::run_palette;
+use super::karaoke::KaraokeClock;
 use super::reset_style::segment_style;
 use super::types::TextDefaults;
 use crate::pipeline::text_segmenter::TextSegment;
@@ -72,8 +73,9 @@ impl<'a> Look<'a> {
 }
 
 /// Join the neighbouring `segments` of an event (with `\t` animations
-/// applied) that look the same and belong to one karaoke syllable. A run
-/// takes the tags of its first segment. A drawing is always its own run.
+/// applied) that look the same and belong to one karaoke syllable, and time
+/// the syllables. A run takes the tags of its first segment. A drawing is
+/// always its own run.
 pub(super) fn join_runs(
     segments: Vec<TextSegment>,
     style: Option<&OwnedStyle>,
@@ -87,24 +89,24 @@ pub(super) fn join_runs(
             defaults,
         )
     };
-    let joins: Vec<bool> = segments
+    let look_alike: Vec<bool> = segments
         .windows(2)
-        .map(|pair| {
-            !pair.iter().any(TextSegment::is_drawing)
-                && pair[0].tags.karaoke == pair[1].tags.karaoke
-                && look(&pair[0]) == look(&pair[1])
-        })
+        .map(|pair| !pair.iter().any(TextSegment::is_drawing) && look(&pair[0]) == look(&pair[1]))
         .collect();
 
     let mut runs: Vec<TextSegment> = Vec::with_capacity(segments.len());
-    let joins = core::iter::once(false).chain(joins);
-    for (segment, joins) in segments.into_iter().zip(joins) {
-        match runs.last_mut().filter(|_| joins) {
-            Some(run) => {
-                run.text.push_str(&segment.text);
-                run.end = segment.end;
-            }
-            None => runs.push(segment),
+    let mut clock = KaraokeClock::default();
+    let look_alike = core::iter::once(false).chain(look_alike);
+    for (mut segment, looks_alike) in segments.into_iter().zip(look_alike) {
+        let karaoke = segment.tags.karaoke.unwrap_or_default();
+        let joins = looks_alike && !clock.starts_run(karaoke);
+        if let Some(run) = runs.last_mut().filter(|_| joins) {
+            run.text.push_str(&segment.text);
+            run.end = segment.end;
+            clock.wait(karaoke);
+        } else {
+            segment.tags.karaoke = clock.time_run(karaoke);
+            runs.push(segment);
         }
     }
     runs

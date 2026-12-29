@@ -165,17 +165,20 @@ impl super::super::SoftwarePipeline {
             let mut i = start_char;
             while i < end_char {
                 let seg_idx = owner[i];
+                let has_start = i == 0 || owner[i - 1] != seg_idx;
                 let mut text = String::new();
                 while i < end_char && owner[i] == seg_idx {
                     text.push(chars[i]);
                     i += 1;
                 }
-                segs.push(TextSegment {
+                let mut piece = TextSegment {
                     text,
-                    start: line[seg_idx].start,
-                    end: line[seg_idx].end,
-                    tags: line[seg_idx].tags.clone(),
-                });
+                    ..line[seg_idx].clone()
+                };
+                if !has_start {
+                    piece.cut_from_start();
+                }
+                segs.push(piece);
             }
             if !segs.is_empty() {
                 out.push(segs);

@@ -1,7 +1,7 @@
 //! Per-tag-name application that updates `ProcessedTags`
 
 use crate::pipeline::tag_processor::{
-    parse_alpha, parse_color, parse_fade_args, KaraokeData, KaraokeStyle, ProcessedTags,
+    parse_alpha, parse_color, parse_fade_args, KaraokeData, ProcessedTags,
 };
 use crate::utils::RenderError;
 
@@ -12,13 +12,10 @@ use alloc::string::ToString;
 #[cfg(not(feature = "nostd"))]
 use std::string::ToString;
 
-/// Process tags within a tag block and update current tags. `karaoke_clock`
-/// is the event-relative time (centiseconds) at which the next karaoke
-/// syllable starts; each karaoke tag starts a syllable there and advances it.
+/// Process tags within a tag block and update current tags
 pub(super) fn process_tag_block(
     content: &str,
     current: &mut ProcessedTags,
-    karaoke_clock: &mut u32,
 ) -> Result<(), RenderError> {
     for part in split_tags(content) {
         let (name, args) = extract_tag_name_and_args(part);
@@ -215,11 +212,12 @@ pub(super) fn process_tag_block(
             // Transform animation
             "t" => current.add_transform(args),
 
-            // Karaoke tags
-            "k" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Basic),
-            "kf" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Fill),
-            "ko" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Outline),
-            "K" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Sweep),
+            "k" | "kf" | "K" | "ko" | "kt" => {
+                current
+                    .karaoke
+                    .get_or_insert_with(KaraokeData::default)
+                    .apply(name, args);
+            }
 
             _ => {
                 // Other tags can be added as needed
@@ -228,18 +226,4 @@ pub(super) fn process_tag_block(
     }
 
     Ok(())
-}
-
-/// Start a karaoke syllable of `args` centiseconds at `clock` and move the
-/// clock to its end. Text split into several segments by later tag blocks
-/// keeps the same start, so the syllable is timed once, as in libass.
-fn start_syllable(current: &mut ProcessedTags, clock: &mut u32, args: &str, style: KaraokeStyle) {
-    if let Ok(duration) = args.parse::<u32>() {
-        current.karaoke = Some(KaraokeData {
-            duration,
-            style,
-            start_time: Some(*clock),
-        });
-        *clock = clock.saturating_add(duration);
-    }
 }
