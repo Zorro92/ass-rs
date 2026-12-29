@@ -21,6 +21,7 @@ mod shape;
 mod sized_face;
 #[cfg(test)]
 mod test_font;
+mod vertical;
 
 pub use font_metrics::FontMetrics;
 pub use font_select::{find_font, find_font_for_char};
@@ -56,6 +57,9 @@ pub struct ShapedGlyph {
     pub font_id: fontdb::ID,
     /// Em size in pixels of the glyph's face.
     pub font_size: f32,
+    /// Whether the glyph is turned a quarter turn anticlockwise, as an `@`
+    /// font (vertical text) turns the glyphs of characters from U+02F1 up.
+    pub turned: bool,
 }
 
 /// Shaped text result

@@ -14,6 +14,7 @@ use super::face_runs::face_runs;
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char, has_glyph};
 use super::sized_face::{ink_extents, SizedFace};
+use super::vertical::is_vertical_family;
 use super::ShapedText;
 
 /// Shape text into glyphs
@@ -85,6 +86,8 @@ pub fn shape_text_cached(
 /// Each character is drawn from the first font that has it, as libass picks
 /// fonts: the requested family, then the default family, then a system
 /// fallback font. Runs of one face are shaped together, in bidi display order.
+/// A family starting with `@` lays its glyphs out for vertical text (see
+/// `vertical`).
 pub fn shape_text_with_style(
     text: &str,
     font_family: &str,
@@ -119,6 +122,7 @@ pub fn shape_text_with_style(
         .map(|face| SizedFace::new(face, font_size))
         .collect::<Result<Vec<_>, _>>()?;
 
+    let vertical = is_vertical_family(font_family);
     let mut glyphs = Vec::new();
     let mut cursor = (0.0, 0.0);
     for (range, direction) in directional_runs(text) {
@@ -136,7 +140,14 @@ pub fn shape_text_with_style(
         for (piece, id) in pieces {
             let face = faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
             let offset = u32::try_from(piece.start).unwrap_or(u32::MAX);
-            face.shape_run(&text[piece], direction, offset, &mut glyphs, &mut cursor);
+            face.shape_run(
+                &text[piece],
+                direction,
+                offset,
+                vertical,
+                &mut glyphs,
+                &mut cursor,
+            );
         }
     }
     let width = cursor.0;
