@@ -111,6 +111,10 @@ pub struct Style<'a> {
     /// Positioning context (V4++)
     pub relative_to: Option<&'a str>,
 
+    /// Alpha of the primary, secondary and outline colours (SSA v4
+    /// `AlphaLevel`); `None` when the format has no such field
+    pub alpha_level: Option<&'a str>,
+
     /// Span in source text where this style is defined
     pub span: Span,
 }
@@ -149,6 +153,7 @@ impl Default for Style<'_> {
             margin_b: None,
             encoding: "1",
             relative_to: None,
+            alpha_level: None,
             span: Span::new(0, 0, 0, 0),
         }
     }

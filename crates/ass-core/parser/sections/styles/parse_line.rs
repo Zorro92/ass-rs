@@ -132,6 +132,7 @@ impl<'a> StylesParser<'a> {
             margin_b: optional_field("MarginB"),
             encoding: get_field("Encoding"),
             relative_to: optional_field("RelativeTo"),
+            alpha_level: optional_field("AlphaLevel"),
             span,
         })
     }

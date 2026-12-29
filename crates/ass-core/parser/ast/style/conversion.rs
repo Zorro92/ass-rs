@@ -121,6 +121,7 @@ impl Style<'_> {
                 "MarginB" => self.margin_b.unwrap_or("0"),
                 "Encoding" => self.encoding,
                 "RelativeTo" => self.relative_to.unwrap_or("0"),
+                "AlphaLevel" => self.alpha_level.unwrap_or("0"),
                 _ => "", // Unknown fields default to empty
             };
             field_values.push(value);

@@ -46,6 +46,7 @@ fn style_validate_spans() {
         margin_b: None,
         encoding: fields[22],
         relative_to: None,
+        alpha_level: None,
         span: Span::new(0, 0, 0, 0),
     };
 
@@ -117,6 +118,7 @@ fn style_validate_spans_comprehensive() {
         margin_b: None,
         encoding: fields[22],
         relative_to: None,
+        alpha_level: None,
         span: Span::new(0, 0, 0, 0),
     };
 

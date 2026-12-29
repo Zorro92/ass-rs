@@ -131,3 +131,31 @@ fn test_parse_style_line_with_empty_format() {
     assert_eq!(style.name, "Default");
     assert_eq!(style.fontname, "Arial");
 }
+
+#[test]
+fn ssa_styles_keep_their_alpha_level() {
+    let format: Vec<&str> = "Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding"
+        .split(", ")
+        .collect();
+    let line = "Ssa,Arial,20,&HFFFFFF,&H000000,&H000000,&H13206A,0,0,1,6,0,9,10,0,1,&H30,0";
+    let style = StylesParser::parse_style_line(line, &format, 1).expect("style");
+    assert_eq!(style.alpha_level, Some("&H30"));
+
+    let source = alloc::format!(
+        "[Script Info]\nScriptType: v4.00\n\n[V4 Styles]\nFormat: {}\nStyle: {line}\n",
+        format.join(", ")
+    );
+    let script = crate::parser::Script::parse(&source).expect("script");
+    let parsed = script.sections().iter().find_map(|section| match section {
+        crate::parser::Section::Styles(styles) => styles.first(),
+        _ => None,
+    });
+    assert_eq!(parsed.and_then(|style| style.alpha_level), Some("&H30"));
+}
+
+#[test]
+fn ass_styles_have_no_alpha_level() {
+    let line = "Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,2,0,0,0,1";
+    let style = StylesParser::parse_style_line(line, &[], 1).expect("style");
+    assert_eq!(style.alpha_level, None);
+}

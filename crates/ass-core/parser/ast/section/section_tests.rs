@@ -72,6 +72,7 @@ fn section_span_single_style() {
         margin_b: None,
         encoding: "1",
         relative_to: None,
+        alpha_level: None,
         span: Span::new(100, 200, 5, 1),
     };
 

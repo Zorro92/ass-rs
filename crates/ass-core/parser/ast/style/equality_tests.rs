@@ -42,6 +42,7 @@ fn style_clone_custom() {
         margin_b: None,
         encoding: "0",
         relative_to: None,
+        alpha_level: None,
         span: Span::new(0, 0, 0, 0),
     };
 

@@ -103,6 +103,7 @@ fn style_struct_creation() {
         margin_b: None,
         encoding: "3",
         relative_to: None,
+        alpha_level: None,
         span: Span::new(0, 0, 0, 0),
     };
 
