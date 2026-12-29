@@ -1,192 +1,136 @@
-//! Word-wrapping of tagged text segments for the software pipeline.
+//! Breaking lines that are too wide for the room between the margins.
+//! libass wraps an event after it shaped all of its text, so every character
+//! counts with the width it has in its own run.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec, vec::Vec};
+use alloc::{collections::BTreeMap, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, vec::Vec};
+use std::{collections::BTreeMap, vec::Vec};
 
+use super::line_breaks::{wrapped_starts, Cell, CellKind};
 use super::run_font::RunFont;
 use super::types::TextDefaults;
+use crate::pipeline::font_set::FontSet;
+use crate::pipeline::shaping::ShapedGlyph;
 use crate::pipeline::text_segmenter::TextSegment;
+use crate::utils::RenderError;
+
+/// The characters of an event in one row.
+#[derive(Default)]
+struct Row {
+    cells: Vec<Cell>,
+    /// The run of each cell and where the cell ends in its text.
+    ends: Vec<(usize, usize)>,
+    /// Where the next cell goes, in the unit of [`Cell`].
+    pen: i64,
+}
+
+impl Row {
+    /// Add a cell whose ink spans `ink` pixels from the pen.
+    fn push(&mut self, kind: CellKind, ink: (f32, f32), end: (usize, usize)) {
+        self.cells.push(Cell {
+            kind,
+            left: self.pen + units(ink.0),
+            right: self.pen + units(ink.1),
+        });
+        self.ends.push(end);
+    }
+
+    /// Add the characters of `run`, the run `index` of the event. `lined`
+    /// says whether a line is drawn along them. A character that is part of
+    /// the one before it, such as the end of a ligature, has the outline it
+    /// has on its own but takes no room.
+    fn push_text(
+        &mut self,
+        index: usize,
+        run: &TextSegment,
+        font: &RunFont<'_>,
+        lined: bool,
+        fonts: &FontSet,
+    ) -> Result<(), RenderError> {
+        let shaped = font.shape_run(run, fonts)?;
+        let clusters: BTreeMap<usize, &[ShapedGlyph]> = shaped
+            .glyphs
+            .chunk_by(|a, b| a.cluster == b.cluster)
+            .map(|glyphs| (glyphs[0].cluster as usize, glyphs))
+            .collect();
+        for (at, ch) in run.text.char_indices() {
+            let kind = match ch {
+                ' ' => CellKind::Space,
+                '\n' => CellKind::Newline,
+                _ => CellKind::Letter,
+            };
+            let own = clusters.get(&at).copied().unwrap_or_default();
+            let (left, right) = match own.first() {
+                Some(glyph) => glyph_edges(glyph, lined),
+                None => font
+                    .shape(ch.encode_utf8(&mut [0; 4]), fonts)?
+                    .glyphs
+                    .first()
+                    .map_or((0.0, 0.0), |glyph| glyph_edges(glyph, lined)),
+            };
+            let ink = (left * font.stretch, right * font.stretch);
+            self.push(kind, ink, (index, at + ch.len_utf8()));
+            let advances = own
+                .iter()
+                .map(|glyph| units(glyph.x_advance * font.stretch));
+            self.pen += advances.sum::<i64>() + units(font.spacing * font.stretch);
+        }
+        Ok(())
+    }
+}
+
+/// Left and right edge of `glyph`, with the line along it when it is `lined`.
+fn glyph_edges(glyph: &ShapedGlyph, lined: bool) -> (f32, f32) {
+    let line = lined.then_some((0.0, glyph.x_advance));
+    match (glyph.ink, line) {
+        (Some(ink), Some(line)) => (ink.0.min(line.0), ink.1.max(line.1)),
+        (ink, line) => ink.or(line).unwrap_or_default(),
+    }
+}
+
+/// `pixels` in the unit of [`Cell`], limited so that the positions on a row
+/// of any length do not overflow.
+fn units(pixels: f32) -> i64 {
+    i64::from((pixels * 64.0).round_ties_even() as i32)
+}
 
 impl super::super::SoftwarePipeline {
-    /// Word-wrap a logical line (one or more tagged segments) to fit `max_width`
-    /// (render pixels), preserving per-segment tags and balancing line widths to
-    /// approximate libass smart wrapping (WrapStyle 0). Width is measured with the
-    /// line's leading font — exact for the common single-font / mid-line
-    /// colour-change case; mixed font SIZES within one line are approximated.
-    /// Returns one entry per wrapped line (a line that already fits is one entry).
-    pub(super) fn wrap_segments(
-        &self,
-        line: &[TextSegment],
+    /// Break the lines of an event that reach `max_width` pixels, by adding
+    /// newlines after spaces to its `runs`. `balance` makes neighbouring lines
+    /// about as wide as each other; without it each line takes all the words it
+    /// has room for. A drawing is laid out like a letter.
+    pub(super) fn wrap_lines(
+        &mut self,
+        runs: &mut [TextSegment],
         defaults: &TextDefaults,
         screen_scale: (f32, f32),
         max_width: f32,
         balance: bool,
-    ) -> Vec<Vec<TextSegment>> {
-        let Some(lead) = line.first() else {
-            return vec![line.to_vec()];
-        };
-        if line.iter().any(TextSegment::is_drawing) {
-            return vec![line.to_vec()];
-        }
-
-        // Flatten to characters with a per-character owning-segment index.
-        let mut chars: Vec<char> = Vec::new();
-        let mut owner: Vec<usize> = Vec::new();
-        for (idx, seg) in line.iter().enumerate() {
-            for ch in seg.text.chars() {
-                chars.push(ch);
-                owner.push(idx);
+    ) -> Result<(), RenderError> {
+        let mut row = Row::default();
+        for (index, run) in runs.iter().enumerate() {
+            if run.is_drawing() {
+                let shape = self.drawing_shape(run, defaults.scale(), screen_scale);
+                let ink = shape.as_ref().map(|shape| shape.path.bounds());
+                let ink = ink.map_or((0.0, 0.0), |ink| (ink.left(), ink.right()));
+                row.push(CellKind::Letter, ink, (index, run.text.len()));
+                row.pen += units(shape.map_or(0.0, |shape| shape.advance));
+                continue;
             }
+            let font = RunFont::resolve(&run.tags, defaults, screen_scale);
+            let format = &run.tags.formatting;
+            let lined = format.underline.unwrap_or(defaults.underline)
+                || format.strikeout.unwrap_or(defaults.strikeout);
+            row.push_text(index, run, &font, lined, &self.fonts)?;
         }
-        let full: String = chars.iter().collect();
-        let mut words: Vec<&str> = full.split(' ').collect();
-        // Drop empty tokens from a trailing space (e.g. "...land, \N"): libass trims
-        // trailing whitespace before measuring, so it must not count toward the wrap
-        // width or it can force a spurious extra break. The space stays in the
-        // rendered (invisible) line tail via the char-range rebuild below.
-        while words.len() > 1 && words.last().is_some_and(|w| w.is_empty()) {
-            words.pop();
+        for start in wrapped_starts(&row.cells, max_width, balance)
+            .into_iter()
+            .rev()
+        {
+            let (run, end) = row.ends[start - 1];
+            runs[run].text.insert(end, '\n');
         }
-        if words.len() <= 1 {
-            return vec![line.to_vec()];
-        }
-
-        // Measure with the leading segment's resolved render font, reproducing the
-        // render's geometry exactly so a line wraps iff it would actually overflow:
-        // glyph advances at the rendered size, plus letter spacing applied BETWEEN
-        // glyphs (libass counts N-1 gaps; the trailing glyph has no spacing), with
-        // the whole run scaled by `\fscx` to mirror the render's post-transform.
-        // Without the spacing term a line measures narrower than it draws and fails
-        // to wrap when libass does.
-        let font = RunFont::resolve(&lead.tags, defaults, screen_scale);
-        let (spacing, sx) = (font.spacing, font.stretch);
-        let measure = |s: &str| -> (f32, f32, f32) {
-            // (advance, ink_min, ink_max)
-            font.shape(s, &self.fonts)
-                .map_or((0.0, 0.0, 0.0), |sh| (sh.width, sh.ink_min, sh.ink_max))
-        };
-        let word_m: Vec<(f32, f32, f32)> = words.iter().map(|w| measure(w)).collect();
-        let word_adv: Vec<f32> = word_m.iter().map(|m| m.0).collect();
-        // Per-word side bearings: lead = ink left edge, trail = advance - ink right.
-        // libass measures a line on ink width (x_max - x_min), which is the advance
-        // box minus the first word's lead and the last word's trail.
-        let word_lead: Vec<f32> = word_m.iter().map(|m| m.1).collect();
-        let word_trail: Vec<f32> = word_m.iter().map(|m| (m.0 - m.2).max(0.0)).collect();
-        let word_glyphs: Vec<usize> = words.iter().map(|w| w.chars().count()).collect();
-        // Advance of one space glyph, isolated from neighbouring side bearings.
-        let space_adv = (measure("x x").0 - measure("xx").0).max(0.0);
-
-        // Ink width of a contiguous run of words [start..=end]: advances plus the
-        // inter-glyph spacing, scaled by `\fscx`, minus the run's leading/trailing
-        // side bearings (so it matches libass's ink-extent wrap threshold).
-        let line_ink = |adv: f32, glyphs: usize, start: usize, end: usize| -> f32 {
-            let advance_box = adv + spacing * glyphs.saturating_sub(1) as f32;
-            sx * (advance_box - word_lead[start] - word_trail[end])
-        };
-
-        // Greedily pack words under `limit`, returning word indices that start a line.
-        let fill = |limit: f32| -> Vec<usize> {
-            let mut starts: Vec<usize> = Vec::new();
-            let mut line_start = 0usize;
-            let mut cur_adv = 0.0;
-            let mut cur_glyphs = 0usize;
-            let mut started = false;
-            for i in 0..words.len() {
-                let (add_adv, add_glyphs) = if started {
-                    (space_adv + word_adv[i], 1 + word_glyphs[i])
-                } else {
-                    (word_adv[i], word_glyphs[i])
-                };
-                if started
-                    && line_ink(cur_adv + add_adv, cur_glyphs + add_glyphs, line_start, i) > limit
-                {
-                    starts.push(i);
-                    line_start = i;
-                    cur_adv = word_adv[i];
-                    cur_glyphs = word_glyphs[i];
-                } else {
-                    cur_adv += add_adv;
-                    cur_glyphs += add_glyphs;
-                    started = true;
-                }
-            }
-            starts
-        };
-        let base = fill(max_width);
-        if base.is_empty() {
-            return vec![line.to_vec()];
-        }
-
-        // WrapStyle 0/3 (`balance`): find the smallest width limit that still yields
-        // the greedy break count, biasing earlier lines wider like libass smart
-        // wrapping. WrapStyle 1 keeps the raw greedy (end-of-line) breaks.
-        let line_starts: Vec<usize> = if balance {
-            let target = base.len();
-            let max_word = (0..words.len())
-                .map(|i| line_ink(word_adv[i], word_glyphs[i], i, i))
-                .fold(0.0_f32, f32::max);
-            let (mut lo, mut hi) = (max_word, max_width);
-            for _ in 0..24 {
-                let mid = (lo + hi) / 2.0;
-                if fill(mid).len() <= target {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
-            }
-            core::iter::once(0).chain(fill(hi)).collect()
-        } else {
-            core::iter::once(0).chain(base).collect()
-        };
-
-        // Character offset where each word begins (words are space-separated).
-        let mut word_char_start = Vec::with_capacity(words.len());
-        let mut pos = 0usize;
-        for (i, word) in words.iter().enumerate() {
-            word_char_start.push(pos);
-            pos += word.chars().count();
-            if i + 1 < words.len() {
-                pos += 1; // the separating space
-            }
-        }
-
-        // Slice the flattened line into per-wrap char ranges and rebuild segments.
-        let mut out: Vec<Vec<TextSegment>> = Vec::with_capacity(line_starts.len());
-        for (k, &start_word) in line_starts.iter().enumerate() {
-            let start_char = word_char_start[start_word];
-            let end_char = if k + 1 < line_starts.len() {
-                word_char_start[line_starts[k + 1]] - 1 // drop the break space
-            } else {
-                chars.len()
-            };
-            let mut segs: Vec<TextSegment> = Vec::new();
-            let mut i = start_char;
-            while i < end_char {
-                let seg_idx = owner[i];
-                let has_start = i == 0 || owner[i - 1] != seg_idx;
-                let mut text = String::new();
-                while i < end_char && owner[i] == seg_idx {
-                    text.push(chars[i]);
-                    i += 1;
-                }
-                let mut rest = (i..chars.len()).take_while(|&at| owner[at] == seg_idx);
-                let has_end = rest.all(|at| chars[at].is_whitespace());
-                let mut piece = TextSegment {
-                    text,
-                    ends_italics: line[seg_idx].ends_italics && has_end,
-                    ..line[seg_idx].clone()
-                };
-                if !has_start {
-                    piece.cut_from_start();
-                }
-                segs.push(piece);
-            }
-            if !segs.is_empty() {
-                out.push(segs);
-            }
-        }
-        out
+        Ok(())
     }
 }

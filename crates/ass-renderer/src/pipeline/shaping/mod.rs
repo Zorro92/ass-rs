@@ -103,8 +103,6 @@ pub struct ShapedText {
     /// Font descent (for underline/strikeout positioning)
     pub descent: f32,
     /// Left edge of the inked glyph outlines (the first glyph's left side bearing).
-    /// libass measures line widths from ink extents, not advances, so wrapping uses
-    /// `width - ink_min - (width - ink_max)` to match its break points.
     pub ink_min: f32,
     /// Right edge of the inked glyph outlines.
     pub ink_max: f32,

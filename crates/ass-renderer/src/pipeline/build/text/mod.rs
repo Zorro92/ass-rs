@@ -23,6 +23,7 @@ mod effects;
 mod event_room;
 mod italic_end;
 mod karaoke;
+mod line_breaks;
 mod line_measure;
 mod opaque_box;
 mod position;
@@ -122,28 +123,18 @@ impl super::SoftwarePipeline {
         let mut segments = join_runs(segments, style, &reset_styles, &defaults);
         mark_italic_ends(&mut segments, &defaults);
 
-        // Restructure segments into logical lines
-        let mut logical_lines = split_into_logical_lines(segments);
-
-        // Width-based auto-wrap. WrapStyle 2 disables width wrapping entirely (only
-        // explicit \N breaks, already split into logical_lines). WrapStyle 1 wraps
-        // greedily with no balancing; 0/3 balance the lines (libass smart wrapping).
         if event_wrap_style != 2 {
             let available = (margins.band_width(self.play_res_x) * scale_x).max(1.0);
-            let balance = event_wrap_style != 1;
-            let mut wrapped: Vec<Vec<TextSegment>> = Vec::with_capacity(logical_lines.len());
-            for line in logical_lines {
-                wrapped.extend(self.wrap_segments(
-                    &line,
-                    &defaults,
-                    (scale_x, scale_y),
-                    available,
-                    balance,
-                ));
-            }
-            logical_lines = wrapped;
+            self.wrap_lines(
+                &mut segments,
+                &defaults,
+                (scale_x, scale_y),
+                available,
+                event_wrap_style != 1,
+            )?;
         }
 
+        let mut logical_lines = split_into_logical_lines(segments);
         logical_lines.iter_mut().for_each(trim_spaces);
 
         let measures: Vec<LineMeasure> = logical_lines
