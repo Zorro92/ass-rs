@@ -1,8 +1,8 @@
 //! Per-tag-name application that updates `ProcessedTags`
 
 use crate::pipeline::tag_processor::{
-    parse_alignment_tag, parse_alpha, parse_clip_args, parse_color, parse_fade_args,
-    parse_move_args, parse_pos_args, KaraokeData, KaraokeStyle, ProcessedTags, TransformData,
+    parse_alignment_tag, parse_alpha, parse_color, parse_fade_args, parse_move_args,
+    parse_pos_args, KaraokeData, KaraokeStyle, ProcessedTags, TransformData,
 };
 use crate::pipeline::transform::TransformAnimation;
 use crate::utils::RenderError;
@@ -134,12 +134,7 @@ pub(super) fn process_tag_block(
                     current.formatting.blur_edges = Some(passes);
                 }
             }
-            "clip" | "iclip" => {
-                if let Some(mut clip) = parse_clip_args(args) {
-                    clip.inverse = name == "iclip";
-                    current.clip = Some(clip);
-                }
-            }
+            "clip" | "iclip" => current.set_clip(args, name == "iclip"),
             "fax" => {
                 if let Ok(shear) = args.parse::<f32>() {
                     current.shear_x = Some(shear);

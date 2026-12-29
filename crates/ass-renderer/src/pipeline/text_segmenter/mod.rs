@@ -36,7 +36,7 @@ pub struct TextSegment {
 /// `script_wrap_style` is the script's `WrapStyle`; a `banner` event starts
 /// with wrap style 2 instead. `\q` changes the style for the `\n` escapes
 /// after it. The style in force at the end of the text applies to the whole
-/// event, and every segment carries it.
+/// event, as do its clips, and every segment carries them.
 pub fn segment_text_with_tags(
     text: &str,
     script_wrap_style: u8,
@@ -75,6 +75,7 @@ pub fn segment_text_with_tags(
     }
 
     let wrap_style = current_tags.formatting.wrap_style;
+    let (clip, clip_drawing) = (current_tags.clip.clone(), current_tags.clip_drawing.clone());
     if !current_text.is_empty() || segments.is_empty() {
         segments.push(TextSegment {
             text: current_text,
@@ -86,6 +87,8 @@ pub fn segment_text_with_tags(
 
     for segment in &mut segments {
         segment.tags.formatting.wrap_style = Some(wrap_style.unwrap_or(script_wrap_style));
+        segment.tags.clip.clone_from(&clip);
+        segment.tags.clip_drawing.clone_from(&clip_drawing);
     }
     Ok(segments)
 }

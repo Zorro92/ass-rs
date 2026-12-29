@@ -3,9 +3,15 @@
 //! descendant `defaults`/`position`/`effects` modules and the orchestrator in
 //! the parent module.
 
+#[cfg(feature = "nostd")]
+use alloc::sync::Arc;
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
+
 use ass_core::parser::Event;
 
 use super::super::transition::Transition;
+use crate::pipeline::drawing::ClipShape;
 use crate::renderer::RenderContext;
 
 /// Style-derived defaults (font, size, colours, formatting) resolved once per
@@ -43,6 +49,8 @@ pub(super) struct RunCtx<'a, 'b> {
     pub(super) scale_y: f32,
     /// The event's `Banner`/`Scroll` effect at this moment, if any.
     pub(super) transition: Option<Transition>,
+    /// The shape of the event's `\clip`/`\iclip` drawing, if any.
+    pub(super) clip_shape: Option<Arc<ClipShape>>,
 }
 
 /// Per-line layout constants consumed when positioning each segment.

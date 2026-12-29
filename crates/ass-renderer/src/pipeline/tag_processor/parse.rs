@@ -1,6 +1,7 @@
 //! Argument parsers for ASS override tags
 
 use super::types::{ClipData, FadeData};
+use crate::utils::c_atoi;
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
@@ -72,28 +73,37 @@ pub(super) fn strip_to_ampersand_hex(args: &str) -> &str {
     args
 }
 
-/// Parse rectangular clip arguments from an ASS `\clip`/`\iclip` tag
-/// (`(x1,y1,x2,y2)`). Vector (drawing) clips are not handled here.
+/// The arguments of a tag in its parentheses, trimmed, without empty ones.
+pub(super) fn parenthesized_args(args: &str) -> Vec<&str> {
+    let Some((_, inside)) = args.split_once('(') else {
+        return Vec::new();
+    };
+    inside
+        .split(')')
+        .next()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|arg| !arg.is_empty())
+        .collect()
+}
+
+/// Parse the corners of a rectangular `\clip`/`\iclip`, `(x1,y1,x2,y2)`, which
+/// libass reads as whole script pixels. `None` for any other number of
+/// arguments.
 pub fn parse_clip_args(args: &str) -> Option<ClipData> {
-    let args = args.trim_start_matches('(').trim_end_matches(')');
-    let parts: Vec<&str> = args.split(',').collect();
-
-    if parts.len() == 4 {
-        let x1 = parts[0].trim().parse::<f32>().ok()?;
-        let y1 = parts[1].trim().parse::<f32>().ok()?;
-        let x2 = parts[2].trim().parse::<f32>().ok()?;
-        let y2 = parts[3].trim().parse::<f32>().ok()?;
-
-        return Some(ClipData {
-            x1,
-            y1,
-            x2,
-            y2,
-            inverse: false,
-        });
-    }
-
-    None
+    let corners = parenthesized_args(args);
+    let [x1, y1, x2, y2] = corners.as_slice() else {
+        return None;
+    };
+    let corner = |arg: &str| c_atoi(arg) as f32;
+    Some(ClipData {
+        x1: corner(x1),
+        y1: corner(y1),
+        x2: corner(x2),
+        y2: corner(y2),
+        inverse: false,
+    })
 }
 
 /// Parse fade arguments from ASS \fade tag

@@ -1,7 +1,8 @@
 //! Rectangular `\clip` and `\iclip` on positioned bitmaps, as libass applies
 //! them (`render_glyph`, `render_glyph_i`): the rectangle is rounded to whole
 //! pixels and each bitmap is cropped to it (`\clip`) or split into the up to
-//! four pieces around it (`\iclip`), with no anti-aliased edge.
+//! four pieces around it (`\iclip`), with no anti-aliased edge. Clips to a
+//! drawing are in [`shape`].
 
 #[cfg(feature = "nostd")]
 use alloc::{sync::Arc, vec, vec::Vec};
@@ -9,6 +10,10 @@ use alloc::{sync::Arc, vec, vec::Vec};
 use std::sync::Arc;
 
 use super::RenderBitmap;
+
+mod shape;
+
+pub use shape::ShapeMask;
 
 /// A clip rectangle in whole frame pixels: columns `x0..x1`, rows `y0..y1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +41,28 @@ impl ClipRect {
             y1: y2.round() as i32,
             inverse,
         }
+    }
+
+    /// A `frame`-sized mask of 255 for the pixels the clip keeps and 0 for
+    /// the others.
+    #[must_use]
+    pub fn frame_mask(&self, (width, height): (u32, u32)) -> Vec<u8> {
+        let clamped = |edge: i32, size: u32| u32::try_from(edge).unwrap_or(0).min(size) as usize;
+        let columns = clamped(self.x0, width)..clamped(self.x1, width);
+        let rows = clamped(self.y0, height)..clamped(self.y1, height);
+        let (inside, outside) = if self.inverse { (0, 255) } else { (255, 0) };
+        let mut mask = vec![outside; width as usize * height as usize];
+        if columns.is_empty() {
+            return mask;
+        }
+        for row in mask
+            .chunks_exact_mut(width as usize)
+            .take(rows.end)
+            .skip(rows.start)
+        {
+            row[columns.clone()].fill(inside);
+        }
+        mask
     }
 
     /// The parts of a `width` by `height` bitmap placed at `(x, y)` that stay
@@ -89,66 +116,66 @@ fn crop(data: &[u8], width: i32, bpp: usize, (x0, y0, x1, y1): Region) -> Arc<Ve
     Arc::new(out)
 }
 
+/// The position and size of `bitmap`: `(x, y, width, height)`.
+fn placement(bitmap: &RenderBitmap) -> (i32, i32, i32, i32) {
+    let (RenderBitmap::Coverage {
+        x,
+        y,
+        width,
+        height,
+        ..
+    }
+    | RenderBitmap::Rgba {
+        x,
+        y,
+        width,
+        height,
+        ..
+    }) = bitmap;
+    let signed = |size: u32| i32::try_from(size).unwrap_or(i32::MAX);
+    (*x, *y, signed(*width), signed(*height))
+}
+
+/// The part of `bitmap` in `region` as a bitmap of its own.
+fn cut(bitmap: &RenderBitmap, region: Region) -> RenderBitmap {
+    let (left, top, stride, _) = placement(bitmap);
+    let (x0, y0, x1, y1) = region;
+    let (x, y) = (left + x0, top + y0);
+    let width = u32::try_from(x1 - x0).unwrap_or(0);
+    let height = u32::try_from(y1 - y0).unwrap_or(0);
+    match bitmap {
+        RenderBitmap::Coverage {
+            coverage, color, ..
+        } => RenderBitmap::Coverage {
+            width,
+            height,
+            coverage: crop(coverage, stride, 1, region),
+            x,
+            y,
+            color: *color,
+        },
+        RenderBitmap::Rgba { pixels, .. } => RenderBitmap::Rgba {
+            width,
+            height,
+            pixels: crop(pixels, stride, 4, region),
+            x,
+            y,
+        },
+    }
+}
+
 /// The visible pieces of `bitmap` under `clip` in a `frame`-sized picture. A
 /// bitmap the clip leaves whole is passed on without a copy.
 #[must_use]
 pub fn clip_bitmap(bitmap: RenderBitmap, clip: &ClipRect, frame: (u32, u32)) -> Vec<RenderBitmap> {
-    let (x, y, width, height) = match &bitmap {
-        RenderBitmap::Coverage {
-            x,
-            y,
-            width,
-            height,
-            ..
-        }
-        | RenderBitmap::Rgba {
-            x,
-            y,
-            width,
-            height,
-            ..
-        } => (*x, *y, *width, *height),
-    };
-    let size = (
-        i32::try_from(width).unwrap_or(i32::MAX),
-        i32::try_from(height).unwrap_or(i32::MAX),
-    );
-    let regions = clip.visible((x, y), size, frame);
-    if regions == [(0, 0, size.0, size.1)] {
+    let (x, y, width, height) = placement(&bitmap);
+    let regions = clip.visible((x, y), (width, height), frame);
+    if regions == [(0, 0, width, height)] {
         return vec![bitmap];
     }
-    let placed = |(x0, y0, x1, y1): Region| {
-        (
-            x + x0,
-            y + y0,
-            u32::try_from(x1 - x0).unwrap_or(0),
-            u32::try_from(y1 - y0).unwrap_or(0),
-        )
-    };
     regions
         .into_iter()
-        .map(|region| {
-            let (x, y, width, height) = placed(region);
-            match &bitmap {
-                RenderBitmap::Coverage {
-                    coverage, color, ..
-                } => RenderBitmap::Coverage {
-                    width,
-                    height,
-                    coverage: crop(coverage, size.0, 1, region),
-                    x,
-                    y,
-                    color: *color,
-                },
-                RenderBitmap::Rgba { pixels, .. } => RenderBitmap::Rgba {
-                    width,
-                    height,
-                    pixels: crop(pixels, size.0, 4, region),
-                    x,
-                    y,
-                },
-            }
-        })
+        .map(|region| cut(&bitmap, region))
         .collect()
 }
 

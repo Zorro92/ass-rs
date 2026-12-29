@@ -12,6 +12,7 @@
 use ass_core::parser::Event;
 
 use crate::renderer::RenderContext;
+use crate::utils::c_atoi;
 
 impl super::SoftwarePipeline {
     /// The transition of `event` at `time_cs`, if its Effect field has one.
@@ -91,35 +92,9 @@ fn storage_delay(delay: i32, layout_per_play: f64) -> f64 {
     (f64::from(delay) / layout_per_play).max(1.0).trunc() * layout_per_play
 }
 
-/// C `atoi`: leading whitespace, an optional sign, then decimal digits;
-/// 0 when there are none.
-fn c_atoi(text: &str) -> i32 {
-    let text = text.trim_start();
-    let (negative, digits) = match text.as_bytes().first() {
-        Some(b'-') => (true, &text[1..]),
-        Some(b'+') => (false, &text[1..]),
-        _ => (false, text),
-    };
-    let magnitude = digits
-        .chars()
-        .map_while(|c| c.to_digit(10))
-        .fold(0_i64, |value, digit| {
-            value.saturating_mul(10).saturating_add(i64::from(digit))
-        });
-    let value = if negative { -magnitude } else { magnitude };
-    i32::try_from(value).unwrap_or(if negative { i32::MIN } else { i32::MAX })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{c_atoi, Transition};
-
-    #[test]
-    fn reads_values_like_atoi() {
-        assert_eq!(c_atoi(" 25px"), 25);
-        assert_eq!(c_atoi("-3"), -3);
-        assert_eq!(c_atoi("x"), 0);
-    }
+    use super::Transition;
 
     #[test]
     fn small_delays_are_one_storage_pixel_per_millisecond() {

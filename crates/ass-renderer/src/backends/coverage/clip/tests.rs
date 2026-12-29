@@ -105,3 +105,20 @@ fn rgba_bitmaps_are_cropped_four_bytes_a_pixel() {
         [(1, 0, 1, 1, vec![5, 6, 7, 8])]
     );
 }
+
+#[test]
+fn a_frame_mask_keeps_what_the_clip_keeps() {
+    let mask = |x1, y1, x2, y2, inverse| {
+        ClipRect::from_corners(x1, y1, x2, y2, inverse).frame_mask((3, 2))
+    };
+    assert_eq!(mask(1.0, 0.0, 9.0, 1.0, false), [0, 255, 255, 0, 0, 0]);
+    assert_eq!(
+        mask(1.0, -4.0, 2.0, 1.0, true),
+        [255, 0, 255, 255, 255, 255]
+    );
+    assert_eq!(
+        mask(2.0, 0.0, 1.0, 2.0, false),
+        [0; 6],
+        "corners the wrong way round"
+    );
+}

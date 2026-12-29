@@ -88,7 +88,7 @@ impl DrawingShape {
 }
 
 /// The verbs and coordinate bits of `path`, in order.
-fn outline_key(path: &Path) -> Arc<[u32]> {
+pub(super) fn outline_key(path: &Path) -> Arc<[u32]> {
     let mut key = Vec::new();
     let mut push = |verb: u32, points: &[Point]| {
         key.push(verb);

@@ -20,6 +20,7 @@ mod blur_cache;
 mod blur_karaoke;
 mod blur_layers;
 mod blur_paint;
+mod clip_mask;
 mod decorations;
 mod fills;
 mod prepare;

@@ -1,9 +1,17 @@
 //! `\p` drawing segments for the software pipeline: the drawing's outline,
-//! laid out as one glyph of its text run (see [`DrawingShape`]).
+//! laid out as one glyph of its text run (see [`DrawingShape`]), and the shape
+//! of a drawing `\clip`.
+
+#[cfg(feature = "nostd")]
+use alloc::sync::Arc;
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
+
+use tiny_skia::Path;
 
 use crate::cache::DrawingCacheKey;
 use crate::pipeline::{
-    drawing::{process_drawing_commands, DrawingShape},
+    drawing::{process_drawing_commands, ClipShape, DrawingShape},
     tag_processor::ProcessedTags,
     TextData, TextEffect,
 };
@@ -20,16 +28,7 @@ impl super::SoftwarePipeline {
         screen_scale: (f32, f32),
     ) -> Option<DrawingShape> {
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
-        let key = DrawingCacheKey {
-            commands: commands.to_owned(),
-        };
-        let outline = if let Some(cached) = self.cache.get_drawing_path(&key) {
-            cached
-        } else {
-            let outline = process_drawing_commands(commands).ok().flatten();
-            self.cache.store_drawing_path(key, outline.clone());
-            outline
-        }?;
+        let outline = self.drawing_outline(commands)?;
         DrawingShape::new(
             &outline,
             level,
@@ -37,6 +36,37 @@ impl super::SoftwarePipeline {
             screen_scale.1 * font_scale.1 / 100.0,
             tags.baseline_offset.unwrap_or(0.0),
         )
+    }
+
+    /// The shape of the event's `\clip`/`\iclip` drawing, scaled by the
+    /// PlayRes-to-frame `screen_scale`.
+    pub(super) fn clip_shape(
+        &mut self,
+        tags: &ProcessedTags,
+        screen_scale: (f32, f32),
+    ) -> Option<Arc<ClipShape>> {
+        let clip = tags.clip_drawing.as_ref()?;
+        let outline = self.drawing_outline(&clip.commands);
+        Some(Arc::new(ClipShape::new(
+            outline,
+            clip.level,
+            screen_scale,
+            clip.inverse,
+        )))
+    }
+
+    /// The outline of a drawing's `commands` in drawing units, kept between
+    /// frames. `None` when there is nothing to draw.
+    fn drawing_outline(&mut self, commands: &str) -> Option<Path> {
+        let key = DrawingCacheKey {
+            commands: commands.to_owned(),
+        };
+        if let Some(cached) = self.cache.get_drawing_path(&key) {
+            return cached;
+        }
+        let outline = process_drawing_commands(commands).ok().flatten();
+        self.cache.store_drawing_path(key, outline.clone());
+        outline
     }
 
     /// Fit a drawing's effects to its outline, which already holds

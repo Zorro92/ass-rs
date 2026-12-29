@@ -94,6 +94,15 @@ impl CoverageTile {
         let min_y = bounds.top().floor() as i32 - 1;
         let max_x = bounds.right().ceil() as i32 + 1;
         let max_y = bounds.bottom().ceil() as i32 + 1;
+        Self::rasterize_within(path, (min_x, min_y, max_x, max_y))
+    }
+
+    /// Rasterize the part of `path` in the pixel columns `min_x..max_x` and
+    /// rows `min_y..max_y` as [`Self::rasterize`] does.
+    pub(crate) fn rasterize_within(
+        path: &Path,
+        (min_x, min_y, max_x, max_y): (i32, i32, i32, i32),
+    ) -> Option<(Self, i32, i32)> {
         let width = u32::try_from((max_x - min_x).max(1)).ok()?;
         let height = u32::try_from((max_y - min_y).max(1)).ok()?;
 
@@ -159,6 +168,35 @@ impl CoverageTile {
 #[cfg(test)]
 mod tests {
     use super::{composite, Arc, CoverageTile};
+
+    /// A window of a shape holds the same coverage as the whole tile, also
+    /// where shallow and steep edges cross its sides.
+    #[test]
+    fn a_window_of_a_path_matches_the_whole_tile() {
+        let mut builder = tiny_skia::PathBuilder::new();
+        builder.move_to(-7.0, 9.5);
+        builder.line_to(33.0, 4.25);
+        builder.cubic_to(60.0, 20.0, 20.0, 30.0, 11.0, 38.0);
+        builder.line_to(2.0, -6.0);
+        builder.close();
+        let path = builder.finish().expect("path");
+        let (whole, x, y) = CoverageTile::rasterize(&path).expect("tile");
+        let (window, ..) = CoverageTile::rasterize_within(&path, (3, 2, 25, 20)).expect("tile");
+        assert_eq!((window.width, window.height), (22, 18));
+        for row in 0..18 {
+            for column in 0..22 {
+                let at = (row + 2 - y) * whole.width as i32 + column + 3 - x;
+                let (want, got) = (
+                    whole.data[at as usize],
+                    window.data[(row * 22 + column) as usize],
+                );
+                assert!(
+                    want.abs_diff(got) <= 1,
+                    "({column}, {row}): {got}, not {want}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn composite_blends_known_pixel() {
