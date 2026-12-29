@@ -156,9 +156,14 @@ impl super::SoftwarePipeline {
         let block = self.place_block(size, anchor, event_alignment, &run_ctx);
         let room = self.event_room(&logical_lines, &defaults, context, &block);
 
-        let mut line_top = block.top;
+        let start = pos_anchor
+            .is_none()
+            .then_some(margins.left as f32 * scale_x);
+        let mut line_top = measures
+            .first()
+            .map_or(block.top, |line| block.first_line_top(line.ascent));
         for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
-            let mut pen_x = block.line_left(measure.width, event_alignment);
+            let mut pen_x = block.line_left(measure.width, event_alignment, start);
             let baseline = line_top + measure.ascent;
             let line_is_visible = has_visible_text(&line_segments);
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {

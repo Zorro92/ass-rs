@@ -54,20 +54,21 @@ impl<'a> SizedFace<'a> {
     ) -> Result<Self, RenderError> {
         let ttf = face.ttf()?;
         let metrics = FontMetrics::from_face(&ttf);
+        let advances = HintedAdvances::of(&ttf, &metrics);
         let em_size = metrics.em_size(font_size);
         let scale = em_size / metrics.units_per_em;
         Ok(Self {
             id: face.id,
             shaper: face.shaper()?,
             charmap: Charmap::of(&ttf),
-            advances: HintedAdvances::of(&ttf, &metrics),
+            advances,
             font_size,
             synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),
             ttf,
             em_size,
             scale,
-            ascent: metrics.ascender * scale,
-            descent: metrics.descender * scale,
+            ascent: advances.line_part(metrics.ascender, font_size),
+            descent: advances.line_part(metrics.descender, font_size),
         })
     }
 

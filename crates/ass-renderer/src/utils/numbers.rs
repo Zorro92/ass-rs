@@ -1,4 +1,11 @@
-//! Numbers read from script text the way C reads them.
+//! Numbers read from script text the way C reads them, and rounded the way
+//! libass rounds them.
+
+/// `pixels` as a whole number of 64ths, the unit libass lays text out in. A
+/// half goes to the even one.
+pub(crate) fn to_64ths(pixels: f32) -> f32 {
+    (pixels * 64.0).round_ties_even() / 64.0
+}
 
 /// C `atoi`: leading whitespace, an optional sign, then decimal digits;
 /// 0 when there are none. A value too large for `i32` is clamped to it.

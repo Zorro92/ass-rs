@@ -3,6 +3,7 @@
 
 use super::super::transition::Transition;
 use super::types::RunCtx;
+use crate::utils::to_64ths;
 
 /// The room that an event's lines take up together, in frame pixels.
 pub(super) struct Block {
@@ -16,14 +17,22 @@ pub(super) struct Block {
 
 impl Block {
     /// Where a line of `width` starts in the block, lined up by numpad
-    /// `alignment`.
-    pub(super) fn line_left(&self, width: f32, alignment: u8) -> f32 {
+    /// `alignment`: whole 64ths of a pixel from `start`, which is the left
+    /// margin, or the block itself if it is not placed by its margins.
+    pub(super) fn line_left(&self, width: f32, alignment: u8, start: Option<f32>) -> f32 {
         let justify = match alignment % 3 {
             1 => 0.0,
             2 => 0.5,
             _ => 1.0,
         };
-        self.left + justify * (self.width - width)
+        let start = start.unwrap_or(self.left);
+        start + to_64ths(self.left - start + justify * (self.width - width))
+    }
+
+    /// The top of the first line, which is `ascent` high above its baseline.
+    /// The baseline is at a whole 64th of a pixel.
+    pub(super) fn first_line_top(&self, ascent: f32) -> f32 {
+        to_64ths(self.top + ascent) - ascent
     }
 }
 
@@ -74,5 +83,44 @@ impl super::super::SoftwarePipeline {
             width,
             height,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Block;
+
+    fn block(left: f32, top: f32) -> Block {
+        Block {
+            left,
+            top,
+            width: 100.0,
+            height: 40.0,
+        }
+    }
+
+    #[test]
+    fn lines_start_whole_64ths_from_the_margin() {
+        let block = block(20.5 / 64.0 + 0.3, 0.0);
+        assert_eq!(block.line_left(100.0, 1, Some(0.3)), 0.3 + 20.0 / 64.0);
+        let narrower = 100.0 - 2.0 / 64.0;
+        assert_eq!(block.line_left(narrower, 2, Some(0.3)), 0.3 + 22.0 / 64.0);
+        assert_eq!(block.line_left(narrower, 3, Some(0.3)), 0.3 + 22.0 / 64.0);
+    }
+
+    #[test]
+    fn lines_of_a_placed_block_are_whole_64ths_from_its_edge() {
+        let block = block(0.3, 0.0);
+        assert_eq!(block.line_left(100.0, 2, None), 0.3);
+        assert_eq!(
+            block.line_left(100.0 - 3.0 / 64.0, 2, None),
+            0.3 + 2.0 / 64.0
+        );
+    }
+
+    #[test]
+    fn the_first_baseline_is_at_a_whole_64th() {
+        assert_eq!(block(0.0, 10.3).first_line_top(4.0) + 4.0, 915.0 / 64.0);
+        assert_eq!(block(0.0, 0.5 / 64.0).first_line_top(4.0), 0.0);
     }
 }

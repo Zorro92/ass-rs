@@ -4,7 +4,8 @@
 //! sits one bounding-box height (less `\pbo`) above the baseline. The glyph's
 //! advance is the bounding-box width, its ascent the bounding-box height less
 //! `\pbo`, and its descent `\pbo`. `\pN` divides the coordinates by `2^(N-1)`,
-//! and `\fscx`/`\fscy` and the PlayRes-to-frame scale multiply them.
+//! and `\fscx`/`\fscy` and the PlayRes-to-frame scale multiply them. The
+//! advance, ascent and descent are then rounded to 64ths of a pixel.
 
 #[cfg(feature = "nostd")]
 use alloc::{sync::Arc, vec::Vec};
@@ -14,6 +15,7 @@ use std::{sync::Arc, vec::Vec};
 use tiny_skia::{Path, PathSegment, Point, Transform};
 
 use crate::pipeline::shaping::ShapedText;
+use crate::utils::to_64ths;
 
 /// A drawing ready to render in place of a run's shaped glyphs.
 #[derive(Clone, Debug)]
@@ -50,9 +52,9 @@ impl DrawingShape {
         ))?;
         Some(Self::placed(
             path,
-            bounds.width() * sx,
-            ascent_units * sy,
-            pbo * sy,
+            to_64ths(bounds.width() * sx),
+            to_64ths(ascent_units * sy),
+            to_64ths(pbo * sy),
         ))
     }
 

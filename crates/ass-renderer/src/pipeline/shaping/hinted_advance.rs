@@ -8,6 +8,7 @@
 use ttf_parser::{Face, Tag};
 
 use super::FontMetrics;
+use crate::utils::to_64ths;
 
 /// The size libass shapes text at.
 const SHAPING_SIZE: i64 = 256;
@@ -56,8 +57,19 @@ impl HintedAdvances {
         }
         let whole = (scale(own, self.advance) + 32) & !63;
         let advance = whole + scale(shaped.saturating_sub(own), self.exact);
-        (advance as f32 * font_size / SHAPING_SIZE as f32).round_ties_even() / 64.0
+        at_size(advance, font_size)
     }
+
+    /// The pixels at `font_size` that a line gets above or below its baseline
+    /// for a font whose ascent or descent is `units`.
+    pub(super) fn line_part(self, units: f32, font_size: f32) -> f32 {
+        at_size(scale(units as i32, self.exact), font_size)
+    }
+}
+
+/// A `length` in 64ths at the shaping size as pixels at `font_size`.
+fn at_size(length: i64, font_size: f32) -> f32 {
+    to_64ths(length as f32 / 64.0 * font_size / SHAPING_SIZE as f32)
 }
 
 /// Whether the hinted advances of `face` are for an em of whole pixels: a
@@ -117,6 +129,14 @@ mod tests {
         assert_eq!(advances.pixels(500, 500, 256.0), 128.0);
         assert_eq!(advances.pixels(500, 490, 256.0), 128.0 - 164.0 / 64.0);
         assert_eq!(advances.pixels(500, 0, 256.0), 0.0);
+    }
+
+    #[test]
+    fn lines_are_whole_64ths_high() {
+        let factors = HintedAdvances::new(2048, 2288, false);
+        assert_eq!(factors.line_part(1854.0, 16.0), 830.0 / 64.0);
+        assert_eq!(factors.line_part(-434.0, 16.0), -194.0 / 64.0);
+        assert_eq!(factors.line_part(1854.0, 0.0), 0.0);
     }
 
     #[test]
