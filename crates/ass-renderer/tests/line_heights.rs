@@ -64,3 +64,10 @@ fn positioned_text_lines_do_not_overlap() {
         two.1 - one.1
     );
 }
+
+#[test]
+fn lines_are_measured_after_t_animations() {
+    let animated = ink_rows(&render(r"{\an1\pos(100,300)\t(0,1000,\fs80)}I"));
+    let fixed = ink_rows(&render(r"{\an1\pos(100,300)\fs80}I"));
+    assert_eq!(animated, fixed);
+}

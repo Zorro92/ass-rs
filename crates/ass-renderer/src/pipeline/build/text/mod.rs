@@ -110,6 +110,22 @@ impl super::SoftwarePipeline {
             logical_lines = wrapped;
         }
 
+        let default_colors = (
+            defaults.primary_color,
+            defaults.secondary_color,
+            defaults.outline_color,
+            defaults.back_color,
+        );
+        for segment in logical_lines.iter_mut().flatten() {
+            self.apply_transform_animations(
+                &mut segment.tags,
+                event.start_time_cs().unwrap_or(0),
+                event.end_time_cs().unwrap_or(u32::MAX),
+                time_cs,
+                default_colors,
+                defaults.font_size_base,
+            );
+        }
         let measures: Vec<LineMeasure> = logical_lines
             .iter()
             .map(|line| self.measure_line(line, &defaults, (scale_x, scale_y)))
@@ -141,30 +157,13 @@ impl super::SoftwarePipeline {
             };
 
             for segment in line_segments {
-                let mut tags = segment.tags.clone();
+                let tags = segment.tags.clone();
                 let line_text = &segment.text;
                 let segment_style = tags
                     .reset
                     .as_deref()
                     .and_then(|name| reset_styles.iter().find(|s| s.name == name))
                     .or(style);
-
-                // Apply transform animations if present
-                let event_start_cs = event.start_time_cs().unwrap_or(0);
-                let default_colors = (
-                    defaults.primary_color,
-                    defaults.secondary_color,
-                    defaults.outline_color,
-                    defaults.back_color,
-                );
-                self.apply_transform_animations(
-                    &mut tags,
-                    event_start_cs,
-                    event.end_time_cs().unwrap_or(u32::MAX),
-                    time_cs,
-                    default_colors,
-                    defaults.font_size_base,
-                );
 
                 // Shape the text first to get dimensions for proper alignment
                 // Get base font size and scale factors

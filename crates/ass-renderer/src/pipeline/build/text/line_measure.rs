@@ -22,7 +22,7 @@ impl LineMeasure {
 }
 
 impl super::super::SoftwarePipeline {
-    /// Measure `segments` before `\t` animations: shaped text scaled by
+    /// Measure `segments` (with `\t` animations applied): shaped text scaled by
     /// `\fscx` (its ascent and descent already include `\fscy`), and
     /// drawings by their own metrics.
     pub(super) fn measure_line(
