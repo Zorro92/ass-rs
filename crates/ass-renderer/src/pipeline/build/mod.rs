@@ -16,6 +16,7 @@ mod run;
 mod scale;
 mod stacking;
 mod style;
+mod style_numbers;
 mod text;
 mod transition;
 use stacking::Stacking;

@@ -15,9 +15,6 @@ impl super::super::SoftwarePipeline {
     ) -> TextDefaults<'a> {
         // Get base style properties
         let default_font_name = style.map(|s| s.fontname.as_ref()).unwrap_or("Arial");
-        let default_font_size_base = style
-            .map(|s| s.fontsize.parse::<f32>().unwrap_or(48.0))
-            .unwrap_or(48.0);
         let flag = |field: fn(&OwnedStyle) -> &str| style.is_some_and(|s| style_flag(field(s)));
         let default_weight = if flag(|s| &s.bold) { BOLD } else { REGULAR };
         let default_italic = flag(|s| &s.italic);
@@ -38,33 +35,12 @@ impl super::super::SoftwarePipeline {
             .map(|s| Self::parse_ass_color(&s.back_colour))
             .unwrap_or([0, 0, 0, 128]);
 
-        // Style border and shadow in script units; the effects builder scales
-        // them per axis (see `border_scale`).
-        let default_outline = style
-            .map(|s| s.outline.parse::<f32>().unwrap_or(2.0))
-            .unwrap_or(2.0);
-        let default_shadow = style
-            .map(|s| s.shadow.parse::<f32>().unwrap_or(2.0))
-            .unwrap_or(2.0);
-        let default_scale_x = style
-            .map(|s| s.scale_x.parse::<f32>().unwrap_or(100.0))
-            .unwrap_or(100.0);
-        let default_scale_y = style
-            .map(|s| s.scale_y.parse::<f32>().unwrap_or(100.0))
-            .unwrap_or(100.0);
-        let default_spacing = style
-            .map(|s| s.spacing.parse::<f32>().unwrap_or(0.0))
-            .unwrap_or(0.0);
-        let default_angle = style
-            .map(|s| s.angle.trim().parse::<f32>().unwrap_or(0.0))
-            .unwrap_or(0.0);
-        let default_alignment = style
-            .map(|s| s.alignment.parse::<u8>().unwrap_or(2))
-            .unwrap_or(2);
+        let (scale_x, scale_y) = style.map_or((100.0, 100.0), OwnedStyle::scale);
+        let length = |field: fn(&OwnedStyle) -> f32, without| style.map_or(without, field);
 
         TextDefaults {
             font_name: default_font_name,
-            font_size_base: default_font_size_base,
+            font_size_base: length(OwnedStyle::font_size, 48.0),
             weight: default_weight,
             italic: default_italic,
             underline: default_underline,
@@ -73,13 +49,13 @@ impl super::super::SoftwarePipeline {
             secondary_color: default_secondary_color,
             outline_color: default_outline_color,
             back_color: default_back_color,
-            outline: default_outline,
-            shadow: default_shadow,
-            scale_x: default_scale_x,
-            scale_y: default_scale_y,
-            spacing: default_spacing,
-            alignment: default_alignment,
-            angle: default_angle,
+            outline: length(OwnedStyle::border_width, 2.0),
+            shadow: length(OwnedStyle::shadow_offset, 2.0),
+            scale_x,
+            scale_y,
+            spacing: length(OwnedStyle::letter_spacing, 0.0),
+            alignment: style.map_or(2, OwnedStyle::numpad_alignment),
+            angle: length(OwnedStyle::rotation, 0.0),
             kerning: self.kerning,
             language: self.language,
         }

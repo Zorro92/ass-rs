@@ -16,6 +16,7 @@ use crate::renderer::RenderContext;
 /// event. Borrows the run's resolved style for its zero-copy font name.
 pub(in super::super) struct TextDefaults<'a> {
     pub(super) font_name: &'a str,
+    /// The style's font size in script pixels, which can be below zero.
     pub(super) font_size_base: f32,
     /// Font weight: 400, or 700 for a bold style.
     pub(super) weight: u16,
@@ -26,6 +27,8 @@ pub(in super::super) struct TextDefaults<'a> {
     pub(super) secondary_color: [u8; 4],
     pub(super) outline_color: [u8; 4],
     pub(super) back_color: [u8; 4],
+    /// Border width and shadow offset in script pixels, which are scaled per
+    /// axis later (see `border_scale`).
     pub(super) outline: f32,
     pub(super) shadow: f32,
     pub(super) scale_x: f32,

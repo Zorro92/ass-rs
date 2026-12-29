@@ -38,7 +38,7 @@ impl<'a> RunFont<'a> {
         let drawn_spacing = to_64ths(spacing * scale_x / 100.0);
         Self {
             family: tags.font.name.as_deref().unwrap_or(defaults.font_name),
-            size: tags.font.size.unwrap_or(defaults.font_size_base)
+            size: tags.font.size.unwrap_or(defaults.font_size_base).abs()
                 * screen_scale.1
                 * (scale_y / 100.0),
             style: ShapeStyle {
