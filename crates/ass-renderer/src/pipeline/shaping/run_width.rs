@@ -1,7 +1,7 @@
-//! The width of a shaped run in its line: its glyph advances and letter
+//! The layout of a shaped run in its line: its glyph advances and letter
 //! spacing, stretched by `\fscx`.
 
-use super::ShapedText;
+use super::{ShapedGlyph, ShapedText};
 
 /// How much wider than its shaped glyphs a run is drawn. `\fscy` is part of
 /// the font size a run is shaped at, which scales both axes, so the width
@@ -23,6 +23,20 @@ impl ShapedText {
     pub fn spaced_width(&self, spacing: f32) -> f32 {
         let clusters = self.glyphs.chunk_by(|a, b| a.cluster == b.cluster).count();
         self.width + spacing * clusters as f32
+    }
+
+    /// The glyphs with their x positions once `spacing` is put between the
+    /// characters (the glyphs of a cluster stay together).
+    pub fn spaced_glyphs(&self, spacing: f32) -> impl Iterator<Item = (&ShapedGlyph, f32)> {
+        self.glyphs
+            .chunk_by(|a, b| a.cluster == b.cluster)
+            .enumerate()
+            .flat_map(move |(index, cluster)| {
+                let shift = spacing * index as f32;
+                cluster
+                    .iter()
+                    .map(move |glyph| (glyph, glyph.x_position + shift))
+            })
     }
 }
 

@@ -1,9 +1,9 @@
 //! Per-run text effects for the software pipeline: formatting, outline/shadow/
 //! blur/opaque-box, rotation, shear, scale and clip.
 
-use super::super::OwnedStyle;
+use super::border::RunBorder;
 use super::clip::clip_effect;
-use super::types::{EffectColors, RunCtx, TextDefaults};
+use super::types::{RunCtx, TextDefaults};
 use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
 
 impl super::super::SoftwarePipeline {
@@ -13,19 +13,14 @@ impl super::super::SoftwarePipeline {
         &self,
         layer: &mut TextData,
         tags: &ProcessedTags,
-        colors: EffectColors,
+        border: &RunBorder,
         ctx: &RunCtx,
         defaults: &TextDefaults,
-        style: Option<&OwnedStyle>,
     ) {
         let scale_x = ctx.scale_x;
         let scale_y = ctx.scale_y;
-        let default_outline = defaults.outline;
-        let default_shadow = defaults.shadow;
         let default_scale_x = defaults.scale_x;
         let default_scale_y = defaults.scale_y;
-        let outline_color = colors.outline_color;
-        let shadow_color = colors.shadow_color;
 
         // Get formatting with inheritance from style
         let bold = tags.formatting.bold.unwrap_or(defaults.bold);
@@ -47,57 +42,28 @@ impl super::super::SoftwarePipeline {
             layer.effects.push(TextEffect::Strikethrough);
         }
 
-        // Border and shadow widths are script values scaled per axis by
-        // libass's border scale: frame/PlayRes with ScaledBorderAndShadow,
-        // frame/layout resolution without it.
-        let (border_scale_x, border_scale_y) = self.border_scale(ctx.context);
-        let outline_width_x = tags
-            .formatting
-            .border_x
-            .or(tags.formatting.border)
-            .unwrap_or(default_outline)
-            * border_scale_x;
-        let outline_width_y = tags
-            .formatting
-            .border_y
-            .or(tags.formatting.border)
-            .unwrap_or(default_outline)
-            * border_scale_y;
-        let border_style = style
-            .and_then(|s| s.border_style.trim().parse::<u8>().ok())
-            .unwrap_or(1);
-        if border_style == 3 {
+        let (outline_width_x, outline_width_y) = border.width;
+        if border.boxed {
             // BorderStyle 3: opaque box behind the text in the outline colour,
             // padded per-axis (\xbord/\ybord).
             layer.effects.push(TextEffect::OpaqueBox {
-                color: outline_color,
+                color: border.outline_color,
                 padding_x: outline_width_x,
                 padding_y: outline_width_y,
             });
         } else if outline_width_x > 0.0 || outline_width_y > 0.0 {
             layer.effects.push(TextEffect::Outline {
-                color: outline_color,
+                color: border.outline_color,
                 width_x: outline_width_x,
                 width_y: outline_width_y,
             });
         }
 
-        let shadow_x = tags
-            .formatting
-            .shadow_x
-            .or(tags.formatting.shadow)
-            .unwrap_or(default_shadow)
-            * border_scale_x;
-        let shadow_y = tags
-            .formatting
-            .shadow_y
-            .or(tags.formatting.shadow)
-            .unwrap_or(default_shadow)
-            * border_scale_y;
+        let (shadow_x, shadow_y) = border.shadow;
         if shadow_x != 0.0 || shadow_y != 0.0 {
             // libass offsets the shadow by the full (scaled) \shad distance.
             layer.effects.push(TextEffect::Shadow {
-                color: shadow_color,
+                color: border.shadow_color,
                 x_offset: shadow_x,
                 y_offset: shadow_y,
             });

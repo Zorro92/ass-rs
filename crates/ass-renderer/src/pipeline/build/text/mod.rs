@@ -17,6 +17,7 @@ use crate::pipeline::{
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
 
+mod border;
 mod clip;
 mod colors;
 mod defaults;
@@ -36,7 +37,7 @@ use line_measure::LineMeasure;
 use rotation_origin::{set_default_rotation_origin, EventBox};
 use run_font::RunFont;
 use trim::trim_spaces;
-use types::{EffectColors, LineLayout, Pen, RunCtx};
+use types::{LineLayout, Pen, RunCtx};
 
 impl super::SoftwarePipeline {
     pub(super) fn process_text_segments(
@@ -241,17 +242,14 @@ impl super::SoftwarePipeline {
 
                 // Add effects (formatting, outline/shadow/blur/opaque-box, rotation,
                 // shear, scale, clip).
-                self.push_text_effects(
-                    &mut layer,
+                let border = self.run_border(
                     &tags,
-                    EffectColors {
-                        outline_color,
-                        shadow_color,
-                    },
-                    &run_ctx,
-                    &defaults,
                     segment_style,
+                    &defaults,
+                    &run_ctx,
+                    (outline_color, shadow_color),
                 );
+                self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
                 Self::fit_effects_to_drawing(&mut layer, (font_scale_x, font_scale_y));
 
                 // Handle karaoke - track per-syllable timing
