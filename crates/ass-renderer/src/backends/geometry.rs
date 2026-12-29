@@ -112,16 +112,6 @@ pub(crate) fn project_path_3d(
     pb.finish()
 }
 
-/// Screen-space shadow displacement for a local-space `(sx, sy)` offset under the
-/// layer transform's linear part — so the fill tile can be reused as the shadow.
-#[cfg(not(feature = "nostd"))]
-pub(crate) fn shadow_delta(local: Transform, sx: f32, sy: f32) -> (i32, i32) {
-    (
-        (sx * local.sx + sy * local.kx).round() as i32,
-        (sx * local.ky + sy * local.sy).round() as i32,
-    )
-}
-
 /// The smallest rectangle holding every path, or `None` without paths.
 pub(crate) fn paths_bounds(paths: &[tiny_skia::Path]) -> Option<tiny_skia::Rect> {
     paths.iter().map(tiny_skia::Path::bounds).reduce(|a, b| {

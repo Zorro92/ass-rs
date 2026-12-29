@@ -9,10 +9,10 @@ use crate::pipeline::TextData;
 use super::TextRun;
 
 impl super::super::SoftwareBackend {
-    /// Sharp shadow pass: fill the shadow silhouette (offset glyphs, plus the
-    /// stroked border so it matches libass's final-glyph silhouette). Skipped
-    /// when `\blur` or `\be` is active — the shadow is folded into the blur
-    /// temp instead.
+    /// Sharp shadow pass: fill the shadow silhouette (glyphs offset on the
+    /// screen, plus the stroked border so it matches libass's final-glyph
+    /// silhouette). Skipped when `\blur` or `\be` is active — the shadow is
+    /// folded into the blur temp instead.
     pub(super) fn draw_text_shadow(&mut self, run: &TextRun) {
         if !run.blurred() {
             if let Some((color, x_offset, y_offset)) = run.shadow_info {
@@ -21,7 +21,7 @@ impl super::super::SoftwareBackend {
                 shadow_paint.anti_alias = true;
                 shadow_paint.blend_mode = tiny_skia::BlendMode::SourceOver;
 
-                let shadow_transform = run.base_transform.pre_translate(x_offset, y_offset);
+                let shadow_transform = run.base_transform.post_translate(x_offset, y_offset);
 
                 if let Some(merged) = merge_transformed(&run.paths, shadow_transform) {
                     // libass's shadow is the silhouette of the FINAL glyph (fill +
