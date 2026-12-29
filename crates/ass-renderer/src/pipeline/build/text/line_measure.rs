@@ -24,7 +24,8 @@ impl LineMeasure {
 impl super::super::SoftwarePipeline {
     /// Measure `segments` (with `\t` animations applied): shaped text scaled by
     /// `\fscx` (its ascent and descent already include `\fscy`), and
-    /// drawings by their own metrics.
+    /// drawings by their own metrics. A line with no text (an empty line
+    /// between newlines) is half as tall as its font, as in libass.
     pub(super) fn measure_line(
         &mut self,
         segments: &[TextSegment],
@@ -58,6 +59,10 @@ impl super::super::SoftwarePipeline {
                     shaped.height - shaped.baseline,
                 );
             }
+        }
+        if segments.iter().all(|seg| seg.text.is_empty()) {
+            measure.ascent *= 0.5;
+            measure.descent *= 0.5;
         }
         measure
     }

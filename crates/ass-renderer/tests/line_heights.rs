@@ -71,3 +71,38 @@ fn lines_are_measured_after_t_animations() {
     let fixed = ink_rows(&render(r"{\an1\pos(100,300)\fs80}I"));
     assert_eq!(animated, fixed);
 }
+
+#[test]
+fn an_empty_line_is_half_a_line_high() {
+    let one = ink_rows(&render(r"{\an7\pos(100,50)}I\NI"));
+    let two = ink_rows(&render(r"{\an7\pos(100,50)}I\N\NI"));
+    assert_eq!(two.0, one.0);
+    assert!(
+        (19..=21).contains(&(two.1 - one.1)),
+        "the empty line added {} px, expected half a font size",
+        two.1 - one.1
+    );
+}
+
+#[test]
+fn a_leading_empty_line_counts_and_a_trailing_newline_does_not() {
+    let plain = ink_rows(&render(r"{\an7\pos(100,50)}I"));
+    let leading = ink_rows(&render(r"{\an7\pos(100,50)}\NI"));
+    let trailing = ink_rows(&render(r"{\an7\pos(100,50)}I\N"));
+    assert!(
+        (19..=21).contains(&(leading.0 - plain.0)),
+        "{leading:?} vs {plain:?}"
+    );
+    assert_eq!(trailing, plain);
+}
+
+#[test]
+fn an_empty_line_takes_the_size_of_the_newline_ending_it() {
+    let one = ink_rows(&render(r"{\an7\pos(100,50)}I\NI"));
+    let two = ink_rows(&render(r"{\an7\pos(100,50)}I\N{\fs80}\N{\fs40}I"));
+    assert!(
+        (39..=41).contains(&(two.1 - one.1)),
+        "the empty line added {} px, expected half of size 80",
+        two.1 - one.1
+    );
+}
