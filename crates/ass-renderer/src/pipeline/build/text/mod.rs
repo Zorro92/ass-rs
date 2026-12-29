@@ -177,9 +177,6 @@ impl super::SoftwarePipeline {
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0;
 
                 let drawing = self.drawing_shape(&segment, defaults.scale(), (scale_x, scale_y));
-                if drawing.is_none() && segment.is_drawing() {
-                    continue;
-                }
                 let shaped = match &drawing {
                     Some(shape) => shape.shaped(),
                     None => font.shape_run(&segment, &self.fonts)?,

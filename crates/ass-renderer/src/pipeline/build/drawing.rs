@@ -7,11 +7,9 @@ use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use tiny_skia::Path;
-
 use crate::cache::DrawingCacheKey;
 use crate::pipeline::{
-    drawing::{process_drawing_commands, ClipShape, DrawingShape},
+    drawing::{ClipShape, DrawingOutline, DrawingShape},
     tag_processor::ProcessedTags,
     text_segmenter::TextSegment,
     TextData, TextEffect,
@@ -20,7 +18,7 @@ use crate::pipeline::{
 impl super::SoftwarePipeline {
     /// The drawing of a `run` in `\p` mode, scaled by its `\fscx`/`\fscy`, or
     /// else its style's (`style_scale`, in percent), and the PlayRes-to-frame
-    /// `screen_scale`. `None` for a text run or a drawing with nothing to draw.
+    /// `screen_scale`. `None` for a text run.
     pub(super) fn drawing_shape(
         &mut self,
         run: &TextSegment,
@@ -29,14 +27,14 @@ impl super::SoftwarePipeline {
     ) -> Option<DrawingShape> {
         let tags = &run.tags;
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
-        let outline = self.drawing_outline(&run.text)?;
-        DrawingShape::new(
+        let outline = self.drawing_outline(&run.text);
+        Some(DrawingShape::new(
             &outline,
             level,
             screen_scale.0 * tags.font.scale_x.unwrap_or(style_scale.0) / 100.0,
             screen_scale.1 * tags.font.scale_y.unwrap_or(style_scale.1) / 100.0,
             tags.baseline_offset.unwrap_or(0.0),
-        )
+        ))
     }
 
     /// The shape of the event's `\clip`/`\iclip` drawing, scaled by the
@@ -49,7 +47,7 @@ impl super::SoftwarePipeline {
         let clip = tags.clip_drawing.as_ref()?;
         let outline = self.drawing_outline(&clip.commands);
         Some(Arc::new(ClipShape::new(
-            outline,
+            outline.path,
             clip.level,
             screen_scale,
             clip.inverse,
@@ -57,16 +55,16 @@ impl super::SoftwarePipeline {
     }
 
     /// The outline of a drawing's `commands` in drawing units, kept between
-    /// frames. `None` when there is nothing to draw.
-    fn drawing_outline(&mut self, commands: &str) -> Option<Path> {
+    /// frames.
+    fn drawing_outline(&mut self, commands: &str) -> DrawingOutline {
         let key = DrawingCacheKey {
             commands: commands.to_owned(),
         };
-        if let Some(cached) = self.cache.get_drawing_path(&key) {
+        if let Some(cached) = self.cache.get_drawing(&key) {
             return cached;
         }
-        let outline = process_drawing_commands(commands).ok().flatten();
-        self.cache.store_drawing_path(key, outline.clone());
+        let outline = DrawingOutline::parse(commands);
+        self.cache.store_drawing(key, outline.clone());
         outline
     }
 

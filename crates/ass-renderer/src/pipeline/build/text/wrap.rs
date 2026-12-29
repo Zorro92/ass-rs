@@ -10,6 +10,7 @@ use std::{collections::BTreeMap, vec::Vec};
 use super::line_breaks::{wrapped_starts, Cell, CellKind};
 use super::run_font::RunFont;
 use super::types::TextDefaults;
+use crate::pipeline::drawing::DrawingShape;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::ShapedGlyph;
 use crate::pipeline::text_segmenter::TextSegment;
@@ -112,8 +113,7 @@ impl super::super::SoftwarePipeline {
         for (index, run) in runs.iter().enumerate() {
             if run.is_drawing() {
                 let shape = self.drawing_shape(run, defaults.scale(), screen_scale);
-                let ink = shape.as_ref().map(|shape| shape.path.bounds());
-                let ink = ink.map_or((0.0, 0.0), |ink| (ink.left(), ink.right()));
+                let ink = shape.as_ref().map_or((0.0, 0.0), DrawingShape::ink);
                 row.push(CellKind::Letter, ink, (index, run.text.len()));
                 row.pen += units(shape.map_or(0.0, |shape| shape.advance));
                 continue;

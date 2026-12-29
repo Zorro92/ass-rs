@@ -14,14 +14,17 @@ use std::{sync::Arc, vec::Vec};
 
 use tiny_skia::{Path, PathSegment, Point, Transform};
 
+use super::clip_shape::level_unit;
+use super::DrawingOutline;
 use crate::pipeline::shaping::ShapedText;
 use crate::utils::to_64ths;
 
 /// A drawing ready to render in place of a run's shaped glyphs.
 #[derive(Clone, Debug)]
 pub struct DrawingShape {
-    /// Outline in screen pixels, with x from the pen and y from the baseline.
-    pub path: Path,
+    /// Outline in screen pixels, with x from the pen and y from the baseline,
+    /// or `None` for a drawing that only takes up room.
+    pub path: Option<Path>,
     /// Horizontal advance: the scaled bounding-box width.
     pub advance: f32,
     /// Height above the baseline.
@@ -34,39 +37,32 @@ pub struct DrawingShape {
 
 impl DrawingShape {
     /// Lay out `outline` (in drawing units) at `\p` level `level`, scaled by
-    /// `scale_x`/`scale_y` and lowered by `pbo` drawing units. `None` when the
-    /// outline has no area to place.
+    /// `scale_x`/`scale_y` and lowered by `pbo` drawing units.
     #[must_use]
-    pub fn new(outline: &Path, level: u8, scale_x: f32, scale_y: f32, pbo: f32) -> Option<Self> {
-        let unit = 0.5_f32.powi(i32::from(level.max(1)) - 1);
+    pub fn new(outline: &DrawingOutline, level: u8, scale_x: f32, scale_y: f32, pbo: f32) -> Self {
+        let unit = level_unit(i32::from(level));
         let (sx, sy) = (scale_x * unit, scale_y * unit);
-        let bounds = outline.bounds();
+        let bounds = outline.bounds;
         let ascent_units = bounds.height() - pbo;
-        let path = outline.clone().transform(Transform::from_row(
-            sx,
-            0.0,
-            0.0,
-            sy,
-            0.0,
-            -ascent_units * sy,
-        ))?;
-        Some(Self::placed(
-            path,
+        let place = Transform::from_row(sx, 0.0, 0.0, sy, 0.0, -ascent_units * sy);
+        let path = outline.path.clone();
+        Self::placed(
+            path.and_then(|path| path.transform(place)),
             to_64ths(bounds.width() * sx),
             to_64ths(ascent_units * sy),
             to_64ths(pbo * sy),
-        ))
+        )
     }
 
     /// A drawing whose outline `path` is already in place: in screen pixels,
     /// with x from the pen and y from the baseline.
     #[must_use]
-    pub fn placed(path: Path, advance: f32, ascent: f32, descent: f32) -> Self {
+    pub fn placed(path: Option<Path>, advance: f32, ascent: f32, descent: f32) -> Self {
         Self {
             advance,
             ascent,
             descent,
-            key: outline_key(&path),
+            key: path.as_ref().map_or_else(|| Arc::from([]), outline_key),
             path,
         }
     }
@@ -74,7 +70,7 @@ impl DrawingShape {
     /// The run metrics the layout and the backend read in place of shaping.
     #[must_use]
     pub fn shaped(&self) -> ShapedText {
-        let ink = self.path.bounds();
+        let (ink_min, ink_max) = self.ink();
         ShapedText {
             glyphs: Vec::new(),
             width: self.advance,
@@ -83,9 +79,15 @@ impl DrawingShape {
             font_size: self.ascent + self.descent,
             ascent: self.ascent,
             descent: -self.descent,
-            ink_min: ink.left(),
-            ink_max: ink.right(),
+            ink_min,
+            ink_max,
         }
+    }
+
+    /// Left and right edge of what is drawn, from the pen.
+    pub(crate) fn ink(&self) -> (f32, f32) {
+        let bounds = self.path.as_ref().map(Path::bounds);
+        bounds.map_or((0.0, 0.0), |bounds| (bounds.left(), bounds.right()))
     }
 }
 

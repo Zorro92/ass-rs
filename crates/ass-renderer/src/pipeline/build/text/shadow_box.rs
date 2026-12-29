@@ -73,7 +73,7 @@ impl ShadowBox {
             return None;
         }
         let outline = PathBuilder::from_rect(Rect::from_xywh(0.0, 0.0, width, height)?);
-        let shape = DrawingShape::placed(outline, width, 0.0, height);
+        let shape = DrawingShape::placed(Some(outline), width, 0.0, height);
         Some(TextData::of_shape(
             shape,
             self.color,

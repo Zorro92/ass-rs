@@ -104,7 +104,7 @@ impl super::SoftwareBackend {
         shaped: &ShapedText,
     ) -> Result<Option<PlacedOutline>, RenderError> {
         match &data.drawing {
-            Some(shape) => Ok(Some(drawn_outline(shape))),
+            Some(shape) => Ok(drawn_outline(shape)),
             None => self.glyph_renderer.first_outline(
                 shaped,
                 self.fonts.database(),
@@ -129,7 +129,7 @@ impl super::SoftwareBackend {
             return Ok(masks);
         }
         let glyphs = match &data.drawing {
-            Some(shape) => vec![drawn_outline(shape)],
+            Some(shape) => drawn_outline(shape).into_iter().collect(),
             None => self.glyph_renderer.outlines(
                 shaped,
                 self.fonts.database(),
@@ -167,12 +167,11 @@ impl super::SoftwareBackend {
     }
 }
 
-/// A drawing as the one glyph of its run.
-fn drawn_outline(shape: &DrawingShape) -> PlacedOutline {
-    PlacedOutline {
-        path: shape.path.clone(),
-        pen: Point::zero(),
-    }
+/// A drawing as the one glyph of its run, or `None` when it draws nothing.
+fn drawn_outline(shape: &DrawingShape) -> Option<PlacedOutline> {
+    let path = shape.path.clone()?;
+    let pen = Point::zero();
+    Some(PlacedOutline { path, pen })
 }
 
 /// A run's `mask` in one colour, with the run's anchor in `pixel`.

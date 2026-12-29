@@ -40,6 +40,12 @@ pub(super) fn take_int(text: &str) -> Option<(i32, &str)> {
 /// C `atof` for decimal numbers: leading whitespace, then the longest number
 /// the text starts with; 0 when there is none.
 pub(crate) fn c_atof(text: &str) -> f64 {
+    take_float(text).map_or(0.0, |(value, _)| value)
+}
+
+/// The number that `text` starts with, read like [`c_atof`], and what follows
+/// it. `None` without a digit.
+pub(crate) fn take_float(text: &str) -> Option<(f64, &str)> {
     let text = text.trim_start();
     let digits_from = |start: usize| {
         let digits = text.as_bytes()[start..].iter();
@@ -49,13 +55,17 @@ pub(crate) fn c_atof(text: &str) -> f64 {
     if text[end..].starts_with('.') {
         end = digits_from(end + 1);
     }
+    if !text[..end].contains(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
     if text[end..].starts_with(['e', 'E']) {
         let power = end + 1 + usize::from(text[end + 1..].starts_with(['+', '-']));
         if digits_from(power) > power {
             end = digits_from(power);
         }
     }
-    text[..end].parse().unwrap_or(0.0)
+    let value = text[..end].parse().ok()?;
+    Some((value, &text[end..]))
 }
 
 /// Cut a number to an `i32` as libass does: one out of range, too large ones

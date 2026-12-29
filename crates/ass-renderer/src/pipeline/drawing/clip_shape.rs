@@ -45,7 +45,7 @@ impl ClipShape {
 /// The size of a drawing unit at `level`, `1 / 2^(level - 1)`. libass shifts a
 /// 32-bit integer for it, so levels like 0 overflow and shrink the drawing to
 /// nothing.
-fn level_unit(level: i32) -> f32 {
+pub(super) fn level_unit(level: i32) -> f32 {
     let divisor = 1_i32.wrapping_shl(level.wrapping_sub(1) as u32);
     if divisor > 0 {
         1.0 / divisor as f32

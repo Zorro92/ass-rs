@@ -1,7 +1,7 @@
 //! Caching system for expensive operations
 
+use crate::pipeline::drawing::DrawingOutline;
 use crate::pipeline::shaping::ShapedText;
-use tiny_skia::Path;
 
 #[cfg(not(feature = "nostd"))]
 use std::collections::HashMap;
@@ -42,7 +42,7 @@ pub struct RenderCache {
     max_shaped_entries: usize,
 
     /// Cache for drawing paths
-    drawing_path_cache: HashMap<DrawingCacheKey, Option<Path>>,
+    drawing_cache: HashMap<DrawingCacheKey, DrawingOutline>,
     max_drawing_entries: usize,
 
     /// Cache statistics
@@ -70,7 +70,7 @@ impl RenderCache {
         Self {
             shaped_text_cache: HashMap::new(),
             max_shaped_entries: 1000,
-            drawing_path_cache: HashMap::new(),
+            drawing_cache: HashMap::new(),
             max_drawing_entries: 500,
             stats: CacheStats::default(),
         }
@@ -81,7 +81,7 @@ impl RenderCache {
         Self {
             shaped_text_cache: HashMap::new(),
             max_shaped_entries: max_shaped,
-            drawing_path_cache: HashMap::new(),
+            drawing_cache: HashMap::new(),
             max_drawing_entries: max_drawing,
             stats: CacheStats::default(),
         }
@@ -114,34 +114,34 @@ impl RenderCache {
         arc_shaped
     }
 
-    /// Get drawing path from cache
-    pub fn get_drawing_path(&mut self, key: &DrawingCacheKey) -> Option<Option<Path>> {
-        if let Some(path) = self.drawing_path_cache.get(key) {
+    /// Get a drawing's outline from cache
+    pub fn get_drawing(&mut self, key: &DrawingCacheKey) -> Option<DrawingOutline> {
+        if let Some(outline) = self.drawing_cache.get(key) {
             self.stats.drawing_hits += 1;
-            Some(path.clone())
+            Some(outline.clone())
         } else {
             self.stats.drawing_misses += 1;
             None
         }
     }
 
-    /// Store drawing path in cache
-    pub fn store_drawing_path(&mut self, key: DrawingCacheKey, path: Option<Path>) {
+    /// Store a drawing's outline in cache
+    pub fn store_drawing(&mut self, key: DrawingCacheKey, outline: DrawingOutline) {
         // Evict if at capacity
-        if self.drawing_path_cache.len() >= self.max_drawing_entries {
-            if let Some(first_key) = self.drawing_path_cache.keys().next().cloned() {
-                self.drawing_path_cache.remove(&first_key);
+        if self.drawing_cache.len() >= self.max_drawing_entries {
+            if let Some(first_key) = self.drawing_cache.keys().next().cloned() {
+                self.drawing_cache.remove(&first_key);
                 self.stats.evictions += 1;
             }
         }
 
-        self.drawing_path_cache.insert(key, path);
+        self.drawing_cache.insert(key, outline);
     }
 
     /// Clear all caches
     pub fn clear(&mut self) {
         self.shaped_text_cache.clear();
-        self.drawing_path_cache.clear();
+        self.drawing_cache.clear();
         self.stats = CacheStats::default();
     }
 
@@ -180,7 +180,7 @@ impl RenderCache {
         #[cfg(not(feature = "nostd"))]
         eprintln!(
             "Drawing Cache: {} entries, {:.1}% hit rate ({}/{} hits)",
-            self.drawing_path_cache.len(),
+            self.drawing_cache.len(),
             drawing_ratio * 100.0,
             self.stats.drawing_hits,
             self.stats.drawing_hits + self.stats.drawing_misses

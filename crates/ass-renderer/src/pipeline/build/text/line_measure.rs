@@ -36,10 +36,8 @@ impl super::super::SoftwarePipeline {
     ) -> LineMeasure {
         let mut measure = LineMeasure::default();
         for seg in segments {
-            if seg.is_drawing() {
-                if let Some(shape) = self.drawing_shape(seg, defaults.scale(), screen_scale) {
-                    measure.add_run(shape.advance, shape.ascent, shape.descent);
-                }
+            if let Some(shape) = self.drawing_shape(seg, defaults.scale(), screen_scale) {
+                measure.add_run(shape.advance, shape.ascent, shape.descent);
                 continue;
             }
             let font = RunFont::resolve(&seg.tags, defaults, screen_scale);
