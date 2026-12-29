@@ -67,7 +67,7 @@ impl super::super::SoftwarePipeline {
         let (spacing, sx) = (font.spacing, font.stretch);
         let measure = |s: &str| -> (f32, f32, f32) {
             // (advance, ink_min, ink_max)
-            font.shape(s, &self.font_database)
+            font.shape(s, &self.fonts)
                 .map_or((0.0, 0.0, 0.0), |sh| (sh.width, sh.ink_min, sh.ink_max))
         };
         let word_m: Vec<(f32, f32, f32)> = words.iter().map(|w| measure(w)).collect();

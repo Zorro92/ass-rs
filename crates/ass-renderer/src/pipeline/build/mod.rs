@@ -5,10 +5,9 @@ use alloc::string::String;
 #[cfg(not(feature = "nostd"))]
 use std::string::String;
 
-use ahash::AHashMap;
-use fontdb::Database as FontDatabase;
-
+use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::GlyphRenderer;
+use ahash::AHashMap;
 
 mod animation;
 mod animation_final;
@@ -27,8 +26,8 @@ pub(crate) use transition::is_transition_effect;
 
 /// Software rendering pipeline with proper style inheritance
 pub struct SoftwarePipeline {
-    /// Font database for text rendering
-    font_database: FontDatabase,
+    /// Fonts of the last [`RenderContext`](crate::renderer::RenderContext)
+    fonts: FontSet,
     /// Glyph renderer
     #[allow(dead_code)] // Glyph rendering component - used in future rendering features
     glyph_renderer: GlyphRenderer,
@@ -64,11 +63,8 @@ impl Default for SoftwarePipeline {
 impl SoftwarePipeline {
     /// Create a new fixed software pipeline
     pub fn new() -> Self {
-        let mut font_database = FontDatabase::new();
-        font_database.load_system_fonts();
-
         Self {
-            font_database,
+            fonts: FontSet::system(),
             glyph_renderer: GlyphRenderer::new(),
             stacking: Stacking::default(),
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
@@ -85,11 +81,8 @@ impl SoftwarePipeline {
 
     /// Create with specific dimensions
     pub fn with_dimensions(width: f32, height: f32) -> Self {
-        let mut font_database = FontDatabase::new();
-        font_database.load_system_fonts();
-
         Self {
-            font_database,
+            fonts: FontSet::system(),
             glyph_renderer: GlyphRenderer::new(),
             stacking: Stacking::default(),
             cache: crate::cache::RenderCache::with_limits(5000, 2000),

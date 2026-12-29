@@ -218,7 +218,7 @@ impl super::SoftwarePipeline {
                 }
                 let shaped = match &drawing {
                     Some(shape) => shape.shaped(),
-                    None => font.shape(line_text, &self.font_database)?,
+                    None => font.shape(line_text, &self.fonts)?,
                 };
 
                 // Calculate position for this segment

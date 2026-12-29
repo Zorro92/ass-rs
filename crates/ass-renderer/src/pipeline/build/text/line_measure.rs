@@ -49,7 +49,7 @@ impl super::super::SoftwarePipeline {
                 continue;
             }
             let font = RunFont::resolve(&seg.tags, defaults, screen_scale);
-            if let Ok(shaped) = font.shape(&seg.text, &self.font_database) {
+            if let Ok(shaped) = font.shape(&seg.text, &self.fonts) {
                 measure.add_run(
                     font.width(&shaped),
                     shaped.baseline,

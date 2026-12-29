@@ -2,9 +2,8 @@
 //! tags and the event's defaults. Wrapping, measuring and layout all use it,
 //! so they agree on a run's size.
 
-use fontdb::Database as FontDatabase;
-
 use super::types::TextDefaults;
+use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::{run_stretch, shape_text_cached, ShapeStyle, ShapedText};
 use crate::pipeline::tag_processor::ProcessedTags;
 use crate::utils::RenderError;
@@ -55,11 +54,7 @@ impl<'a> RunFont<'a> {
     }
 
     /// Shape `text` with this font.
-    pub(super) fn shape(
-        &self,
-        text: &str,
-        fonts: &FontDatabase,
-    ) -> Result<ShapedText, RenderError> {
+    pub(super) fn shape(&self, text: &str, fonts: &FontSet) -> Result<ShapedText, RenderError> {
         shape_text_cached(text, self.family, self.size, self.style, fonts)
     }
 

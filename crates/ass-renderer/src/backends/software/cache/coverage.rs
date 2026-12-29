@@ -72,7 +72,9 @@ impl super::super::SoftwareBackend {
         base_transform: Transform,
         baseline_y: f32,
     ) -> bool {
-        let Some(run) = super::run_key::coverage_key(data, base_transform, baseline_y) else {
+        let fonts = self.fonts.id();
+        let Some(run) = super::run_key::coverage_key(fonts, data, base_transform, baseline_y)
+        else {
             return false;
         };
         let frame = (self.pixmap.width(), self.pixmap.height());
@@ -98,7 +100,9 @@ impl super::super::SoftwareBackend {
         base_transform: Transform,
         baseline_y: f32,
     ) -> bool {
-        let Some(run) = super::run_key::coverage_key(data, base_transform, baseline_y) else {
+        let fonts = self.fonts.id();
+        let Some(run) = super::run_key::coverage_key(fonts, data, base_transform, baseline_y)
+        else {
             return false;
         };
 

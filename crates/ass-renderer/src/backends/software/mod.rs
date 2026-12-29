@@ -1,11 +1,12 @@
 //! Software (CPU) rendering backend using tiny-skia
 
 #[cfg(feature = "nostd")]
-use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, format, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{boxed::Box, sync::Arc, vec::Vec};
+use std::{boxed::Box, vec::Vec};
 
 use crate::backends::{BackendFeature, BackendType, RenderBackend};
+use crate::pipeline::font_set::FontSet;
 use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline};
 use crate::renderer::RenderContext;
 use crate::utils::{DirtyRegion, RenderError};
@@ -26,7 +27,8 @@ use dirty::{clear_region, crop_pixmap};
 /// Software rendering backend using tiny-skia
 pub struct SoftwareBackend {
     pixmap: Pixmap,
-    font_database: Arc<fontdb::Database>,
+    /// Fonts of the last context drawn with
+    fonts: FontSet,
     glyph_renderer: crate::pipeline::shaping::GlyphRenderer,
     /// Reused scratch pixmap into which a vector-path layer is rendered when
     /// collecting a bitmap list (`render_to_bitmaps`), then cropped to a tile.
@@ -42,21 +44,13 @@ impl SoftwareBackend {
         let pixmap =
             Pixmap::new(context.width(), context.height()).ok_or(RenderError::InvalidDimensions)?;
 
-        // Share the process-wide, lazily-loaded system font database. A fresh
-        // backend is built every frame, so re-scanning system fonts here (the old
-        // behaviour) dominated frame time; cloning the shared Arc is ~free.
-        #[cfg(not(feature = "nostd"))]
-        let font_database = crate::pipeline::font_loader::shared_system_fonts();
-        #[cfg(feature = "nostd")]
-        let font_database = Arc::new(fontdb::Database::new());
-
         #[cfg(not(feature = "nostd"))]
         let scratch =
             Pixmap::new(context.width(), context.height()).ok_or(RenderError::InvalidDimensions)?;
 
         Ok(Self {
             pixmap,
-            font_database,
+            fonts: context.fonts().clone(),
             glyph_renderer: crate::pipeline::shaping::GlyphRenderer::new(),
             #[cfg(not(feature = "nostd"))]
             scratch,
@@ -135,11 +129,21 @@ impl SoftwareBackend {
         Ok(out)
     }
 
+    /// Draw with `fonts` from now on. Outlines are kept by font id, which
+    /// stands for another font in another set.
+    fn use_fonts(&mut self, fonts: &FontSet) {
+        if self.fonts.id() != fonts.id() {
+            self.fonts = fonts.clone();
+            self.glyph_renderer = crate::pipeline::shaping::GlyphRenderer::new();
+        }
+    }
+
     fn composite_layer(
         &mut self,
         layer: &IntermediateLayer,
-        _context: &RenderContext,
+        context: &RenderContext,
     ) -> Result<(), RenderError> {
+        self.use_fonts(context.fonts());
         match layer {
             IntermediateLayer::Raster(raster_data) => {
                 self.draw_raster_layer(raster_data)?;

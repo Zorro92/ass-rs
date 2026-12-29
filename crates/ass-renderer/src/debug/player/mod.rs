@@ -47,10 +47,7 @@ pub struct DebugPlayer {
 
 impl DebugPlayer {
     pub fn new(backend_type: BackendType, width: u32, height: u32) -> Result<Self, RenderError> {
-        let mut context = RenderContext::new(width, height);
-        context.font_database_mut().load_system_fonts();
-
-        let renderer = Renderer::new(backend_type, context)?;
+        let renderer = Renderer::new(backend_type, RenderContext::new(width, height))?;
 
         Ok(Self {
             renderer,

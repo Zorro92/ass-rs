@@ -17,6 +17,8 @@ use crate::pipeline::drawing::ClipShape;
 #[cfg(not(feature = "nostd"))]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct RunCoverageKey {
+    /// The font set that `font` is a family of.
+    pub(super) fonts: u64,
     pub(super) text: String,
     pub(super) font: String,
     pub(super) size: u32,
@@ -59,6 +61,7 @@ pub(super) struct CoverageRun {
 /// and must take the full vector path.
 #[cfg(not(feature = "nostd"))]
 pub(super) fn coverage_key(
+    fonts: u64,
     data: &crate::pipeline::TextData,
     base_transform: Transform,
     baseline_y: f32,
@@ -130,6 +133,7 @@ pub(super) fn coverage_key(
     // can be reused at any screen position / colour.
     let local = base_transform.post_translate(-data.x, -baseline_y);
     let key = RunCoverageKey {
+        fonts,
         text: data.text.clone(),
         font: data.font_family.clone(),
         size: data.font_size.to_bits(),

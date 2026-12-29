@@ -5,6 +5,7 @@ use alloc::{string::ToString, vec, vec::Vec};
 
 use core::ops::Range;
 
+use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use fontdb::Database as FontDatabase;
 use rustybuzz::Direction;
@@ -34,30 +35,30 @@ pub fn shape_text(
 }
 
 /// Shape text with style, caching the result per thread keyed by
-/// (text, font, size, style).
+/// (fonts, text, font, size, style).
 ///
 /// Avoids re-shaping the same run within a frame — the pipeline shapes for layout
 /// and the backend re-shapes for rasterization — and across frames for content
-/// whose glyphs do not change (e.g. transform-animated or karaoke text). The
-/// shaped result depends only on the font outlines, so it is valid across the
-/// pipeline's and backend's (equivalent) system-font databases.
+/// whose glyphs do not change (e.g. transform-animated or karaoke text).
 pub fn shape_text_cached(
     text: &str,
     font_family: &str,
     font_size: f32,
     style: ShapeStyle,
-    font_database: &FontDatabase,
+    fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
+    let font_database = fonts.database();
     #[cfg(not(feature = "nostd"))]
     {
         use std::cell::RefCell;
         use std::collections::HashMap;
-        // (text, font family, font size bits, style)
-        type ShapeCacheKey = (String, String, u32, ShapeStyle);
+        // (font set, text, font family, font size bits, style)
+        type ShapeCacheKey = (u64, String, String, u32, ShapeStyle);
         thread_local! {
             static CACHE: RefCell<HashMap<ShapeCacheKey, ShapedText>> = RefCell::new(HashMap::new());
         }
         let key = (
+            fonts.id(),
             text.to_string(),
             font_family.to_string(),
             font_size.to_bits(),

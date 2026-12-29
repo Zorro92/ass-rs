@@ -24,7 +24,7 @@ impl super::super::SoftwareBackend {
             shadow: run.shadow_info,
             karaoke: run.karaoke_info,
         };
-        let Some(masks) = blurred_masks(data, run, &effects) else {
+        let Some(masks) = blurred_masks(self.fonts.id(), data, run, &effects) else {
             return;
         };
         let Some(tile) = painted(&masks, effects.colours(data.color)) else {
@@ -40,15 +40,21 @@ impl super::super::SoftwareBackend {
 
 /// The run's blurred masks, from the cache or rasterized and blurred now.
 ///
-/// The masks depend only on the glyph outlines, their local transform, the
-/// blur and the border and shadow geometry, so they are cached apart from
+/// The masks depend only on the glyph outlines (of a family in the font set
+/// with id `fonts`), their local transform, the blur and the border and shadow
+/// geometry, so they are cached apart from
 /// colours and screen position; a clip is applied when the painted tile is
 /// composited. `\frx`/`\fry` runs are not cached: the key does not describe
 /// their projection.
-fn blurred_masks(data: &TextData, run: &TextRun, effects: &BlurEffects) -> Option<Rc<BlurMasks>> {
+fn blurred_masks(
+    fonts: u64,
+    data: &TextData,
+    run: &TextRun,
+    effects: &BlurEffects,
+) -> Option<Rc<BlurMasks>> {
     let local = run.base_transform.post_translate(-data.x, -run.baseline_y);
     let key = (!has_3d_rotation(data))
-        .then(|| BlurMaskKey::new(data, (run.bold, run.italic), effects, local));
+        .then(|| BlurMaskKey::new(fonts, data, (run.bold, run.italic), effects, local));
     if let Some(masks) = key.as_ref().and_then(cached_masks) {
         return Some(masks);
     }

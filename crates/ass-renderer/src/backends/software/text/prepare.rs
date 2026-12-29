@@ -59,7 +59,7 @@ impl super::super::SoftwareBackend {
                     kerning: data.kerning,
                     spaced: data.spacing != 0.0,
                 },
-                &self.font_database,
+                &self.fonts,
             )?,
         };
 
@@ -154,7 +154,7 @@ impl super::super::SoftwareBackend {
             Some(shape) => vec![shape.path.clone()],
             None => self.glyph_renderer.render_shaped_text(
                 &shaped,
-                &self.font_database,
+                self.fonts.database(),
                 data.spacing,
             )?,
         };

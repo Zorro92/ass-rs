@@ -18,8 +18,8 @@ pub(super) struct FrameCache {
 }
 
 impl FrameCache {
-    /// The key of the frame that `events` of `script` make, or `None` when it
-    /// changes with time.
+    /// The key of the frame that `events` of `script` make with `context`,
+    /// which has the script's fonts, or `None` when it changes with time.
     ///
     /// It is made from what the script says, not from where that is in
     /// memory: a script parsed anew is often at the address of the last one.
@@ -36,16 +36,12 @@ impl FrameCache {
         (context.width(), context.height()).hash(&mut hasher);
         (context.storage_res_x(), context.storage_res_y()).hash(&mut hasher);
         context.pixel_aspect_ratio().to_bits().hash(&mut hasher);
+        context.fonts().id().hash(&mut hasher);
         for section in script.sections() {
             match section {
                 Section::ScriptInfo(info) => info.hash(&mut hasher),
                 Section::Styles(styles) => styles.hash(&mut hasher),
-                Section::Fonts(fonts) => {
-                    for font in fonts {
-                        (font.filename, font.data_lines.len(), font.span).hash(&mut hasher);
-                    }
-                }
-                Section::Events(_) | Section::Graphics(_) => {}
+                Section::Events(_) | Section::Fonts(_) | Section::Graphics(_) => {}
             }
         }
         events.hash(&mut hasher);

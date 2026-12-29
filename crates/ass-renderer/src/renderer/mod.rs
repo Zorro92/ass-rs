@@ -16,6 +16,7 @@ mod frame;
 mod frame_cache;
 mod metrics;
 mod probing;
+mod script_fonts;
 mod time_index;
 
 pub use context::RenderContext;
@@ -31,6 +32,7 @@ pub struct Renderer {
     pipeline: Box<dyn Pipeline>,
     event_selector: event_selector::EventSelector,
     frame_cache: frame_cache::FrameCache,
+    script_fonts: script_fonts::ScriptFonts,
 }
 
 impl Renderer {
@@ -49,6 +51,7 @@ impl Renderer {
             pipeline,
             event_selector: event_selector::EventSelector::new(),
             frame_cache: frame_cache::FrameCache::default(),
+            script_fonts: script_fonts::ScriptFonts::default(),
         })
     }
 
@@ -65,6 +68,7 @@ impl Renderer {
             pipeline,
             event_selector: event_selector::EventSelector::new(),
             frame_cache: frame_cache::FrameCache::default(),
+            script_fonts: script_fonts::ScriptFonts::default(),
         })
     }
 
@@ -86,6 +90,16 @@ impl Renderer {
         self.context.set_playback_resolution(play_x, play_y);
     }
 
+    /// The context with the fonts embedded in the script before its own.
+    fn script_context(&mut self, script: &Script) -> RenderContext {
+        let mut context = self.context.clone();
+        let fonts = self
+            .script_fonts
+            .with_embedded(script, self.context.fonts());
+        context.set_fonts(fonts);
+        context
+    }
+
     /// Render a frame for the given script at the specified time
     pub fn render_frame(&mut self, script: &Script, time_cs: u32) -> Result<Frame, RenderError> {
         self.update_playback_resolution(script);
@@ -101,7 +115,8 @@ impl Renderer {
             ));
         }
 
-        let key = self.frame_cache.key(script, &events, &self.context);
+        let context = self.script_context(script);
+        let key = self.frame_cache.key(script, &events, &context);
         if let Some(frame) = self.frame_cache.get(key, time_cs) {
             return Ok(frame);
         }
@@ -110,10 +125,8 @@ impl Renderer {
         // here — analysing the whole script every frame was pathologically slow on
         // large files (tens of seconds for a full episode).
         self.pipeline.prepare_script(script, None)?;
-        let layers = self
-            .pipeline
-            .process_events(&events, time_cs, &self.context)?;
-        let frame_data = self.backend.composite_layers(&layers, &self.context)?;
+        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
+        let frame_data = self.backend.composite_layers(&layers, &context)?;
 
         let frame = Frame::new(
             frame_data,
@@ -146,12 +159,10 @@ impl Renderer {
             return Ok(Vec::new());
         }
 
+        let context = self.script_context(script);
         self.pipeline.prepare_script(script, None)?;
-        let layers = self
-            .pipeline
-            .process_events(&events, time_cs, &self.context)?;
-        self.backend
-            .render_layers_to_bitmaps(&layers, &self.context)
+        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
+        self.backend.render_layers_to_bitmaps(&layers, &context)
     }
 
     /// Render frame incrementally (dirty regions only)
@@ -171,15 +182,14 @@ impl Renderer {
             return Ok(previous_frame.clone());
         }
 
+        let context = self.script_context(script);
         self.pipeline.prepare_script(script, None)?;
-        let layers = self
-            .pipeline
-            .process_events(&events, time_cs, &self.context)?;
+        let layers = self.pipeline.process_events(&events, time_cs, &context)?;
         let frame_data = self.backend.composite_layers_incremental(
             &layers,
             &dirty_regions,
             previous_frame.data(),
-            &self.context,
+            &context,
         )?;
 
         Ok(Frame::new(

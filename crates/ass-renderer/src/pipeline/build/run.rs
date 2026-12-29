@@ -60,8 +60,6 @@ impl Pipeline for super::SoftwarePipeline {
         #[cfg(feature = "analysis-integration")] analysis: Option<&ScriptAnalysis>,
         #[cfg(not(feature = "analysis-integration"))] _analysis: Option<()>,
     ) -> Result<(), RenderError> {
-        super::super::font_loader::load_embedded_fonts(script, &mut self.font_database);
-
         // Clear and rebuild styles map
         self.styles_map.clear();
         self.default_style = None;
@@ -128,6 +126,8 @@ impl Pipeline for super::SoftwarePipeline {
         time_cs: u32,
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
+        self.fonts = context.fonts().clone();
+
         // Draw by layer, and in script order within a layer, as libass does.
         let layer_of = |event: &Event| event.layer.parse::<i32>().unwrap_or(0);
         let mut sorted_events = events.to_vec();

@@ -25,6 +25,8 @@ const MAX_ENTRIES: usize = 512;
 /// left out; they are applied when the masks are painted.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct BlurMaskKey {
+    /// The font set that `font` is a family of.
+    fonts: u64,
     text: String,
     font: String,
     size: u32,
@@ -44,12 +46,14 @@ pub(super) struct BlurMaskKey {
 
 impl BlurMaskKey {
     pub(super) fn new(
+        fonts: u64,
         data: &TextData,
         (bold, italic): (bool, bool),
         effects: &BlurEffects,
         local: Transform,
     ) -> Self {
         Self {
+            fonts,
             text: data.text.clone(),
             font: data.font_family.clone(),
             size: data.font_size.to_bits(),
@@ -129,7 +133,8 @@ impl super::super::SoftwareBackend {
             return false;
         }
         let local = base_transform.post_translate(-data.x, -baseline_y);
-        let Some(masks) = cached_masks(&BlurMaskKey::new(data, style, &effects, local)) else {
+        let key = BlurMaskKey::new(self.fonts.id(), data, style, &effects, local);
+        let Some(masks) = cached_masks(&key) else {
             return false;
         };
         let Some(tile) = painted(&masks, effects.colours(data.color)) else {
