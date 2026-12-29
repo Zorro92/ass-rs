@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use fontdb::Database as FontDatabase;
 
-use super::shaping::face_names::NameIndex;
+use super::shaping::{face_names::NameIndex, font_select::FoundFaces};
 
 /// Id of the installed fonts, which every renderer shares.
 const SYSTEM_ID: u64 = 0;
@@ -24,6 +24,7 @@ const SYSTEM_ID: u64 = 0;
 pub struct FontSet {
     database: Arc<FontDatabase>,
     names: Arc<OnceLock<NameIndex>>,
+    found: Arc<FoundFaces>,
     id: u64,
 }
 
@@ -33,6 +34,7 @@ impl FontSet {
         Self {
             database: Arc::new(database),
             names: Arc::default(),
+            found: Arc::default(),
             id: new_id(),
         }
     }
@@ -46,6 +48,7 @@ impl FontSet {
             #[cfg(feature = "nostd")]
             database: Arc::default(),
             names: Arc::default(),
+            found: Arc::default(),
             id: SYSTEM_ID,
         };
         SYSTEM.get_or_init(fonts).clone()
@@ -78,12 +81,18 @@ impl FontSet {
     pub fn database_mut(&mut self) -> &mut FontDatabase {
         self.id = new_id();
         self.names = Arc::default();
+        self.found = Arc::default();
         Arc::make_mut(&mut self.database)
     }
 
     /// The names of the fonts, which are read the first time they are needed.
     pub(crate) fn names(&self) -> &NameIndex {
         self.names.get_or_init(|| NameIndex::of(&self.database))
+    }
+
+    /// The fonts that were looked up in this set so far.
+    pub(crate) fn found(&self) -> &FoundFaces {
+        &self.found
     }
 
     /// A number that sets with different fonts never share.

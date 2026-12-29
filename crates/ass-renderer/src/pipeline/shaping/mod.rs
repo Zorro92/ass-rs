@@ -14,7 +14,7 @@ mod face_runs;
 mod faces;
 mod fallback;
 mod font_metrics;
-mod font_select;
+pub(crate) mod font_select;
 mod glyph_renderer;
 mod hinted_advance;
 mod ink;

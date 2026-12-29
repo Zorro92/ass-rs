@@ -6,7 +6,9 @@
 //! the substitutions fontconfig supplies to libass.
 
 #[cfg(feature = "nostd")]
-use alloc::{format, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
@@ -19,6 +21,35 @@ use super::instances::parse_face;
 /// Family used when the requested one has no face or lacks a character, as
 /// players configure libass.
 const DEFAULT_FAMILY: &str = "Arial";
+
+/// The most lookups a font set remembers.
+const MAX_FOUND: usize = 8192;
+
+/// What a font is looked up by: its family, weight and slant, and a character
+/// it must have.
+type Wanted = (String, u16, bool, Option<char>);
+
+/// The faces that were looked up in a font set. A lookup goes through all of
+/// its fonts, and text whose size is animated repeats it in every frame.
+#[derive(Default)]
+pub(crate) struct FoundFaces(Mutex<HashMap<Wanted, Option<FontId>>>);
+
+impl FoundFaces {
+    /// The face found for `wanted` before, or by `find` now.
+    fn get_or_find(&self, wanted: Wanted, find: impl FnOnce() -> Option<FontId>) -> Option<FontId> {
+        let found = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(face) = found().get(&wanted) {
+            return *face;
+        }
+        let face = find();
+        let mut found = found();
+        if found.len() >= MAX_FOUND {
+            found.clear();
+        }
+        found.insert(wanted, face);
+        face
+    }
+}
 
 /// Find the font for `family`: the family itself (a leading `@` for vertical
 /// text is ignored), then the default family, then the first system fallback
@@ -51,6 +82,18 @@ pub fn find_font_for_char(
 }
 
 fn find_face(
+    fonts: &FontSet,
+    family: &str,
+    weight: u16,
+    italic: bool,
+    ch: Option<char>,
+) -> Option<FontId> {
+    let wanted = (family.into(), weight, italic, ch);
+    let search = || search_face(fonts, family, weight, italic, ch);
+    fonts.found().get_or_find(wanted, search)
+}
+
+fn search_face(
     fonts: &FontSet,
     family: &str,
     weight: u16,
@@ -131,7 +174,8 @@ pub(super) fn has_glyph(db: &FontDatabase, id: FontId, ch: Option<char>) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::style_distance;
+    use super::super::test_font::build_with_boxes;
+    use super::{find_font_for_char, style_distance, FontSet, FoundFaces};
 
     fn face(weight: u16, style: fontdb::Style) -> fontdb::FaceInfo {
         fontdb::FaceInfo {
@@ -145,6 +189,30 @@ mod tests {
             stretch: fontdb::Stretch::Normal,
             monospaced: false,
         }
+    }
+
+    #[test]
+    fn a_face_is_searched_once() {
+        let found = FoundFaces::default();
+        let wanted = |family: &str, ch| (family.to_string(), 400, false, ch);
+        let id = Some(fontdb::ID::dummy());
+        assert_eq!(found.get_or_find(wanted("A", None), || id), id);
+        assert_eq!(found.get_or_find(wanted("A", None), || None), id);
+        assert_eq!(found.get_or_find(wanted("A", Some('x')), || None), None);
+        assert_eq!(found.get_or_find(wanted("A", Some('x')), || id), None);
+        assert_eq!(found.get_or_find(wanted("B", None), || None), None);
+    }
+
+    #[test]
+    fn a_font_added_later_is_found() {
+        let mut fonts = FontSet::new(fontdb::Database::new());
+        let find = |fonts: &FontSet| find_font_for_char(fonts, "Late", 400, false, 'A');
+        assert_eq!(find(&fonts), None);
+        let names = [(3, 1, 1, &b"\0L\0a\0t\0e"[..]), (1, 0, 6, b"Late")];
+        let boxes = [[0; 4], [0, 0, 100, 100]];
+        let font = build_with_boxes(2, &[(3, 1, &[(0x41, 1)])], &names, None, &boxes);
+        fonts.database_mut().load_font_data(font);
+        assert!(find(&fonts).is_some());
     }
 
     #[test]
