@@ -32,9 +32,19 @@ pub struct TextSegment {
 ///
 /// A block runs from a `{` to the next `}`; a `{` with no `}` after it is
 /// text. Blocks without a backslash are comments and split nothing.
-pub fn segment_text_with_tags(text: &str) -> Result<Vec<TextSegment>, RenderError> {
+///
+/// `script_wrap_style` is the script's `WrapStyle`; a `banner` event starts
+/// with wrap style 2 instead. `\q` changes the style for the `\n` escapes
+/// after it. The style in force at the end of the text applies to the whole
+/// event, and every segment carries it.
+pub fn segment_text_with_tags(
+    text: &str,
+    script_wrap_style: u8,
+    banner: bool,
+) -> Result<Vec<TextSegment>, RenderError> {
     let mut segments = Vec::new();
     let mut current_tags = ProcessedTags::default();
+    current_tags.formatting.wrap_style = banner.then_some(2);
     let mut karaoke_clock = 0u32;
     let mut current_text = String::new();
     let mut segment_start = 0;
@@ -58,10 +68,13 @@ pub fn segment_text_with_tags(text: &str) -> Result<Vec<TextSegment>, RenderErro
             }
             pos = block_end;
         } else {
-            pos += push_next_char(rest, &mut current_text);
+            let wrap_style = current_tags.formatting.wrap_style;
+            let soft_breaks = wrap_style.unwrap_or(script_wrap_style) == 2;
+            pos += push_next_char(rest, soft_breaks, &mut current_text);
         }
     }
 
+    let wrap_style = current_tags.formatting.wrap_style;
     if !current_text.is_empty() || segments.is_empty() {
         segments.push(TextSegment {
             text: current_text,
@@ -71,6 +84,9 @@ pub fn segment_text_with_tags(text: &str) -> Result<Vec<TextSegment>, RenderErro
         });
     }
 
+    for segment in &mut segments {
+        segment.tags.formatting.wrap_style = Some(wrap_style.unwrap_or(script_wrap_style));
+    }
     Ok(segments)
 }
 
@@ -82,12 +98,14 @@ fn override_block(text: &str) -> Option<&str> {
 }
 
 /// Read the first character of `text`, or the escape it starts with, into
-/// `out`. Returns the number of bytes read.
-fn push_next_char(text: &str, out: &mut String) -> usize {
+/// `out`. `\n` breaks the line with `soft_breaks` and is a space without.
+/// Returns the number of bytes read.
+fn push_next_char(text: &str, soft_breaks: bool, out: &mut String) -> usize {
     let mut chars = text.chars();
     let first = chars.next();
     match (first, chars.next()) {
-        (Some('\\'), Some('N' | 'n')) => out.push('\n'),
+        (Some('\\'), Some('N')) => out.push('\n'),
+        (Some('\\'), Some('n')) => out.push(if soft_breaks { '\n' } else { ' ' }),
         (Some('\\'), Some('h')) => out.push('\u{00A0}'),
         (Some('\\'), Some(next)) => out.extend(['\\', next]),
         _ => {

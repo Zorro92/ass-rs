@@ -32,7 +32,6 @@ mod trim;
 mod types;
 mod wrap;
 
-use super::transition::Transition;
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use line_measure::LineMeasure;
 use opaque_box::{BoxLayers, BoxedRun};
@@ -86,16 +85,12 @@ impl super::SoftwarePipeline {
         // Get base position from first segment - we'll adjust per-segment as needed
         let _base_tags = &segments[0].tags;
 
-        // Effective wrap style: a `\q` override (clamped to 0..=3, like libass which
-        // falls back to the track style on an invalid value) takes precedence over
-        // the script's WrapStyle header.
         let transition = self.event_transition(event, time_cs, context);
-        let banner = matches!(transition, Some(Transition::Banner { .. }));
-        let event_wrap_style = segments
-            .iter()
-            .find_map(|s| s.tags.formatting.wrap_style)
-            .filter(|&q| q <= 3)
-            .unwrap_or(if banner { 2 } else { self.wrap_style });
+        let event_wrap_style = segments[0]
+            .tags
+            .formatting
+            .wrap_style
+            .unwrap_or(self.wrap_style);
 
         // Restructure segments into logical lines
         let mut logical_lines = split_into_logical_lines(segments);
