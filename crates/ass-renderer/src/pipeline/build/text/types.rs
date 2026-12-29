@@ -40,13 +40,16 @@ pub(super) struct RunCtx<'a, 'b> {
 
 /// Per-line layout constants consumed when positioning each segment.
 pub(super) struct LineLayout {
+    /// Whether the line has more than one run, so it aligns as one unit.
     pub(super) is_multi_segment: bool,
-    pub(super) line_total_width: f32,
-    pub(super) num_lines: usize,
-    pub(super) line_index: usize,
-    pub(super) estimated_line_height: f32,
-    pub(super) line_spacing_multiplier: f32,
-    pub(super) line_y_offset: f32,
+    /// Width of the whole line, used to align a multi-run line.
+    pub(super) line_width: f32,
+    /// Height of all the event's lines together.
+    pub(super) block_height: f32,
+    /// Distance from the top of the event's lines to the top of this line.
+    pub(super) line_top: f32,
+    /// Tallest ascent on this line: its baseline lies this far below its top.
+    pub(super) line_ascent: f32,
 }
 
 /// Pen state carried across the segments of a single line.

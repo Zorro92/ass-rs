@@ -20,13 +20,14 @@ use crate::utils::RenderError;
 mod colors;
 mod defaults;
 mod effects;
-mod line_width;
+mod line_measure;
 mod position;
 mod reset_style;
 mod rotation_origin;
 mod types;
 
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
+use line_measure::LineMeasure;
 use rotation_origin::{set_default_rotation_origin, EventBox};
 use types::{EffectColors, LineLayout, Pen, RunCtx};
 
@@ -109,28 +110,28 @@ impl super::SoftwarePipeline {
             logical_lines = wrapped;
         }
 
-        // Calculate total height for multi-line text
-        let num_lines = logical_lines.len();
-        // For line height in libass:
-        // - Line spacing uses the font size in script resolution scaled to render resolution
-        // - ScaleY affects glyph size but NOT line spacing
-        let line_spacing_multiplier = 1.0; // Match libass line spacing
-
-        // Line height for spacing between lines. libass advances by the line's
-        // font size, so use the largest font size across the event (covering
-        // inline `\fs` overrides) rather than only the style default, which
-        // packed large-`\fs` lines too tightly.
-        let max_font_size = logical_lines
+        let default_colors = (
+            defaults.primary_color,
+            defaults.secondary_color,
+            defaults.outline_color,
+            defaults.back_color,
+        );
+        for segment in logical_lines.iter_mut().flatten() {
+            self.apply_transform_animations(
+                &mut segment.tags,
+                event.start_time_cs().unwrap_or(0),
+                event.end_time_cs().unwrap_or(u32::MAX),
+                time_cs,
+                default_colors,
+                defaults.font_size_base,
+            );
+        }
+        let measures: Vec<LineMeasure> = logical_lines
             .iter()
-            .flatten()
-            .filter_map(|seg| seg.tags.font.size)
-            .fold(defaults.font_size_base, f32::max);
-        let estimated_line_height = max_font_size * scale_y;
-
-        let _total_text_height = estimated_line_height * num_lines as f32 * line_spacing_multiplier;
-
-        // Process each logical line
-        let mut line_y_offset = 0.0;
+            .map(|line| self.measure_line(line, &defaults, (scale_x, scale_y)))
+            .collect();
+        let block_height: f32 = measures.iter().map(|m| m.ascent + m.descent).sum();
+        let mut line_top = 0.0;
 
         let run_ctx = RunCtx {
             event,
@@ -140,17 +141,7 @@ impl super::SoftwarePipeline {
             scale_y,
         };
 
-        for (line_index, line_segments) in logical_lines.into_iter().enumerate() {
-            // For a multi-segment line, total rendered width so it is aligned as
-            // one unit rather than each segment re-centering on its own width. A
-            // single-segment line uses its per-segment shaped width below (which
-            // already reflects \t animations), so skip the pre-pass there.
-            let is_multi_segment = line_segments.len() > 1;
-            let line_total_width: f32 = if is_multi_segment {
-                self.line_width(&line_segments, &defaults, (scale_x, scale_y))
-            } else {
-                0.0
-            };
+        for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
             let mut pen = Pen {
                 current_x: 0.0,
                 needs_initial_position: true,
@@ -158,40 +149,21 @@ impl super::SoftwarePipeline {
             let mut karaoke_accumulated_time = 0u32; // Track cumulative karaoke time for this line
 
             let layout = LineLayout {
-                is_multi_segment,
-                line_total_width,
-                num_lines,
-                line_index,
-                estimated_line_height,
-                line_spacing_multiplier,
-                line_y_offset,
+                is_multi_segment: line_segments.len() > 1,
+                line_width: measure.width,
+                block_height,
+                line_top,
+                line_ascent: measure.ascent,
             };
 
             for segment in line_segments {
-                let mut tags = segment.tags.clone();
+                let tags = segment.tags.clone();
                 let line_text = &segment.text;
                 let segment_style = tags
                     .reset
                     .as_deref()
                     .and_then(|name| reset_styles.iter().find(|s| s.name == name))
                     .or(style);
-
-                // Apply transform animations if present
-                let event_start_cs = event.start_time_cs().unwrap_or(0);
-                let default_colors = (
-                    defaults.primary_color,
-                    defaults.secondary_color,
-                    defaults.outline_color,
-                    defaults.back_color,
-                );
-                self.apply_transform_animations(
-                    &mut tags,
-                    event_start_cs,
-                    event.end_time_cs().unwrap_or(u32::MAX),
-                    time_cs,
-                    default_colors,
-                    defaults.font_size_base,
-                );
 
                 // Shape the text first to get dimensions for proper alignment
                 // Get base font size and scale factors
@@ -349,9 +321,7 @@ impl super::SoftwarePipeline {
                 all_layers.push(IntermediateLayer::Text(layer));
             }
 
-            // Move to next line. Advance by the nominal line height (font size in
-            // render resolution), matching libass's baseline-to-baseline spacing.
-            line_y_offset += estimated_line_height * line_spacing_multiplier;
+            line_top += measure.ascent + measure.descent;
         }
 
         if let Some(origin) = pos_anchor.or_else(|| event_box.alignment_point(event_alignment)) {
