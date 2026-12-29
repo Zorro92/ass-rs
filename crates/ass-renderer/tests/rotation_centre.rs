@@ -152,3 +152,15 @@ fn the_centre_moves_with_an_event_that_stacks() {
         "turned about the unstacked place"
     );
 }
+
+/// Empty lines count for the height of the event's box, and the spaces of a
+/// line without anything else do not count for its width.
+#[test]
+fn lines_without_text_belong_to_the_box() {
+    for line in ["", "                    "] {
+        let own = render(&format!(r"\an8\frz-30}}{line}\N{{"));
+        let named = render(&format!(r"\an8\org(320,10)\frz-30}}{line}\N{{"));
+        assert!(own.iter().any(|&b| b != 0), "{line:?}: nothing drawn");
+        assert!(own == named, "{line:?}: another centre");
+    }
+}

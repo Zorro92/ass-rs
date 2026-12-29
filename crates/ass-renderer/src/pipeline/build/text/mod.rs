@@ -100,7 +100,6 @@ impl super::SoftwarePipeline {
         );
         let pos_anchor = event_tags.is_positioned().then_some(anchor);
         let is_pinned = event_tags.is_pinned();
-        let mut event_box = EventBox::default();
 
         let transition = self.event_transition(event, time, context);
         let event_wrap_style = segments[0]
@@ -162,10 +161,15 @@ impl super::SoftwarePipeline {
         let mut line_top = measures
             .first()
             .map_or(block.top, |line| block.first_line_top(line.ascent));
+        let mut event_box = EventBox::new(line_top, block_height);
         for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
-            let mut pen_x = block.line_left(measure.width, event_alignment, start);
             let baseline = line_top + measure.ascent;
-            let line_is_visible = has_visible_text(&line_segments);
+            line_top += measure.ascent + measure.descent;
+            if !has_visible_text(&line_segments) {
+                continue;
+            }
+            let line_left = block.line_left(measure.width, event_alignment, start);
+            let mut pen_x = line_left;
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
                 let line_text = &segment.text;
@@ -230,7 +234,7 @@ impl super::SoftwarePipeline {
                     (colors.outline, colors.shadow),
                 );
                 self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
-                if border.boxed && line_is_visible {
+                if border.boxed {
                     let run = BoxedRun {
                         text: &layer,
                         shaped: &shaped,
@@ -246,11 +250,9 @@ impl super::SoftwarePipeline {
 
                 // The next run on the line starts where this one ends.
                 pen_x += run_width;
-                event_box.include(layer.x, layer.y, run_width, shaped.height);
                 all_layers.push(IntermediateLayer::Text(layer));
             }
-
-            line_top += measure.ascent + measure.descent;
+            event_box.include(line_left, pen_x);
         }
 
         if let Some(centre) = org

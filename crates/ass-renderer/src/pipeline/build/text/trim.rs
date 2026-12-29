@@ -13,7 +13,7 @@ pub(super) fn has_visible_text(line: &[TextSegment]) -> bool {
 
 /// Drop the spaces at both ends of `line`, along with the segments that held
 /// nothing else, so they add no width and their fonts no height. A line of
-/// only spaces keeps them: it is as tall as their font.
+/// only spaces keeps them: it draws nothing but is as tall as their font.
 pub(super) fn trim_spaces(line: &mut Vec<TextSegment>) {
     let Some(last) = line.iter().rposition(is_visible) else {
         return;
