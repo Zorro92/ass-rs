@@ -31,15 +31,12 @@ impl HintedAdvances {
     /// The factors for `face`, whose metrics are `metrics`.
     pub(super) fn of(face: &Face<'_>, metrics: &FontMetrics) -> Self {
         let units_per_em = i64::from(face.units_per_em());
-        let height = metrics.real_height() as i64;
-        let height = if height > 0 { height } else { units_per_em };
-        Self::new(units_per_em, height, has_whole_em(face))
+        Self::new(units_per_em, unrounded_factor(metrics), has_whole_em(face))
     }
 
-    /// The factors for a face whose ascent and descent are `height` units
-    /// together. With `whole_em` its em is rounded to whole pixels first.
-    fn new(units_per_em: i64, height: i64, whole_em: bool) -> Self {
-        let exact = divide((SHAPING_SIZE * 64) << 16, height);
+    /// The factors for a face with this `exact` one. With `whole_em` its em is
+    /// rounded to whole pixels first.
+    fn new(units_per_em: i64, exact: i64, whole_em: bool) -> Self {
         let em = divide(units_per_em * exact, 64 << 16);
         let advance = if whole_em {
             divide((em * 64) << 16, units_per_em)
@@ -65,6 +62,23 @@ impl HintedAdvances {
     pub(super) fn line_part(self, units: f32, font_size: f32) -> f32 {
         at_size(scale(units as i32, self.exact), font_size)
     }
+}
+
+/// How the font units of a face with these `metrics` become 1/64 pixels at
+/// the shaping size, as a factor in 1/65536: its ascent and descent together
+/// are as high as the size.
+fn unrounded_factor(metrics: &FontMetrics) -> i64 {
+    let height = match metrics.real_height() as i64 {
+        height if height > 0 => height,
+        _ => metrics.units_per_em as i64,
+    };
+    divide((SHAPING_SIZE * 64) << 16, height)
+}
+
+/// The 64ths of a pixel at the shaping size in a font unit of `face`, whose
+/// outlines have their points at whole ones.
+pub(super) fn outline_steps(face: &Face<'_>) -> f64 {
+    unrounded_factor(&FontMetrics::from_face(face)) as f64 / 65536.0
 }
 
 /// A `length` in 64ths at the shaping size as pixels at `font_size`.
@@ -96,20 +110,26 @@ fn divide(a: i64, b: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::HintedAdvances;
+    use super::{divide, HintedAdvances};
+
+    /// The factors for a face whose ascent and descent are `height` units
+    /// together.
+    fn factors(units_per_em: i64, height: i64, whole_em: bool) -> HintedAdvances {
+        HintedAdvances::new(units_per_em, divide(16_384 << 16, height), whole_em)
+    }
 
     #[test]
     fn advances_are_whole_pixels_at_the_shaping_size() {
-        let advances = HintedAdvances::new(2048, 2288, false);
+        let advances = factors(2048, 2288, false);
         assert_eq!(advances.pixels(1479, 1479, 256.0), 165.0);
         assert_eq!(advances.pixels(1139, 1139, 256.0), 127.0);
-        let large = HintedAdvances::new(1000, 1250, false);
+        let large = factors(1000, 1250, false);
         assert_eq!(large.pixels(600, 600, 256.0), 123.0);
     }
 
     #[test]
     fn other_sizes_scale_the_whole_pixels() {
-        let advances = HintedAdvances::new(2048, 2288, false);
+        let advances = factors(2048, 2288, false);
         assert_eq!(advances.pixels(1479, 1479, 512.0), 330.0);
         assert_eq!(advances.pixels(1479, 1479, 60.0), 2475.0 / 64.0);
         assert_eq!(advances.pixels(1479, 1479, 0.0), 0.0);
@@ -117,15 +137,15 @@ mod tests {
 
     #[test]
     fn a_whole_em_changes_the_rounding() {
-        let exact = HintedAdvances::new(2048, 2288, false);
-        let whole = HintedAdvances::new(2048, 2288, true);
+        let exact = factors(2048, 2288, false);
+        let whole = factors(2048, 2288, true);
         assert_eq!(exact.pixels(684, 684, 256.0), 77.0);
         assert_eq!(whole.pixels(684, 684, 256.0), 76.0);
     }
 
     #[test]
     fn positioning_is_not_rounded_to_pixels() {
-        let advances = HintedAdvances::new(1000, 1000, false);
+        let advances = factors(1000, 1000, false);
         assert_eq!(advances.pixels(500, 500, 256.0), 128.0);
         assert_eq!(advances.pixels(500, 490, 256.0), 128.0 - 164.0 / 64.0);
         assert_eq!(advances.pixels(500, 0, 256.0), 0.0);
@@ -133,7 +153,7 @@ mod tests {
 
     #[test]
     fn lines_are_whole_64ths_high() {
-        let factors = HintedAdvances::new(2048, 2288, false);
+        let factors = factors(2048, 2288, false);
         assert_eq!(factors.line_part(1854.0, 16.0), 830.0 / 64.0);
         assert_eq!(factors.line_part(-434.0, 16.0), -194.0 / 64.0);
         assert_eq!(factors.line_part(1854.0, 0.0), 0.0);
@@ -141,9 +161,9 @@ mod tests {
 
     #[test]
     fn huge_fonts_do_no_harm() {
-        let advances = HintedAdvances::new(16, 65535, true);
+        let advances = factors(16, 65535, true);
         assert_eq!(advances.pixels(1, i32::MIN, 1e30).signum(), -1.0);
-        let advances = HintedAdvances::new(65535, 1, true);
+        let advances = factors(65535, 1, true);
         assert!(advances.pixels(65535, i32::MAX, f32::MAX).is_infinite());
     }
 }
