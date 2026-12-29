@@ -13,7 +13,8 @@ use super::charmap::Charmap;
 use super::face_runs::face_runs;
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char, has_glyph};
-use super::sized_face::{ink_extents, RunFeatures, SizedFace};
+use super::ink::ink_extents;
+use super::sized_face::{RunFeatures, SizedFace};
 use super::vertical::is_vertical_family;
 use super::{ShapeStyle, ShapedText};
 
@@ -164,7 +165,7 @@ pub fn shape_text_with_style(
     let descent = used()
         .map(|face| face.descent)
         .fold(f32::INFINITY, f32::min);
-    let (ink_min, ink_max) = ink_extents(&glyphs, &faces).unwrap_or((0.0, width));
+    let (ink_min, ink_max) = ink_extents(&glyphs).unwrap_or((0.0, width));
 
     Ok(ShapedText {
         width,

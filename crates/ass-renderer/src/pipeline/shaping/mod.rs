@@ -16,6 +16,7 @@ mod fallback;
 mod font_metrics;
 mod font_select;
 mod glyph_renderer;
+mod ink;
 mod legacy_layout;
 mod mark_position;
 mod outline;
@@ -76,6 +77,9 @@ pub struct ShapedGlyph {
     pub turned: bool,
     /// What is done to the outline because the face lacks the style.
     pub synthetic: SyntheticStyle,
+    /// Left and right edge of the outline in pixels, from the glyph's own
+    /// position. `None` for a glyph without ink, such as a space.
+    pub ink: Option<(f32, f32)>,
 }
 
 /// Shaped text result

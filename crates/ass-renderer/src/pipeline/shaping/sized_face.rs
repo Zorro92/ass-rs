@@ -9,9 +9,9 @@ use rustybuzz::{Direction, Feature, UnicodeBuffer};
 
 use super::charmap::Charmap;
 use super::faces::LoadedFace;
+use super::ink::glyph_ink;
 use super::legacy_layout::{legacy_units, GlyphUnits};
-use super::outline::glyph_outline;
-use super::vertical::{turned_ink_x, turns, vertical_advance};
+use super::vertical::{turns, vertical_advance};
 use super::{FontMetrics, ShapeStyle, ShapedGlyph, SyntheticStyle};
 
 /// What the runs of a text are shaped with, whichever face they use.
@@ -93,8 +93,9 @@ impl<'a> SizedFace<'a> {
                     .get(cluster as usize..)
                     .and_then(|rest| rest.chars().next())
                     .is_some_and(turns);
+            let id = ttf_parser::GlyphId(glyph_id as u16);
             let x_advance = if turned {
-                vertical_advance(&self.ttf, ttf_parser::GlyphId(glyph_id as u16))
+                vertical_advance(&self.ttf, id)
             } else {
                 x_advance as f32
             };
@@ -113,6 +114,7 @@ impl<'a> SizedFace<'a> {
                 descent: self.descent,
                 turned,
                 synthetic: self.synthetic,
+                ink: glyph_ink(self, id, turned, self.synthetic),
             });
             cursor.0 += x_advance * scale;
             cursor.1 -= y_advance as f32 * scale;
@@ -143,38 +145,6 @@ impl<'a> SizedFace<'a> {
             })
             .collect()
     }
-}
-
-/// Ink extents: the union of each glyph's outline bbox placed at its pen
-/// position, or `None` when no glyph has ink. libass wraps on ink width
-/// (`x_max - x_min`), which is narrower than the advance sum by the side
-/// bearings, enough to flip a borderline line's break count.
-pub(super) fn ink_extents(glyphs: &[ShapedGlyph], faces: &[SizedFace<'_>]) -> Option<(f32, f32)> {
-    glyphs
-        .iter()
-        .filter_map(|glyph| {
-            let face = faces.iter().find(|face| face.id == glyph.font_id)?;
-            let id = ttf_parser::GlyphId(glyph.glyph_id as u16);
-            let (min, max) = if glyph.turned {
-                turned_ink_x(&face.ttf, id)?
-            } else if glyph.synthetic != SyntheticStyle::default() {
-                let outline = glyph_outline(&face.ttf, id, face.scale)?;
-                let outline = glyph.synthetic.apply(outline, &face.ttf, face.em_size)?;
-                let ink = outline.bounds();
-                return Some((
-                    glyph.x_position + ink.left(),
-                    glyph.x_position + ink.right(),
-                ));
-            } else {
-                let bbox = face.ttf.glyph_bounding_box(id)?;
-                (f32::from(bbox.x_min), f32::from(bbox.x_max))
-            };
-            Some((
-                glyph.x_position + min * face.scale,
-                glyph.x_position + max * face.scale,
-            ))
-        })
-        .reduce(|(min, max), (lo, hi)| (min.min(lo), max.max(hi)))
 }
 
 #[cfg(test)]
