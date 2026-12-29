@@ -121,3 +121,17 @@ fn a_small_mask_is_whole_and_serves_every_window() {
     assert!(window((0, 0)).shows(cut));
     assert!(!window((1, 0)).shows(cut));
 }
+
+#[test]
+fn the_size_of_masks_counts_the_ones_made_later() {
+    let masks = masks((0.0, 0.0), (4000, 4000));
+    let most = masks.max_size();
+    let later = [masks.border(false).cloned(), masks.shadow((0.5, 0.5), true)];
+    let made = [masks.fill.clone(), masks.border(true).cloned()];
+    let all = made.iter().chain(&later).flatten();
+    let bytes: usize = all.map(|(tile, ..)| tile.data.len()).sum();
+    assert!(
+        most > bytes * 99 / 100 && most < bytes * 11 / 10,
+        "{most}, not {bytes}"
+    );
+}

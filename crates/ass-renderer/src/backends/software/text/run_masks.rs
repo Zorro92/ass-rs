@@ -8,7 +8,6 @@
 //! rasterized once.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -16,6 +15,7 @@ use tiny_skia::Path;
 
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
 use crate::backends::geometry::stroke_outline;
+use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::{be_blur, blur};
 use crate::pipeline::{shaping::TextLines, TextData};
 
@@ -23,9 +23,9 @@ use super::effects::RunEffects;
 use super::placement::{Placement, PlacementKey, REACH};
 use super::window::{rasterize, Window};
 
-/// Runs kept before the cache is dropped wholesale, to bound its memory: a run
-/// whose shape is animated has new masks in every frame.
-const MAX_ENTRIES: usize = 512;
+/// The memory that the masks may take, as in libass: a run whose shape is
+/// animated has new masks in every frame.
+const MAX_BYTES: usize = 128 << 20;
 
 /// Everything a run's masks depend on.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -71,6 +71,12 @@ impl RunKey {
             placement: placement.key(),
             drawing: data.drawing.as_ref().map(|shape| Arc::clone(&shape.key)),
         }
+    }
+
+    /// The memory that the key takes, in bytes.
+    fn size(&self) -> usize {
+        let drawing = self.drawing.as_deref().map_or(0, size_of_val);
+        size_of::<Self>() + self.text.len() + self.font.len() + drawing
     }
 }
 
@@ -143,6 +149,13 @@ impl RunMasks {
         }
     }
 
+    /// The memory that the masks take once all of them are needed, in bytes.
+    pub(super) fn max_size(&self) -> usize {
+        let size = |mask: &Option<Positioned>| mask.as_ref().map_or(0, |mask| mask.0.data.len());
+        let (fill, border) = (size(&self.fill), size(&self.border));
+        size_of::<Self>() + fill + border * 2 + fill.max(border)
+    }
+
     /// The border, with the fill cut out unless it stays `under_fill`.
     pub(super) fn border(&self, under_fill: bool) -> Option<&Positioned> {
         if under_fill {
@@ -200,29 +213,21 @@ fn shadow_offset(offset: f32) -> (i32, u8) {
 }
 
 std::thread_local! {
-    static RUN_MASKS: RefCell<HashMap<RunKey, Rc<RunMasks>>> = RefCell::new(HashMap::new());
+    static RUN_MASKS: RefCell<MaskCache<RunKey, RunMasks>> =
+        RefCell::new(MaskCache::new(MAX_BYTES));
 }
 
 /// The cached masks for `key`, if any that hold what shows in the `window`.
 pub(super) fn cached(key: &RunKey, window: &Window) -> Option<Rc<RunMasks>> {
-    RUN_MASKS.with(|cache| {
-        let cache = cache.borrow();
-        cache
-            .get(key)
-            .filter(|masks| window.shows(masks.cut))
-            .cloned()
-    })
+    RUN_MASKS
+        .with(|cache| cache.borrow_mut().get(key))
+        .filter(|masks| window.shows(masks.cut))
 }
 
-/// Keep `masks` for `key`, dropping the whole cache first when it is full.
+/// Keep `masks` for `key`.
 pub(super) fn store(key: RunKey, masks: &Rc<RunMasks>) {
-    RUN_MASKS.with(|cache| {
-        let mut map = cache.borrow_mut();
-        if map.len() >= MAX_ENTRIES {
-            map.clear();
-        }
-        map.insert(key, Rc::clone(masks));
-    });
+    let size = key.size() + masks.max_size();
+    RUN_MASKS.with(|cache| cache.borrow_mut().store(key, Rc::clone(masks), size));
 }
 
 #[cfg(test)]

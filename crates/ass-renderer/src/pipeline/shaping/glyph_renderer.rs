@@ -13,6 +13,10 @@ use super::outline::glyph_outline;
 use super::vertical::{turn_transform, vertical_advance};
 use super::{ShapedText, SyntheticStyle, TextLines};
 
+/// Outlines kept before the cache is dropped, as many as libass keeps: text
+/// whose size is animated has new ones in every frame.
+const MAX_OUTLINES: usize = 10_000;
+
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
     glyph_cache: AHashMap<GlyphKey, Path>,
@@ -110,6 +114,9 @@ impl GlyphRenderer {
             let path = lines.add_to(path, font, advance * scale, scale);
             if let Some(path) = path {
                 // Cache the base glyph path
+                if self.glyph_cache.len() >= MAX_OUTLINES {
+                    self.glyph_cache.clear();
+                }
                 self.glyph_cache.insert(key, path.clone());
 
                 // Transform to position with spacing adjustment
@@ -122,5 +129,27 @@ impl GlyphRenderer {
         }
 
         Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GlyphRenderer, TextLines, MAX_OUTLINES};
+    use crate::pipeline::font_set::FontSet;
+    use crate::pipeline::shaping::shape_text;
+
+    #[test]
+    fn outlines_of_an_animated_size_do_not_pile_up() {
+        let fonts = FontSet::system();
+        let mut shaped = shape_text("i", "Arial", 20.0, &fonts).expect("shape");
+        let mut renderer = GlyphRenderer::new();
+        for step in 0..MAX_OUTLINES + 5 {
+            shaped.glyphs[0].font_size = 20.0 + step as f32 / 64.0;
+            let outlines = renderer
+                .render_shaped_text(&shaped, fonts.database(), 0.0, TextLines::default())
+                .expect("render");
+            assert_eq!(outlines.len(), 1);
+        }
+        assert_eq!(renderer.glyph_cache.len(), 5);
     }
 }
