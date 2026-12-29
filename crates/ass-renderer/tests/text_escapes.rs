@@ -135,3 +135,24 @@ fn a_backslash_that_escapes_nothing_is_text() {
         assert_eq!(segments[0].text, read);
     }
 }
+
+/// The text of the segments that `text` is split into.
+fn texts(text: &str) -> Vec<String> {
+    let segments = segment_text_with_tags(text, &TagContext::default(), false);
+    segments.into_iter().map(|segment| segment.text).collect()
+}
+
+#[test]
+fn a_drawing_has_no_escapes() {
+    let raw = r"m 0 0 l 9 0\N 9 9\h\p0} z";
+    let drawing = format!(r"a\Nb{{\p1}}{raw}{{\p0}}c\N");
+    assert_eq!(texts(&drawing), ["a\nb", raw, "c\n"]);
+}
+
+#[test]
+fn every_block_ends_a_drawing() {
+    assert_eq!(texts(r"{\p1}m 0 0{comment}m 5 5"), ["m 0 0", "m 5 5"]);
+    assert_eq!(texts(r"{\p1}m 0 0{comment}"), ["m 0 0", ""]);
+    assert_eq!(texts(r"{\p1}m 0 0{m 5 5"), ["m 0 0", "{m 5 5"]);
+    assert_eq!(texts(r"{\p1}{{m 5 5"), ["{", "{m 5 5"]);
+}

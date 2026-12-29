@@ -43,7 +43,11 @@ impl TextSegment {
 /// which are read against `context`.
 ///
 /// A block runs from a `{` to the next `}`; a `{` with no `}` after it is
-/// text. Blocks without a backslash are comments and split nothing.
+/// text. Blocks without a backslash are comments and split nothing but
+/// drawings.
+///
+/// In `\p` mode the text up to the next `{` is one drawing, in which a
+/// backslash has no meaning.
 ///
 /// A `banner` event starts with wrap style 2 instead of the script's. `\q`
 /// changes the style for the `\n` escapes after it. The style in force at the
@@ -69,6 +73,7 @@ pub fn segment_text_with_tags(
 
     while pos < text.len() {
         let rest = &text[pos..];
+        let is_drawing = reader.tags.drawing_mode.is_some_and(|level| level > 0);
         if let Some(block) = override_block(rest) {
             let block_end = pos + block.len() + "{}".len();
             if block.contains('\\') {
@@ -86,6 +91,17 @@ pub fn segment_text_with_tags(
                 segment_start = block_end;
             }
             pos = block_end;
+        } else if is_drawing {
+            let end = pos + drawing_len(rest);
+            segments.push(TextSegment {
+                text: text[pos..end].into(),
+                start: pos,
+                end,
+                tags: reader.tags.clone(),
+                ends_italics: false,
+            });
+            reader.tags.karaoke = None;
+            pos = end;
         } else {
             let soft_breaks = reader.tags.formatting.wrap_style == Some(2);
             pos += push_next_char(rest, soft_breaks, &mut current_text);
@@ -93,7 +109,10 @@ pub fn segment_text_with_tags(
     }
 
     let last_tags = reader.tags;
-    if !current_text.is_empty() || segments.is_empty() || segment_start == text.len() {
+    let ends_in_segment = segments
+        .last()
+        .is_some_and(|segment| segment.end == text.len());
+    if !ends_in_segment {
         segments.push(TextSegment {
             text: current_text,
             start: segment_start,
@@ -114,6 +133,13 @@ fn override_block(text: &str) -> Option<&str> {
     text.strip_prefix('{')?
         .split_once('}')
         .map(|(block, _)| block)
+}
+
+/// The length of the drawing that `text` starts with. A `{` at its start opens
+/// no block and is part of it.
+fn drawing_len(text: &str) -> usize {
+    let next_brace = text.char_indices().skip(1).find(|&(_, c)| c == '{');
+    next_brace.map_or(text.len(), |(at, _)| at)
 }
 
 /// Read the first character of `text`, or the escape it starts with, into
