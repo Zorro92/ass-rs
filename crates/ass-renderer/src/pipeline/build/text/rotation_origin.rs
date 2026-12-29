@@ -1,6 +1,7 @@
 //! The point an event turns about, as libass's `calculate_rotation_params`
-//! picks it: its first `\org`, else the `\pos` point of a positioned event,
-//! else the point of the event's box that its alignment names.
+//! picks it: its first `\org`, else the `\pos` point of a positioned event
+//! that no effect moves, else the point of the event's box that its alignment
+//! names.
 
 use crate::pipeline::{IntermediateLayer, TextEffect};
 

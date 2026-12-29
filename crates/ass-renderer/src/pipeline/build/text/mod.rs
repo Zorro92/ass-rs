@@ -256,7 +256,7 @@ impl super::SoftwarePipeline {
         }
 
         if let Some(centre) = org
-            .or(pos_anchor)
+            .or(pos_anchor.filter(|_| transition.is_none()))
             .or_else(|| event_box.alignment_point(event_alignment))
         {
             set_rotation_centre(&mut all_layers, centre);

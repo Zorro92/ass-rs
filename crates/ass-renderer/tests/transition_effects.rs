@@ -97,3 +97,20 @@ fn a_zero_delay_is_one_millisecond_per_pixel() {
 fn unknown_effects_change_nothing() {
     assert_eq!(render("Karaoke", "MMMM", 100), render("", "MMMM", 100));
 }
+
+#[test]
+fn a_moved_event_turns_about_where_it_is() {
+    let turned = |effect, tags| {
+        let text = format!(r"{{\an7\pos(100,100){tags}\p1}}m 0 0 l 100 0 100 50 0 50");
+        ink_box(&render(effect, &text, 100)).expect("ink")
+    };
+    assert_eq!(
+        turned("Scroll down;0;360;10", r"\frz-90"),
+        (50, 50, 99, 149)
+    );
+    assert_eq!(turned("Banner;10", r"\frz-90"), (490, 100, 539, 199));
+    assert_eq!(
+        turned("Banner;10", r"\org(540,150)\frz-90"),
+        (540, 150, 589, 249)
+    );
+}
