@@ -23,9 +23,11 @@ mod effects;
 mod line_width;
 mod position;
 mod reset_style;
+mod rotation_origin;
 mod types;
 
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
+use rotation_origin::{set_default_rotation_origin, EventBox};
 use types::{EffectColors, LineLayout, Pen, RunCtx};
 
 impl super::SoftwarePipeline {
@@ -47,6 +49,23 @@ impl super::SoftwarePipeline {
         let defaults = self.resolve_text_defaults(style, scale_y);
         // `\rName` segments take their unset overrides from the named style.
         let reset_styles = self.apply_reset_styles(&mut segments);
+        let event_alignment = segments
+            .iter()
+            .find_map(|s| s.tags.formatting.alignment)
+            .unwrap_or(defaults.alignment);
+        let pos_anchor = segments
+            .iter()
+            .find(|s| s.tags.position.is_some() || s.tags.movement.is_some())
+            .map(|s| {
+                self.calculate_position_from_tags(
+                    &s.tags,
+                    event,
+                    context,
+                    time_cs,
+                    defaults.alignment,
+                )
+            });
+        let mut event_box = EventBox::default();
 
         // Get base position from first segment - we'll adjust per-segment as needed
         let _base_tags = &segments[0].tags;
@@ -322,6 +341,11 @@ impl super::SoftwarePipeline {
                     pen.current_x += advance * font_scale_x;
                 }
 
+                let run_width = layer
+                    .drawing
+                    .as_ref()
+                    .map_or(shaped.width * font_scale_x, |shape| shape.advance);
+                event_box.include(layer.x, layer.y, run_width, shaped.height);
                 all_layers.push(IntermediateLayer::Text(layer));
             }
 
@@ -330,6 +354,9 @@ impl super::SoftwarePipeline {
             line_y_offset += estimated_line_height * line_spacing_multiplier;
         }
 
+        if let Some(origin) = pos_anchor.or_else(|| event_box.alignment_point(event_alignment)) {
+            set_default_rotation_origin(&mut all_layers, origin);
+        }
         Ok(all_layers)
     }
 }
