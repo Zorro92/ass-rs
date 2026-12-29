@@ -1,15 +1,15 @@
-//! Parser for the value of the `\alpha` and `\1a`-`\4a` override tags.
+//! Parser for the hexadecimal values of the colour and alpha override tags.
 //!
-//! Like libass, the value is read as a hexadecimal 32-bit number, and only
+//! Like libass, an alpha is read as a hexadecimal 32-bit number, and only
 //! its low byte is the alpha, so `&H1FF&` is the same as `&HFF&`. `\t` moves
 //! the full number, so an animation past `FF` wraps around.
 
 use super::parse::strip_to_ampersand_hex;
 
-/// Parse the value of an alpha tag into an ASS alpha (255 transparent) the
-/// way libass reads it: optional sign, optional `0x`, then hex digits,
-/// clamped to the `i32` range. `None` when there is no number.
-pub fn parse_ass_alpha(args: &str) -> Option<i32> {
+/// Read the hexadecimal number of a colour or alpha tag the way libass
+/// does: optional sign, optional `0x`, then hex digits, clamped to the
+/// `i32` range. `None` when there is no number.
+pub(super) fn parse_tag_hex(args: &str) -> Option<i32> {
     let text = strip_to_ampersand_hex(args)
         .trim_start_matches(['&', 'H', 'h'])
         .trim_start();
@@ -32,6 +32,11 @@ pub fn parse_ass_alpha(args: &str) -> Option<i32> {
         let signed = if negative { -value } else { value };
         i32::try_from(signed).unwrap_or(if negative { i32::MIN } else { i32::MAX })
     })
+}
+
+/// Parse the value of an alpha tag into an ASS alpha (255 transparent).
+pub fn parse_ass_alpha(args: &str) -> Option<i32> {
+    parse_tag_hex(args)
 }
 
 /// Turn an ASS alpha (255 transparent) of any size into an opacity (255

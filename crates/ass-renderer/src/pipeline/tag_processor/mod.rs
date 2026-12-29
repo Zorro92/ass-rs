@@ -2,12 +2,12 @@
 
 mod alignment;
 mod alpha;
-mod alpha_value;
+mod hex_value;
 mod parse;
 mod types;
 
 pub use alignment::parse_alignment_tag;
-pub use alpha_value::{ass_alpha_to_opacity, parse_alpha, parse_ass_alpha};
+pub use hex_value::{ass_alpha_to_opacity, parse_alpha, parse_ass_alpha};
 pub use parse::{parse_clip_args, parse_color, parse_fade_args, parse_move_args, parse_pos_args};
 pub use types::{
     ClipData, ColorOverrides, FadeData, FontOverrides, FormattingOverrides, KaraokeData,
