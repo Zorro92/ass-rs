@@ -35,6 +35,12 @@ const KNOWN_HEADERS: [&str; 11] = [
     "LayoutResY",
 ];
 
+/// Whether libass reads `script` as an SSA (v4) script rather than ASS.
+#[must_use]
+pub fn is_ssa_script(script: &Script<'_>) -> bool {
+    !scan_source(script.source()).is_ass
+}
+
 /// Whether a script without a `ScaledBorderAndShadow` header gets "yes".
 pub(super) fn defaults_to_scaled_border(
     script: &Script<'_>,

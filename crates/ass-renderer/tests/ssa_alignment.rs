@@ -42,3 +42,16 @@ fn a4_and_a8_act_as_a5() {
     assert!(ass_line(r"\a4") == ass_line(r"\an7"));
     assert!(ass_line(r"\a8") == ass_line(r"\an7"));
 }
+
+#[test]
+fn ssa_styles_use_the_old_numbers() {
+    let ssa = |alignment: u8| {
+        frame(&format!(
+            "[Script Info]\nScriptType: v4.00\nPlayResX: 320\nPlayResY: 180\n\n[V4 Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding\nStyle: Default,Arial,40,&HFFFFFF,&HFF0000,&H000000,&H000000,0,0,1,0,0,{alignment},10,10,10,0,1\n\n[Events]\nFormat: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: Marked=0,0:00:00.00,0:00:10.00,Default,,0,0,0,,Ag\n"
+        ))
+    };
+    assert!(ssa(9) == ass_line(r"\an4"), "9 is middle left");
+    assert!(ssa(6) == ass_line(r"\an8"), "6 is top centre");
+    assert!(ssa(8) == ass_line(r"\an3"), "8 is read as 3");
+    assert!(ssa(4) == ass_line(r"\an6"), "4 is read as 11");
+}
