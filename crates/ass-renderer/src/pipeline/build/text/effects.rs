@@ -2,6 +2,7 @@
 //! blur/opaque-box, rotation, shear, scale and clip.
 
 use super::super::OwnedStyle;
+use super::clip::clip_effect;
 use super::types::{EffectColors, RunCtx, TextDefaults};
 use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
 
@@ -161,15 +162,8 @@ impl super::super::SoftwarePipeline {
             });
         }
 
-        // Add clip region if present (scale from script coordinates)
-        if let Some(clip) = &tags.clip {
-            layer.effects.push(TextEffect::Clip {
-                x1: clip.x1 * scale_x,
-                y1: clip.y1 * scale_y,
-                x2: clip.x2 * scale_x,
-                y2: clip.y2 * scale_y,
-                inverse: clip.inverse,
-            });
+        if let Some(clip) = clip_effect(tags, ctx) {
+            layer.effects.push(clip);
         }
     }
 }

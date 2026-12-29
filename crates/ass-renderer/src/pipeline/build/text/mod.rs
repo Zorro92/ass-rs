@@ -17,6 +17,7 @@ use crate::pipeline::{
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
 
+mod clip;
 mod colors;
 mod defaults;
 mod effects;
@@ -26,6 +27,7 @@ mod reset_style;
 mod rotation_origin;
 mod types;
 
+use super::transition::Transition;
 use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
 use line_measure::LineMeasure;
 use rotation_origin::{set_default_rotation_origin, EventBox};
@@ -74,11 +76,13 @@ impl super::SoftwarePipeline {
         // Effective wrap style: a `\q` override (clamped to 0..=3, like libass which
         // falls back to the track style on an invalid value) takes precedence over
         // the script's WrapStyle header.
+        let transition = self.event_transition(event, time_cs, context);
+        let banner = matches!(transition, Some(Transition::Banner { .. }));
         let event_wrap_style = segments
             .iter()
             .find_map(|s| s.tags.formatting.wrap_style)
             .filter(|&q| q <= 3)
-            .unwrap_or(self.wrap_style);
+            .unwrap_or(if banner { 2 } else { self.wrap_style });
 
         // Restructure segments into logical lines
         let mut logical_lines = split_into_logical_lines(segments);
@@ -132,6 +136,7 @@ impl super::SoftwarePipeline {
             .map(|line| self.measure_line(line, &defaults, (scale_x, scale_y)))
             .collect();
         let block_height: f32 = measures.iter().map(|m| m.ascent + m.descent).sum();
+        let block_width = measures.iter().map(|m| m.width).fold(0.0, f32::max);
         let mut line_top = 0.0;
 
         let run_ctx = RunCtx {
@@ -140,6 +145,7 @@ impl super::SoftwarePipeline {
             time_cs,
             scale_x,
             scale_y,
+            transition,
         };
 
         for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
@@ -153,6 +159,7 @@ impl super::SoftwarePipeline {
                 is_multi_segment: line_segments.len() > 1,
                 line_width: measure.width,
                 block_height,
+                block_width,
                 line_top,
                 line_ascent: measure.ascent,
             };

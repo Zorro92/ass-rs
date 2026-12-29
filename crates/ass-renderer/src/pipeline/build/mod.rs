@@ -19,6 +19,7 @@ mod run;
 mod scale;
 mod style;
 mod text;
+mod transition;
 mod wrap;
 use style::OwnedStyle;
 
