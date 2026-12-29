@@ -1,0 +1,109 @@
+//! Masks kept between frames, within a limit on the memory they take.
+//!
+//! The masks used last are kept in two halves. When the newer half is full it
+//! becomes the older one, and what was not used since the last time is dropped.
+//! So a scene that changes in every frame never loses the masks that it still
+//! draws all at once.
+
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::rc::Rc;
+
+/// A mask and the bytes it takes.
+type Entry<V> = (Rc<V>, usize);
+
+pub(super) struct MaskCache<K, V> {
+    newer: HashMap<K, Entry<V>>,
+    older: HashMap<K, Entry<V>>,
+    /// The bytes that the newer half takes.
+    bytes: usize,
+    /// The bytes that each half may take.
+    half: usize,
+}
+
+impl<K: Eq + Hash, V> MaskCache<K, V> {
+    /// An empty cache for masks of `max_bytes` together.
+    pub(super) fn new(max_bytes: usize) -> Self {
+        Self {
+            newer: HashMap::new(),
+            older: HashMap::new(),
+            bytes: 0,
+            half: max_bytes / 2,
+        }
+    }
+
+    /// The mask for `key`, if it is still kept.
+    pub(super) fn get(&mut self, key: &K) -> Option<Rc<V>> {
+        if let Some((mask, _)) = self.newer.get(key) {
+            return Some(Rc::clone(mask));
+        }
+        let (key, (mask, size)) = self.older.remove_entry(key)?;
+        self.store(key, Rc::clone(&mask), size);
+        Some(mask)
+    }
+
+    /// Keep `mask`, of `size` bytes, for `key`.
+    pub(super) fn store(&mut self, key: K, mask: Rc<V>, size: usize) {
+        if self.bytes.saturating_add(size) > self.half {
+            self.older = std::mem::take(&mut self.newer);
+            self.bytes = 0;
+        }
+        self.bytes += size;
+        if let Some((_, replaced)) = self.newer.insert(key, (mask, size)) {
+            self.bytes -= replaced;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MaskCache, Rc};
+
+    /// The keys from 0 to 9 that `cache` still has a mask for.
+    fn kept(cache: &MaskCache<u8, u8>) -> Vec<u8> {
+        let has = |key: &u8| cache.newer.contains_key(key) || cache.older.contains_key(key);
+        (0..10).filter(has).collect()
+    }
+
+    #[test]
+    fn the_masks_used_last_are_kept() {
+        let mut cache = MaskCache::new(20);
+        for key in 0..4 {
+            cache.store(key, Rc::new(key), 4);
+        }
+        assert_eq!(kept(&cache), [0, 1, 2, 3]);
+        assert_eq!(cache.get(&0).as_deref(), Some(&0));
+        cache.store(4, Rc::new(4), 4);
+        assert_eq!(kept(&cache), [0, 2, 3, 4]);
+        assert!(cache.get(&1).is_none());
+    }
+
+    #[test]
+    fn the_cache_stays_within_its_memory_limit() {
+        let mut cache = MaskCache::new(100);
+        for round in 0..50_u8 {
+            cache.store(round % 10, Rc::new(round), usize::from(round % 7) * 8);
+            let halves = [&cache.newer, &cache.older];
+            let sizes = halves.map(|half| half.values().map(|(_, size)| size).sum::<usize>());
+            assert!(sizes[0] == cache.bytes && sizes.iter().all(|size| *size <= 50));
+        }
+    }
+
+    #[test]
+    fn a_mask_stored_again_replaces_the_first() {
+        let mut cache = MaskCache::new(20);
+        cache.store(1, Rc::new(5), 6);
+        cache.store(1, Rc::new(6), 3);
+        assert_eq!((cache.get(&1).as_deref(), cache.bytes), (Some(&6), 3));
+    }
+
+    #[test]
+    fn a_mask_beyond_the_limit_is_kept_alone() {
+        let mut cache = MaskCache::new(20);
+        cache.store(1, Rc::new(1), 50);
+        assert!(cache.get(&1).is_some());
+        cache.store(2, Rc::new(2), 1);
+        cache.store(3, Rc::new(3), 10);
+        assert_eq!(kept(&cache), [2, 3]);
+    }
+}
