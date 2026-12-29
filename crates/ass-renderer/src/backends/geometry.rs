@@ -32,10 +32,14 @@ pub(crate) fn run_shear(fax: f32, fay: f32, ascent: f32) -> Transform {
     Transform::from_row(1.0, fay, fax, 1.0, fax * ascent, 0.0)
 }
 
+/// The least border width along one axis, in pixels: libass's outline unit.
+#[cfg(not(feature = "nostd"))]
+const MIN_WIDTH: f32 = 1.0 / 64.0;
+
 /// Stroke a glyph path to its outline, growing it outward by `wx` horizontally
 /// and `wy` vertically (`\xbord`/`\ybord`). tiny-skia strokes uniformly, so an
-/// asymmetric border is produced by stroking in a vertically-scaled space and
-/// scaling back. The symmetric case (`wx == wy`, almost all content) is a plain
+/// asymmetric border is produced by stroking in a stretched space and scaling
+/// back. The symmetric case (`wx == wy`, almost all content) is a plain
 /// uniform stroke. The stroke width is doubled to match libass's outward grow,
 /// and goes round corners as libass's does.
 #[cfg(not(feature = "nostd"))]
@@ -47,15 +51,76 @@ pub(crate) fn stroke_outline(path: &tiny_skia::Path, wx: f32, wy: f32) -> Option
         ..Default::default()
     };
     let mut stroker = tiny_skia::PathStroker::new();
-    if (wx - wy).abs() < 0.05 || wx <= 0.0 || wy <= 0.0 {
+    if (wx - wy).abs() < 0.05 {
         return stroker.stroke(path, &mk(wx.max(wy)), 1.0);
     }
-    // Stroke uniformly with radius wx in a space scaled by (1, wx/wy), then undo
-    // the scale: the vertical extent becomes wy while the horizontal stays wx.
-    let sy = wx / wy;
-    let scaled = path.clone().transform(Transform::from_scale(1.0, sy))?;
-    let stroked = stroker.stroke(&scaled, &mk(wx), 1.0)?;
-    stroked.transform(Transform::from_scale(1.0, 1.0 / sy))
+    // A border along one axis only is a hair wide along the other.
+    let (wx, wy) = (wx.max(MIN_WIDTH), wy.max(MIN_WIDTH));
+    // Stroke uniformly with the larger width in a space that stretches the
+    // other axis to it, then undo the stretch. The stroker leaves gaps along
+    // strongly stretched curves, so they become lines first.
+    let width = wx.max(wy);
+    let (sx, sy) = (width / wx, width / wy);
+    let stretched = flatten_curves(path)?.transform(Transform::from_scale(sx, sy))?;
+    let stroked = stroker.stroke(&stretched, &mk(width), 1.0)?;
+    stroked.transform(Transform::from_scale(1.0 / sx, 1.0 / sy))
+}
+
+/// `path` with its curves replaced by lines at most 1/16 px away from them.
+#[cfg(not(feature = "nostd"))]
+fn flatten_curves(path: &tiny_skia::Path) -> Option<tiny_skia::Path> {
+    use tiny_skia::{PathSegment, Point};
+
+    /// How far the control point `b` bends the curve away from `a` to `c`.
+    fn bend(a: Point, b: Point, c: Point) -> f32 {
+        (a.x - 2.0 * b.x + c.x).hypot(a.y - 2.0 * b.y + c.y)
+    }
+
+    let mut builder = tiny_skia::PathBuilder::new();
+    let (mut start, mut pen) = (Point::zero(), Point::zero());
+    for segment in path.segments() {
+        match segment {
+            PathSegment::MoveTo(to) => {
+                builder.move_to(to.x, to.y);
+                (start, pen) = (to, to);
+            }
+            PathSegment::LineTo(to) => {
+                builder.line_to(to.x, to.y);
+                pen = to;
+            }
+            PathSegment::QuadTo(c, to) => {
+                let steps = (4.0 * bend(pen, c, to)).sqrt().ceil().max(1.0);
+                for step in 1..=steps as u32 {
+                    let t = step as f32 / steps;
+                    let (a, b, d) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t);
+                    builder.line_to(
+                        a * pen.x + b * c.x + d * to.x,
+                        a * pen.y + b * c.y + d * to.y,
+                    );
+                }
+                pen = to;
+            }
+            PathSegment::CubicTo(c1, c2, to) => {
+                let bend = bend(pen, c1, c2).max(bend(c1, c2, to));
+                let steps = (12.0 * bend).sqrt().ceil().max(1.0);
+                for step in 1..=steps as u32 {
+                    let t = step as f32 / steps;
+                    let u = 1.0 - t;
+                    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                    builder.line_to(
+                        a * pen.x + b * c1.x + c * c2.x + d * to.x,
+                        a * pen.y + b * c1.y + c * c2.y + d * to.y,
+                    );
+                }
+                pen = to;
+            }
+            PathSegment::Close => {
+                builder.close();
+                pen = start;
+            }
+        }
+    }
+    builder.finish()
 }
 
 /// Project a screen-space path through a 3D rotation (`\frx`/`\fry`) and a pinhole

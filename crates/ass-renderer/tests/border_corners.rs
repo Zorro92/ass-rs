@@ -48,6 +48,38 @@ fn a_border_with_two_widths_is_an_ellipse_at_the_corners() {
     assert_eq!(alpha(&frame, (166, 191)), 0, "beyond the ellipse");
 }
 
+/// `\xbord` or `\ybord` alone grows the glyph along that axis only.
+#[test]
+fn a_border_along_one_axis_leaves_the_other_alone() {
+    let wide = render(&format!(r"\xbord30{BOX}"));
+    assert_eq!(alpha(&wide, (171, 201)), 255, "30 px to the left");
+    assert_eq!(alpha(&wide, (250, 197)), 0, "3 px above");
+    let tall = render(&format!(r"\ybord30{BOX}"));
+    assert_eq!(alpha(&tall, (201, 171)), 255, "30 px above");
+    assert_eq!(alpha(&tall, (197, 250)), 0, "3 px to the left");
+}
+
+/// Along one axis, a round shape grows by the border's width everywhere.
+#[test]
+fn a_border_along_one_axis_has_no_gaps_on_curves() {
+    let circle = r"\an7\pos(200,200)\p1}m 50 0 b 78 0 100 22 100 50 100 78 78 100 50 100 22 100 0 78 0 50 0 22 22 0 50 0";
+    let bare = render(circle);
+    let wide = render(&format!(r"\xbord30{circle}"));
+    let tall = render(&format!(r"\ybord30{circle}"));
+    let inked = |frame: &[u8], pixels: &[(usize, usize)]| {
+        let covered = |&&at: &&(usize, usize)| alpha(frame, at) > 127;
+        pixels.iter().filter(covered).count()
+    };
+    for line in 205..295 {
+        let row: Vec<_> = (0..W).map(|x| (x, line)).collect();
+        let column: Vec<_> = (0..480).map(|y| (line, y)).collect();
+        let grown = inked(&wide, &row) - inked(&bare, &row);
+        assert!((58..=62).contains(&grown), "row {line} grew by {grown}");
+        let grown = inked(&tall, &column) - inked(&bare, &column);
+        assert!((58..=62).contains(&grown), "column {line} grew by {grown}");
+    }
+}
+
 /// The rows of the picture that hold ink, each with its number of opaque
 /// enough pixels.
 fn row_widths(frame: &[u8]) -> Vec<usize> {
