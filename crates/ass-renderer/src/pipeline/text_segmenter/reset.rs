@@ -18,20 +18,13 @@ use std::string::ToString;
 /// resolved against the script's styles when the event is built.
 pub(super) fn reset_overrides(current: &mut ProcessedTags, name: &str) {
     let previous = core::mem::take(current);
-    current.position = previous.position;
-    current.movement = previous.movement;
-    current.origin = previous.origin;
-    current.clip = previous.clip;
-    current.clip_animations = previous.clip_animations;
-    current.clip_drawing = previous.clip_drawing;
+    current.copy_event_tags(&previous);
     current.fade = previous.fade;
     current.drawing_mode = previous.drawing_mode;
     current.karaoke = previous.karaoke;
     current.baseline_offset = previous.baseline_offset;
     current.line_breaks = previous.line_breaks;
     current.nbsp_positions = previous.nbsp_positions;
-    current.formatting.alignment = previous.formatting.alignment;
-    current.formatting.wrap_style = previous.formatting.wrap_style;
     current.formatting.margin_l = previous.formatting.margin_l;
     current.formatting.margin_r = previous.formatting.margin_r;
     current.formatting.margin_v = previous.formatting.margin_v;

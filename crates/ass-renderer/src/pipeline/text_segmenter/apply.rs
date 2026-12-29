@@ -1,8 +1,7 @@
 //! Per-tag-name application that updates `ProcessedTags`
 
 use crate::pipeline::tag_processor::{
-    parse_alignment_tag, parse_alpha, parse_color, parse_fade_args, parse_move_args,
-    parse_pos_args, KaraokeData, KaraokeStyle, ProcessedTags,
+    parse_alpha, parse_color, parse_fade_args, KaraokeData, KaraokeStyle, ProcessedTags,
 };
 use crate::utils::RenderError;
 
@@ -137,11 +136,7 @@ pub(super) fn process_tag_block(
                     current.shear_y = Some(shear);
                 }
             }
-            "org" => {
-                if let Some((x, y)) = parse_pos_args(args) {
-                    current.origin.get_or_insert((x, y));
-                }
-            }
+            "org" => current.set_origin(args),
 
             // Rotation tags
             "frz" | "fr" => {
@@ -199,30 +194,15 @@ pub(super) fn process_tag_block(
             "r" => super::reset::reset_overrides(current, super::reset::style_name(args)),
 
             // Alignment tags
-            name @ ("a" | "an") => {
-                if let Some(align) = parse_alignment_tag(name, args) {
-                    current.formatting.alignment = Some(align);
-                }
-            }
+            "a" | "an" => current.set_alignment(name, args),
 
             // Position tags - these apply to the whole event, not segments
-            "pos" => {
-                if let Some((x, y)) = parse_pos_args(args) {
-                    current.position = Some((x, y));
-                }
-            }
-            "move" => {
-                if let Some(data) = parse_move_args(args) {
-                    current.movement = Some(data);
-                }
-            }
+            "pos" => current.set_position(args),
+            "move" => current.set_movement(args),
 
-            // Fade effects
+            // Fade effects: the first one counts, for the text after it
             "fad" | "fade" => {
-                // Import the parse_fade_args function
-                if let Some(fade) = parse_fade_args(args) {
-                    current.fade = Some(fade);
-                }
+                current.fade = current.fade.take().or_else(|| parse_fade_args(args));
             }
 
             // Drawing mode

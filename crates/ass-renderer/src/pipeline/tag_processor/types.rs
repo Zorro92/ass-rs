@@ -101,6 +101,8 @@ pub struct FormattingOverrides {
     pub blur: Option<f32>,
     pub blur_edges: Option<f32>, // \be (edge blur)
     pub alignment: Option<u8>,
+    /// Whether an `\an` or `\a` was read, even one with an invalid value
+    pub alignment_read: bool,
     pub margin_l: Option<f32>, // \q
     pub margin_r: Option<f32>,
     pub margin_v: Option<f32>,

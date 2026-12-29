@@ -60,30 +60,24 @@ impl super::SoftwarePipeline {
         let defaults = self.resolve_text_defaults(style, scale_y);
         // `\rName` segments take their unset overrides from the named style.
         let reset_styles = self.apply_reset_styles(&mut segments);
-        let event_alignment = segments
-            .iter()
-            .find_map(|s| s.tags.formatting.alignment)
+        // Every segment carries the tags that belong to the whole event.
+        let event_tags = &segments[0].tags;
+        let event_alignment = event_tags
+            .formatting
+            .alignment
             .unwrap_or(defaults.alignment);
-        let org = segments
-            .iter()
-            .find_map(|s| s.tags.origin)
-            .map(|(x, y)| (x * scale_x, y * scale_y));
-        let pos_anchor = segments
-            .iter()
-            .find(|s| s.tags.position.is_some() || s.tags.movement.is_some())
-            .map(|s| {
-                self.calculate_position_from_tags(
-                    &s.tags,
-                    event,
-                    context,
-                    time_cs,
-                    defaults.alignment,
-                )
-            });
+        let org = event_tags.origin.map(|(x, y)| (x * scale_x, y * scale_y));
+        let positioned = event_tags.is_positioned();
+        let pos_anchor = positioned.then(|| {
+            self.calculate_position_from_tags(
+                event_tags,
+                event,
+                context,
+                time_cs,
+                defaults.alignment,
+            )
+        });
         let mut event_box = EventBox::default();
-
-        // Get base position from first segment - we'll adjust per-segment as needed
-        let _base_tags = &segments[0].tags;
 
         let transition = self.event_transition(event, time_cs, context);
         let event_wrap_style = segments[0]
@@ -108,7 +102,7 @@ impl super::SoftwarePipeline {
         // explicit \N breaks, already split into logical_lines); positioned events
         // (\pos/\move) keep their explicit layout. WrapStyle 1 wraps greedily with
         // no balancing; 0/3 balance the lines (libass smart wrapping).
-        if !Self::event_is_positioned(event) && event_wrap_style != 2 {
+        if !positioned && event_wrap_style != 2 {
             let margins = super::margins::Margins::resolve(event, style);
             let available = (margins.band_width(self.play_res_x) * scale_x).max(1.0);
             let balance = event_wrap_style != 1;

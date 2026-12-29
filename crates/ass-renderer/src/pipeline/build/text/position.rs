@@ -25,7 +25,7 @@ impl super::super::SoftwarePipeline {
         default_alignment: u8,
     ) -> (f32, f32) {
         let alignment = tags.formatting.alignment.unwrap_or(default_alignment);
-        let (anchor_x, anchor_y) = if tags.position.is_some() || tags.movement.is_some() {
+        let (anchor_x, anchor_y) = if tags.is_positioned() {
             self.calculate_position_from_tags(
                 tags,
                 ctx.event,

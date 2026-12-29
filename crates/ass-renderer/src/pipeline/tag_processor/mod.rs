@@ -3,6 +3,7 @@
 mod alignment;
 mod alpha;
 mod clip;
+mod event_tags;
 mod hex_value;
 mod parse;
 mod types;
@@ -78,21 +79,9 @@ pub fn process_event_tags(
 fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Result<(), RenderError> {
     match tag.name() {
         // Position tags
-        "pos" => {
-            if let Some((x, y)) = parse_pos_args(tag.args()) {
-                processed.position = Some((x, y));
-            }
-        }
-        "move" => {
-            if let Some(data) = parse_move_args(tag.args()) {
-                processed.movement = Some(data);
-            }
-        }
-        "org" => {
-            if let Some((x, y)) = parse_pos_args(tag.args()) {
-                processed.origin = Some((x, y));
-            }
-        }
+        "pos" => processed.set_position(tag.args()),
+        "move" => processed.set_movement(tag.args()),
+        "org" => processed.set_origin(tag.args()),
 
         // Color tags
         "c" | "1c" => {
@@ -250,11 +239,7 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
                 processed.formatting.blur = Some(blur);
             }
         }
-        "a" | "an" => {
-            if let Some(align) = parse_alignment_tag(tag.name(), tag.args()) {
-                processed.formatting.alignment = Some(align);
-            }
-        }
+        "a" | "an" => processed.set_alignment(tag.name(), tag.args()),
         "q" => {
             if let Ok(wrap) = tag.args().parse::<u8>() {
                 processed.formatting.wrap_style = Some(wrap);
@@ -283,9 +268,10 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
 
         // Fade effects
         "fad" | "fade" => {
-            if let Some(fade) = parse_fade_args(tag.args()) {
-                processed.fade = Some(fade);
-            }
+            processed.fade = processed
+                .fade
+                .take()
+                .or_else(|| parse_fade_args(tag.args()));
         }
 
         // Karaoke (durations are already in centiseconds in ASS format)
