@@ -40,8 +40,8 @@ impl RenderContext {
             fonts,
             playback_res_x: width,
             playback_res_y: height,
-            storage_res_x: width,
-            storage_res_y: height,
+            storage_res_x: 0,
+            storage_res_y: 0,
             frame_rate: 24.0,
             par: 0.0,
         }
@@ -53,7 +53,12 @@ impl RenderContext {
         self.playback_res_y = y;
     }
 
-    /// Set storage resolution (original script resolution)
+    /// Set the storage resolution: the size of the video's own picture in
+    /// pixels, before it is stretched or scaled to the frame. It scales
+    /// `\blur`, `\frx`, `\fry`, and borders and shadows without
+    /// `ScaledBorderAndShadow`. While it is 0, the default, the script's
+    /// playback resolution is used. A `LayoutResX` and `LayoutResY` in the
+    /// script replace it.
     pub fn set_storage_resolution(&mut self, x: u32, y: u32) {
         self.storage_res_x = x;
         self.storage_res_y = y;
@@ -119,12 +124,12 @@ impl RenderContext {
         self.playback_res_y
     }
 
-    /// Get storage resolution X
+    /// Get storage resolution X, 0 if it was not set
     pub fn storage_res_x(&self) -> u32 {
         self.storage_res_x
     }
 
-    /// Get storage resolution Y
+    /// Get storage resolution Y, 0 if it was not set
     pub fn storage_res_y(&self) -> u32 {
         self.storage_res_y
     }
@@ -139,14 +144,22 @@ impl RenderContext {
         self.par
     }
 
-    /// Calculate X scale factor from storage to playback resolution
+    /// Calculate X scale factor from storage to playback resolution, 1 if the
+    /// storage resolution was not set
     pub fn scale_x(&self) -> f32 {
-        self.playback_res_x as f32 / self.storage_res_x.max(1) as f32
+        match self.storage_res_x {
+            0 => 1.0,
+            storage => self.playback_res_x as f32 / storage as f32,
+        }
     }
 
-    /// Calculate Y scale factor from storage to playback resolution
+    /// Calculate Y scale factor from storage to playback resolution, 1 if the
+    /// storage resolution was not set
     pub fn scale_y(&self) -> f32 {
-        self.playback_res_y as f32 / self.storage_res_y.max(1) as f32
+        match self.storage_res_y {
+            0 => 1.0,
+            storage => self.playback_res_y as f32 / storage as f32,
+        }
     }
 
     /// Calculate X scale factor from playback to render resolution

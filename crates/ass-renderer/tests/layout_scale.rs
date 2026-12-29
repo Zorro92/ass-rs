@@ -74,3 +74,35 @@ fn blur_reaches_as_far_as_in_the_video_on_each_axis() {
     assert_eq!(same, across);
     assert_eq!(high, wide);
 }
+
+/// Render a bordered, blurred and tilted box in a script for a 320x180
+/// picture, whose border is not scaled with the picture, on a 640x360 frame.
+fn render_for(layout: &str, video: Option<(u32, u32)>, aspect: f32) -> Vec<u8> {
+    let script = format!(
+        "[Script Info]\nPlayResX: 320\nPlayResY: 180\nScaledBorderAndShadow: no\n{layout}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{{\\an5\\bord5\\blur4\\frx40\\p1}}m 0 0 l 100 0 100 50 0 50\n",
+    );
+    let script = Script::parse(&script).expect("parse");
+    let mut context = RenderContext::new(640, 360);
+    if let Some((x, y)) = video {
+        context.set_storage_resolution(x, y);
+    }
+    context.set_pixel_aspect_ratio(aspect);
+    let mut renderer = Renderer::new(BackendType::Software, context).expect("renderer");
+    let frame = renderer.render_frame(&script, 100).expect("render");
+    frame.data().to_vec()
+}
+
+#[test]
+fn a_video_of_unknown_size_is_as_large_as_the_script_says() {
+    let unknown = render_for("", None, 0.0);
+    assert!(unknown == render_for("LayoutResX: 320\nLayoutResY: 180\n", None, 0.0));
+    assert!(unknown == render_for("", Some((320, 180)), 0.0));
+    assert!(unknown == render_for("", Some((0, 180)), 0.0));
+    assert!(unknown != render_for("", Some((640, 360)), 0.0));
+}
+
+#[test]
+fn a_video_of_unknown_size_has_the_shape_of_the_frame_and_its_pixels() {
+    assert!(render_for("", None, 2.0) == render_for("", Some((160, 180)), 2.0));
+    assert!(render_for("", None, 0.5) == render_for("", Some((320, 90)), 0.5));
+}

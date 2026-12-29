@@ -44,33 +44,48 @@ impl super::SoftwarePipeline {
         )
     }
 
-    /// The size of the video that the script was made for: its `LayoutRes`
-    /// when set, else the context's storage size (libass `ass_layout_res`).
-    pub(super) fn layout_size(&self, context: &RenderContext) -> (u32, u32) {
-        self.layout_res
-            .unwrap_or((context.storage_res_x(), context.storage_res_y()))
+    /// The size of the video that the script was made for (libass
+    /// `ass_layout_res`): its `LayoutRes` when set, else the context's storage
+    /// size. A video of unknown size is as large as the script's picture, and
+    /// has the shape that the frame's pixels give it.
+    pub(super) fn layout_size(&self, context: &RenderContext) -> (f32, f32) {
+        let storage = (context.storage_res_x(), context.storage_res_y());
+        let known = storage.0 > 0 && storage.1 > 0;
+        if let Some((x, y)) = self.layout_res.or(known.then_some(storage)) {
+            return (x as f32, y as f32);
+        }
+        let (x, y) = (self.play_res_x, self.play_res_y);
+        let frame = frame_shape(context);
+        match given_aspect(context) {
+            Some(aspect) if aspect > 1.0 => ((y * frame / aspect).round().max(1.0), y),
+            Some(aspect) if aspect < 1.0 => (x, (x / frame * aspect).round().max(1.0)),
+            _ => (x, y),
+        }
     }
 
-    /// The width of a pixel over its height: the context's when it has one and
-    /// the script no `LayoutRes`, else the shape of the frame over that of the
-    /// video.
+    /// The width of a pixel over its height (libass `par_scale_x`): the shape
+    /// of the frame over that of the video in a script with a `LayoutRes`,
+    /// else the one given to the context, else the shape of the frame over
+    /// that of the video if its size is known.
     pub(super) fn pixel_aspect(&self, context: &RenderContext) -> f32 {
-        let given = context.pixel_aspect_ratio();
-        if given > 0.0 && given.is_finite() && self.layout_res.is_none() {
-            return given;
+        if self.layout_res.is_none() {
+            if let Some(aspect) = given_aspect(context) {
+                return aspect;
+            }
+            if context.storage_res_x() == 0 || context.storage_res_y() == 0 {
+                return 1.0;
+            }
         }
-        let shape =
-            |(width, height): (u32, u32)| f64::from(width.max(1)) / f64::from(height.max(1));
-        let frame = shape((context.width(), context.height()));
-        (frame / shape(self.layout_size(context))) as f32
+        let (x, y) = self.layout_size(context);
+        frame_shape(context) / (x / y)
     }
 
     /// Frame size over the layout resolution (libass `blur_scale`).
     pub(super) fn layout_scale(&self, context: &RenderContext) -> (f32, f32) {
         let (layout_x, layout_y) = self.layout_size(context);
         (
-            context.width() as f32 / layout_x.max(1) as f32,
-            context.height() as f32 / layout_y.max(1) as f32,
+            context.width() as f32 / layout_x,
+            context.height() as f32 / layout_y,
         )
     }
 
@@ -83,4 +98,15 @@ impl super::SoftwarePipeline {
             self.layout_scale(context)
         }
     }
+}
+
+/// The pixel aspect ratio that the context was given, if any.
+fn given_aspect(context: &RenderContext) -> Option<f32> {
+    let aspect = context.pixel_aspect_ratio();
+    (aspect > 0.0 && aspect.is_finite()).then_some(aspect)
+}
+
+/// The width of the frame over its height.
+fn frame_shape(context: &RenderContext) -> f32 {
+    context.width().max(1) as f32 / context.height().max(1) as f32
 }
