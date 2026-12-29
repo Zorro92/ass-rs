@@ -4,11 +4,14 @@
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
 
+use std::path::Path;
+
 use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, FaceInfo, Source, ID};
 use ttf_parser::{name_id, Face, PlatformId};
 
 use super::encodings::decode_name;
+use super::instances::{full_name, is_instance, parse_face};
 
 /// How a name stands for a face.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,10 +26,30 @@ pub(super) enum NameMatch {
 pub(crate) struct NameIndex(AHashMap<ID, FaceNames>);
 
 impl NameIndex {
-    /// Read the names of every face.
+    /// Read the names of every face, opening each font file once.
     pub(crate) fn of(database: &FontDatabase) -> Self {
-        let names = |face: &FaceInfo| (face.id, FaceNames::of(database, face));
-        Self(database.faces().map(names).collect())
+        let mut files: AHashMap<&Path, Vec<&FaceInfo>> = AHashMap::new();
+        let mut faces: Vec<Vec<&FaceInfo>> = Vec::new();
+        for face in database.faces() {
+            match &face.source {
+                Source::File(path) | Source::SharedFile(path, _) => {
+                    files.entry(path).or_default().push(face);
+                }
+                Source::Binary(_) => faces.push(Vec::from([face])),
+            }
+        }
+        faces.extend(files.into_values());
+        let read = |faces: Vec<&FaceInfo>| -> Vec<_> {
+            let names = |data: &[u8]| -> Vec<_> {
+                let name = |face: &&FaceInfo| (face.id, FaceNames::of(data, face));
+                faces.iter().map(name).collect()
+            };
+            let first = faces[0].id;
+            database
+                .with_face_data(first, |data, _| names(data))
+                .unwrap_or_else(|| names(&[]))
+        };
+        Self(faces.into_iter().flat_map(read).collect())
     }
 
     /// Whether `face` has the name `name`, in any case.
@@ -48,19 +71,24 @@ impl FaceNames {
     /// The family fontdb reads, which has all weights and widths where a
     /// Windows family has four styles, counts for installed fonts too, as
     /// with fontconfig. An embedded font has it only if it has no other.
-    fn of(database: &FontDatabase, info: &FaceInfo) -> Self {
-        let read = |data: &[u8], index| {
-            let face = Face::parse(data, index).ok()?;
+    fn of(data: &[u8], info: &FaceInfo) -> Self {
+        let read = |index| {
+            let face = parse_face(data, index)?;
+            let full_names = if is_instance(index) {
+                let families = info.families.iter().map(|(name, _)| name);
+                families
+                    .filter_map(|family| full_name(&face, index, family))
+                    .collect()
+            } else {
+                windows_names(&face, name_id::FULL_NAME)
+            };
             Some(Self {
                 families: windows_names(&face, name_id::FAMILY),
-                full_names: windows_names(&face, name_id::FULL_NAME),
+                full_names,
                 postscript: face.tables().cff.is_some() || face.tables().cff2.is_some(),
             })
         };
-        let mut names = database
-            .with_face_data(info.id, read)
-            .flatten()
-            .unwrap_or_default();
+        let mut names = read(info.index).unwrap_or_default();
         if names.families.is_empty() || !matches!(info.source, Source::Binary(_)) {
             let families = info.families.iter().map(|(name, _)| name.clone());
             names.families.extend(families);

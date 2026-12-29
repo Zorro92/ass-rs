@@ -18,6 +18,7 @@ mod font_select;
 mod glyph_renderer;
 mod hinted_advance;
 mod ink;
+pub(crate) mod instances;
 mod legacy_layout;
 mod mark_position;
 mod outline;

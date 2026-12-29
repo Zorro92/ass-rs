@@ -37,6 +37,7 @@ pub fn shared_system_fonts() -> std::sync::Arc<FontDatabase> {
                     db.load_fonts_dir(&user_fonts);
                 }
             }
+            super::shaping::instances::add_instances(&mut db);
             Arc::new(db)
         })
         .clone()

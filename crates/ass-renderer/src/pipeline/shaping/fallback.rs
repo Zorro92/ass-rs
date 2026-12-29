@@ -7,6 +7,8 @@ use alloc::{string::String, vec::Vec};
 
 use fontdb::{Database as FontDatabase, ID};
 
+use super::instances::is_instance;
+
 /// Families tried first, in order: general sans fonts, then CJK, then symbol
 /// and emoji fonts with outlines.
 const PREFERRED: &[&str] = &[
@@ -47,16 +49,18 @@ pub(super) fn system_family(db: &FontDatabase, ch: Option<char>) -> Option<Strin
 
 /// Faces in the order fallback tries them: the preferred families in order,
 /// then other sans-serif families, then the rest, each group in name order.
+/// The named styles of a variable font have the characters of its default one
+/// and are left out.
 fn fallback_order(db: &FontDatabase) -> Vec<(&str, ID)> {
-    let mut others: Vec<(bool, &str, ID)> = db
-        .faces()
+    let faces = || db.faces().filter(|face| !is_instance(face.index));
+    let mut others: Vec<(bool, &str, ID)> = faces()
         .filter_map(|face| Some((face.families.first()?.0.as_str(), face.id)))
         .filter(|(family, _)| !PREFERRED.iter().any(|p| p.eq_ignore_ascii_case(family)))
         .map(|(family, id)| (!family.contains("Sans"), family, id))
         .collect();
     others.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
     let preferred = PREFERRED.iter().flat_map(|name| {
-        db.faces()
+        faces()
             .filter(move |face| {
                 face.families
                     .iter()

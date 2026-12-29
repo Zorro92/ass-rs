@@ -5,6 +5,7 @@ use alloc::{string::ToString, sync::Arc};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
+use super::instances::parse_face;
 use crate::utils::RenderError;
 use fontdb::{Database as FontDatabase, ID as FontId};
 
@@ -44,14 +45,13 @@ impl LoadedFace {
 
     /// Parse the face for tables and outlines.
     pub(super) fn ttf(&self) -> Result<ttf_parser::Face<'_>, RenderError> {
-        ttf_parser::Face::parse(self.data.as_ref().as_ref(), self.index)
-            .map_err(|_| RenderError::FontError("Failed to parse font".to_string()))
+        parse_face(self.data.as_ref().as_ref(), self.index)
+            .ok_or_else(|| RenderError::FontError("Failed to parse font".to_string()))
     }
 
     /// Parse the face for shaping.
     pub(super) fn shaper(&self) -> Result<rustybuzz::Face<'_>, RenderError> {
-        rustybuzz::Face::from_slice(self.data.as_ref().as_ref(), self.index)
-            .ok_or_else(|| RenderError::FontError("Failed to create font face".to_string()))
+        self.ttf().map(rustybuzz::Face::from_face)
     }
 }
 

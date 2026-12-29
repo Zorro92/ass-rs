@@ -14,6 +14,7 @@ use fontdb::{Database as FontDatabase, FaceInfo, ID as FontId};
 
 use super::aliases::with_aliases;
 use super::face_names::NameMatch;
+use super::instances::parse_face;
 
 /// Family used when the requested one has no face or lacks a character, as
 /// players configure libass.
@@ -119,7 +120,7 @@ pub(super) fn style_distance(face: &FaceInfo, weight: u16, italic: bool) -> u32 
 /// outline fonts.
 pub(super) fn has_glyph(db: &FontDatabase, id: FontId, ch: Option<char>) -> bool {
     db.with_face_data(id, |data, index| {
-        ttf_parser::Face::parse(data, index).is_ok_and(|face| {
+        parse_face(data, index).is_some_and(|face| {
             let tables = face.tables();
             let outlines = tables.glyf.is_some() || tables.cff.is_some() || tables.cff2.is_some();
             outlines && ch.is_none_or(|ch| super::charmap::glyph_index(&face, ch).is_some())

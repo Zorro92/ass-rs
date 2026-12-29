@@ -32,6 +32,45 @@ pub(super) fn build_with_boxes(
     charset: Option<u8>,
     boxes: &[[i16; 4]],
 ) -> Vec<u8> {
+    assemble(&tables(glyphs, cmaps, names, charset, boxes))
+}
+
+/// A variable font with one empty glyph and one axis, which has a tag and a
+/// least, default and greatest value. Its `styles` are the ids of their names
+/// and their places on the axis.
+pub(super) fn build_variable(
+    names: &[Name<'_>],
+    (tag, values): ([u8; 4], [i16; 3]),
+    styles: &[(u16, i16)],
+) -> Vec<u8> {
+    let mut fvar: Vec<u8> = [1, 0, 16, 2, 1, 20, styles.len() as u16, 8]
+        .iter()
+        .flat_map(|word| word.to_be_bytes())
+        .collect();
+    fvar.extend(tag);
+    for value in values {
+        fvar.extend(value.to_be_bytes());
+        fvar.extend([0; 2]);
+    }
+    fvar.extend([0; 4]);
+    for (name, value) in styles {
+        fvar.extend([name.to_be_bytes(), [0; 2], value.to_be_bytes(), [0; 2]].concat());
+    }
+    let mut tables = tables(1, &[], names, None, &[]);
+    tables.push((*b"fvar", fvar));
+    tables.sort_unstable_by_key(|(tag, _)| *tag);
+    assemble(&tables)
+}
+
+type Table = ([u8; 4], Vec<u8>);
+
+fn tables(
+    glyphs: u16,
+    cmaps: &[Cmap<'_>],
+    names: &[Name<'_>],
+    charset: Option<u8>,
+    boxes: &[[i16; 4]],
+) -> Vec<Table> {
     let mut head = vec![0u8; 54];
     head[..4].copy_from_slice(&[0, 1, 0, 0]);
     head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
@@ -63,12 +102,17 @@ pub(super) fn build_with_boxes(
     if charset.is_none() {
         tables.remove(0);
     }
+    tables
+}
+
+/// The font file with these tables.
+fn assemble(tables: &[Table]) -> Vec<u8> {
     let mut font = vec![0, 1, 0, 0];
     font.extend(u16::try_from(tables.len()).unwrap_or(0).to_be_bytes());
     font.extend([0u8; 6]);
     let mut offset = 12 + 16 * tables.len();
     let mut data = Vec::new();
-    for (tag, table) in &tables {
+    for (tag, table) in tables {
         font.extend(tag);
         font.extend([0u8; 4]);
         font.extend(u32::try_from(offset).unwrap_or(0).to_be_bytes());
