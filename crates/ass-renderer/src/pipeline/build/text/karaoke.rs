@@ -2,6 +2,7 @@
 //! `ass_process_karaoke_effects` does: run by run, so text that looks
 //! different from the start of its syllable is not part of it.
 
+use super::colors::RunColors;
 use crate::pipeline::tag_processor::{KaraokeData, KaraokeStyle};
 use crate::pipeline::TextEffect;
 
@@ -56,8 +57,13 @@ fn same_effect(a: KaraokeStyle, b: KaraokeStyle) -> bool {
 }
 
 /// The effect of a run timed by [`KaraokeClock`], `now_ms` after the event's
-/// start. Text that is not sung yet has the colour `unsung`.
-pub(super) fn karaoke_effect(run: KaraokeData, now_ms: i64, unsung: [u8; 4]) -> Option<TextEffect> {
+/// start. Text that is not sung yet has the `unsung` colour of `colors`, and
+/// with `\ko` no border.
+pub(super) fn karaoke_effect(
+    run: KaraokeData,
+    now_ms: i64,
+    colors: &mut RunColors,
+) -> Option<TextEffect> {
     let style = run.style?;
     let elapsed = now_ms - i64::from(run.skip_ms);
     let duration = if style.sweeps() { run.duration_ms } else { 0 };
@@ -68,6 +74,9 @@ pub(super) fn karaoke_effect(run: KaraokeData, now_ms: i64, unsung: [u8; 4]) -> 
     } else {
         elapsed as f32 / duration as f32
     };
+    if style == KaraokeStyle::Outline && progress == 0.0 {
+        colors.outline[3] = 0;
+    }
     Some(TextEffect::Karaoke {
         progress,
         style: match style {
@@ -76,6 +85,6 @@ pub(super) fn karaoke_effect(run: KaraokeData, now_ms: i64, unsung: [u8; 4]) -> 
             KaraokeStyle::Outline => 2,
             KaraokeStyle::Sweep => 3,
         },
-        secondary: unsung,
+        secondary: colors.unsung,
     })
 }

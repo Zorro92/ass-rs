@@ -12,7 +12,7 @@ const WIDTH: usize = 640;
 /// before, with a blue border of 6 and a shadow of 6 in the same blue.
 fn render(text: &str, time_cs: u32) -> Vec<u8> {
     let script = format!(
-        "[Script Info]\nPlayResX: 640\nPlayResY: 360\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,90,&H0000FF00,&H000000FF,&H00FF0000,&H00FF0000,0,0,0,0,100,100,0,0,1,6,6,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
+        "[Script Info]\nPlayResX: 640\nPlayResY: 360\nScaledBorderAndShadow: yes\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,90,&H0000FF00,&H000000FF,&H00FF0000,&H00FF0000,0,0,0,0,100,100,0,0,1,6,6,5,10,10,10,1\nStyle: Box,Arial,90,&H0000FF00,&H000000FF,&H00FF0000,&HFF000000,0,0,0,0,100,100,0,0,3,6,0,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
     );
     let script = Script::parse(&script).expect("parse");
     Renderer::new(BackendType::Software, RenderContext::new(WIDTH as u32, 360))
@@ -64,4 +64,26 @@ fn unsung_text_fades() {
     let faded = r"\fade(128,128,128,0,0,0,0)";
     let red = render(&format!(r"{{\1c&H0000FF&{faded}}}Text"), 0);
     assert!(unsung(faded) == red);
+}
+
+#[test]
+fn ko_shows_the_border_once_the_text_is_sung() {
+    let ko = |time_cs| render(r"{\4c&H00FFFF&\kt100\ko50}Text", time_cs);
+    let k = |time_cs| render(r"{\4c&H00FFFF&\kt100\k50}Text", time_cs);
+    assert_eq!(columns(&ko(99), BLUE), None, "no border yet");
+    assert!(columns(&ko(99), RED).is_some(), "the text in red");
+    assert!(columns(&ko(100), GREEN).is_some(), "the text in green");
+    assert!(ko(100) == k(100), "like \\k from the start of the syllable");
+    let yellow = |frame: &[u8]| {
+        let is_yellow = |px: &&[u8]| px[0] > 200 && px[1] > 200 && px[2] < 40;
+        frame.chunks_exact(4).filter(is_yellow).count()
+    };
+    assert!(yellow(&ko(99)) > yellow(&k(99)), "the shadow is not hidden");
+}
+
+#[test]
+fn ko_shows_the_opaque_box_once_the_text_is_sung() {
+    let boxed = r"{\rBox\kt100\ko50}Text";
+    assert_eq!(columns(&render(boxed, 99), BLUE), None);
+    assert!(columns(&render(boxed, 100), BLUE).is_some());
 }

@@ -33,7 +33,7 @@ mod trim;
 mod types;
 mod wrap;
 
-use colors::{resolve_run_colors, split_into_logical_lines, RunColors};
+use colors::{resolve_run_colors, split_into_logical_lines};
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
 use opaque_box::{BoxLayers, BoxedRun};
@@ -227,14 +227,11 @@ impl super::SoftwarePipeline {
                 };
 
                 // Resolve colours, alpha overrides, and fade for this run.
-                let RunColors {
-                    fill: color,
-                    unsung,
-                    outline: outline_color,
-                    shadow: shadow_color,
-                    border_under_fill,
-                    shadow_under_fill,
-                } = resolve_run_colors(&tags, &defaults, &run_ctx);
+                let mut colors = resolve_run_colors(&tags, &defaults, &run_ctx);
+                let karaoke = tags.karaoke.and_then(|run| {
+                    let now_ms = i64::from(time_cs.saturating_sub(start_cs)) * 10;
+                    karaoke_effect(run, now_ms, &mut colors)
+                });
 
                 // As in libass, letter spacing does not apply to drawings.
                 let (spacing, run_width) = match &drawing {
@@ -247,14 +244,14 @@ impl super::SoftwarePipeline {
                     text: line_text.to_string(),
                     font_family: font.family.to_string(),
                     font_size,
-                    color,
+                    color: colors.fill,
                     x: segment_x,
                     y: segment_y,
                     effects: SmallVec::new(),
                     spacing,
                     kerning: defaults.kerning,
-                    border_under_fill,
-                    shadow_under_fill,
+                    border_under_fill: colors.border_under_fill,
+                    shadow_under_fill: colors.shadow_under_fill,
                     drawing,
                 };
 
@@ -265,7 +262,7 @@ impl super::SoftwarePipeline {
                     segment_style,
                     &defaults,
                     &run_ctx,
-                    (outline_color, shadow_color),
+                    (colors.outline, colors.shadow),
                 );
                 self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
                 if border.boxed && line_is_visible {
@@ -279,10 +276,6 @@ impl super::SoftwarePipeline {
                 }
                 Self::fit_effects_to_drawing(&mut layer, (font_scale_x, font_scale_y));
 
-                let karaoke = tags.karaoke.and_then(|run| {
-                    let now_ms = i64::from(time_cs.saturating_sub(start_cs)) * 10;
-                    karaoke_effect(run, now_ms, unsung)
-                });
                 layer.effects.extend(karaoke);
 
                 // The next run on the line starts where this one ends.

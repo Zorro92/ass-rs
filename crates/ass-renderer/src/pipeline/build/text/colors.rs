@@ -99,8 +99,8 @@ pub(super) fn run_palette(tags: &ProcessedTags, defaults: &TextDefaults) -> [[u8
     })
 }
 
-/// Resolve the colours of a run, applying the
-/// alpha overrides and any `\fad`/`\fade` effect.
+/// Resolve the colours of a run, applying the alpha overrides and any
+/// `\fad`/`\fade` effect.
 ///
 /// Like libass, the border keeps the area under the fill only while the
 /// primary and secondary colours are opaque and no fade is in progress, and
