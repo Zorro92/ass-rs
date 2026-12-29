@@ -102,16 +102,15 @@ impl super::SoftwareBackend {
             return Ok(masks);
         }
         let glyphs = match &data.drawing {
-            Some(shape) => placement.place(std::slice::from_ref(&shape.path)),
-            None => placement.place(&self.glyph_renderer.render_shaped_text(
+            Some(shape) => vec![shape.path.clone()],
+            None => self.glyph_renderer.render_shaped_text(
                 shaped,
                 self.fonts.database(),
                 data.spacing,
                 data.lines(),
-            )?),
+            )?,
         };
-        let masks =
-            Rc::new(glyphs.map_or_else(RunMasks::default, |glyphs| RunMasks::new(&glyphs, run)));
+        let masks = Rc::new(RunMasks::new(&glyphs, run, placement));
         run_masks::store(key, &masks);
         Ok(masks)
     }

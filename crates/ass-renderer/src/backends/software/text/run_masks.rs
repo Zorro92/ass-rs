@@ -20,7 +20,7 @@ use crate::backends::{be_blur, blur};
 use crate::pipeline::{shaping::TextLines, TextData};
 
 use super::effects::RunEffects;
-use super::placement::Placement;
+use super::placement::{Placement, PlacementKey};
 
 /// Runs kept before the cache is dropped wholesale, to bound its memory: a run
 /// whose shape is animated has new masks in every frame.
@@ -42,7 +42,7 @@ pub(super) struct RunKey {
     blur: u32,
     edge_blur: u32,
     border: Option<(u32, u32)>,
-    placement: ([u32; 6], Option<[u32; 4]>),
+    placement: PlacementKey,
     /// The outline of a `\p` drawing, which replaces the shaped text.
     drawing: Option<Arc<[u32]>>,
 }
@@ -98,16 +98,26 @@ pub(super) struct RunMasks {
 }
 
 impl RunMasks {
-    /// Rasterize the masks of the glyphs with the outline `glyphs`.
-    pub(super) fn new(glyphs: &Path, run: &RunEffects) -> Self {
+    /// Rasterize the masks of `glyphs`. As in libass, the border grows before
+    /// the glyphs are sheared, turned and tilted.
+    pub(super) fn new(glyphs: &[Path], run: &RunEffects, placement: &Placement) -> Self {
+        let Some(stretched) = placement.stretched(glyphs) else {
+            return Self::default();
+        };
+        let band = run
+            .border
+            .and_then(|(_, wx, wy)| stroke_outline(&stretched, wx, wy))
+            .and_then(|band| CoverageTile::rasterize(&placement.turned(band)?));
+        let Some(outline) = placement.turned(stretched) else {
+            return Self::default();
+        };
         let softened = |tile| be_blur::blur_tile(blur::blur_tile(tile, run.blur), run.edge_blur);
-        let fill = CoverageTile::rasterize(glyphs);
-        let border = run.border.and_then(|(_, wx, wy)| {
-            let band = CoverageTile::rasterize(&stroke_outline(glyphs, wx, wy)?)?;
-            Some(softened(match &fill {
+        let fill = CoverageTile::rasterize(&outline);
+        let border = band.map(|band| {
+            softened(match &fill {
                 Some(fill) => ops::union(&band, fill),
                 None => band,
-            }))
+            })
         });
         Self {
             fill: if border.is_none() {
@@ -116,7 +126,7 @@ impl RunMasks {
                 fill
             },
             border,
-            left: glyphs.bounds().left(),
+            left: outline.bounds().left(),
             ..Self::default()
         }
     }

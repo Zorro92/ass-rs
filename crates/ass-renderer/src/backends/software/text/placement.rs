@@ -1,5 +1,6 @@
 //! Where a run's glyphs go around its anchor, the pen's start on the baseline:
-//! `\fscx`, `\fax`/`\fay` and `\frz` as an affine transform, then `\frx` and
+//! they are stretched by `\fscx`, which is where the border grows, and then
+//! turned by `\fax`/`\fay` and `\frz` as an affine transform and by `\frx` and
 //! `\fry` as a projection. Of the anchor's own place on the screen only the
 //! part of a pixel counts, in eighths as in libass, so a run that moves comes
 //! back to the same placements.
@@ -31,9 +32,14 @@ struct Tilt {
 pub(super) struct Placement {
     /// The pixel.
     pub(super) pixel: (i32, i32),
+    /// How much wider the glyphs are drawn, before the rest.
+    stretch: f32,
     flat: Transform,
     tilt: Option<Tilt>,
 }
+
+/// A [`Placement`] without its pixel, as bits.
+pub(super) type PlacementKey = ([u32; 7], Option<[u32; 4]>);
 
 /// The pixel that `position` lies in, rounded to an eighth of a pixel, and how
 /// far into it.
@@ -48,13 +54,14 @@ impl Placement {
     pub(super) fn new(run: &RunEffects, shaped: &ShapedText, anchor: (f32, f32)) -> Self {
         let ((column, right), (row, down)) = (split_pixel(anchor.0), split_pixel(anchor.1));
         let pixel = (column, row);
+        let stretch = run.stretch;
         let (fax, fay) = run.shear;
-        let sheared = run_shear(fax, fay, shaped.ascent)
-            .post_scale(run.stretch, 1.0)
-            .post_translate(right, down);
+        let sheared =
+            run_shear(fax * stretch, fay / stretch, shaped.ascent).post_translate(right, down);
         let Some(Rotation { x, y, z, origin }) = run.rotation else {
             return Self {
                 pixel,
+                stretch,
                 flat: sheared,
                 tilt: None,
             };
@@ -74,21 +81,34 @@ impl Placement {
             y: y.to_radians(),
             centre,
         });
-        Self { pixel, flat, tilt }
+        Self {
+            pixel,
+            stretch,
+            flat,
+            tilt,
+        }
     }
 
-    /// The outline of the run's glyphs around the pixel, or `None` when they
-    /// have none.
-    pub(super) fn place(&self, glyphs: &[Path]) -> Option<Path> {
-        let flat = merge_transformed(glyphs, self.flat)?;
+    /// The run's glyphs as one outline of the width they are drawn with, or
+    /// `None` when there is nothing to draw.
+    pub(super) fn stretched(&self, glyphs: &[Path]) -> Option<Path> {
+        if self.stretch == 0.0 {
+            return None;
+        }
+        merge_transformed(glyphs, Transform::from_scale(self.stretch, 1.0))
+    }
+
+    /// The outline of stretched glyphs, or of their border, around the pixel.
+    pub(super) fn turned(&self, outline: Path) -> Option<Path> {
+        let flat = outline.transform(self.flat)?;
         let Some(Tilt { x, y, centre }) = self.tilt else {
             return Some(flat);
         };
         project_path_3d(&flat, x, y, centre.0, centre.1, CAMERA_DISTANCE)
     }
 
-    /// The bits of everything [`Self::place`] depends on, for a cache key.
-    pub(super) fn key(&self) -> ([u32; 6], Option<[u32; 4]>) {
+    /// The bits of everything the outlines depend on, for a cache key.
+    pub(super) fn key(&self) -> PlacementKey {
         let Transform {
             sx,
             kx,
@@ -101,6 +121,7 @@ impl Placement {
             let (cx, cy) = centre;
             [x, y, cx, cy].map(f32::to_bits)
         });
-        ([sx, kx, ky, sy, tx, ty].map(f32::to_bits), tilt)
+        let flat = [self.stretch, sx, kx, ky, sy, tx, ty];
+        (flat.map(f32::to_bits), tilt)
     }
 }
