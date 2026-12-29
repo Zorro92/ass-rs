@@ -39,20 +39,32 @@ impl super::SoftwarePipeline {
         )
     }
 
-    /// Drop the effects a drawing does not take: font styling, which has no
-    /// glyphs to change, and `\fscx`/`\fscy`, already in the drawing's outline.
-    pub(super) fn drop_text_only_effects(layer: &mut TextData) {
-        if layer.drawing.is_some() {
-            layer.effects.retain(|effect| {
-                !matches!(
-                    effect,
-                    TextEffect::Bold
-                        | TextEffect::Italic
-                        | TextEffect::Underline
-                        | TextEffect::Strikethrough
-                        | TextEffect::Scale { .. }
-                )
-            });
+    /// Fit a drawing's effects to its outline, which already holds
+    /// `\fscx`/`\fscy` (`font_scale`, as fractions): drop font styling, which
+    /// has no glyphs to change, and the scale, and scale the shear as libass's
+    /// `calc_transform_matrix` does for shearing after the scale.
+    pub(super) fn fit_effects_to_drawing(layer: &mut TextData, (scale_x, scale_y): (f32, f32)) {
+        if layer.drawing.is_none() {
+            return;
+        }
+        layer.effects.retain(|effect| {
+            !matches!(
+                effect,
+                TextEffect::Bold
+                    | TextEffect::Italic
+                    | TextEffect::Underline
+                    | TextEffect::Strikethrough
+                    | TextEffect::Scale { .. }
+            )
+        });
+        if scale_x == 0.0 || scale_y == 0.0 {
+            return;
+        }
+        for effect in &mut layer.effects {
+            if let TextEffect::Shear { x, y } = effect {
+                *x *= scale_x / scale_y;
+                *y *= scale_y / scale_x;
+            }
         }
     }
 }

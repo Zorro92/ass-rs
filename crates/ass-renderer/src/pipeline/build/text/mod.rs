@@ -288,7 +288,7 @@ impl super::SoftwarePipeline {
                     &defaults,
                     segment_style,
                 );
-                Self::drop_text_only_effects(&mut layer);
+                Self::fit_effects_to_drawing(&mut layer, (font_scale_x, font_scale_y));
 
                 // Handle karaoke - track per-syllable timing
                 if let Some(karaoke) = &tags.karaoke {

@@ -139,13 +139,13 @@ impl super::super::SoftwarePipeline {
         }
 
         // Add shear effects if present
-        if let Some(shear_x) = tags.shear_x {
-            if shear_x != 0.0 || tags.shear_y.unwrap_or(0.0) != 0.0 {
-                layer.effects.push(TextEffect::Shear {
-                    x: shear_x,
-                    y: tags.shear_y.unwrap_or(0.0),
-                });
-            }
+        let shear_x = tags.shear_x.unwrap_or(0.0);
+        let shear_y = tags.shear_y.unwrap_or(0.0);
+        if shear_x != 0.0 || shear_y != 0.0 {
+            layer.effects.push(TextEffect::Shear {
+                x: shear_x,
+                y: shear_y,
+            });
         }
 
         // Add a scale effect when either axis is non-100%. \fscy is folded

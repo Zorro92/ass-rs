@@ -5,7 +5,7 @@
 
 use tiny_skia::Transform;
 
-use crate::backends::geometry::{merge_transformed, project_path_3d};
+use crate::backends::geometry::{merge_transformed, project_path_3d, run_shear};
 use crate::pipeline::TextData;
 use crate::utils::RenderError;
 
@@ -68,6 +68,7 @@ impl super::super::SoftwareBackend {
         // \frx/\fry need a true projective transform; record (frx_rad, fry_rad,
         // local rotation centre) here and project the glyph paths per-point below.
         let mut rot3d: Option<(f32, f32, f32, f32)> = None;
+        let mut shear: Option<(f32, f32)> = None;
 
         // Check for rotation, scaling, and shear effects
         for effect in &data.effects {
@@ -129,19 +130,12 @@ impl super::super::SoftwareBackend {
                             .pre_translate(-text_center_x, 0.0);
                     }
                 }
-                crate::pipeline::TextEffect::Shear { x, y } => {
-                    // Apply shear (\fax/\fay) around the text centre. Shearing around
-                    // the screen origin displaced the text by skew*position, shoving
-                    // it far across the frame.
-                    let text_center_x = shaped.width / 2.0;
-                    let text_center_y = shaped.height / 2.0;
-                    base_transform = base_transform
-                        .pre_translate(text_center_x, text_center_y)
-                        .pre_concat(Transform::from_skew(*x, *y))
-                        .pre_translate(-text_center_x, -text_center_y);
-                }
+                crate::pipeline::TextEffect::Shear { x, y } => shear = Some((*x, *y)),
                 _ => {}
             }
+        }
+        if let Some((fax, fay)) = shear {
+            base_transform = base_transform.pre_concat(run_shear(fax, fay, shaped.ascent));
         }
 
         // Fast path: composite the layer from cached coverage tiles. On a cache
