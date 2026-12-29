@@ -70,12 +70,12 @@ mod tests {
             alpha2: Some(0),
             ..ColorOverrides::default()
         };
-        colors.animate_alpha(&AnimatableTag::Alpha(255), 0.5, defaults);
+        colors.animate_alpha(&AnimatableTag::Alpha(0), 0.5, defaults);
         assert_eq!(
             alphas(&colors),
             [Some(255), Some(128), Some(178), Some(128)]
         );
-        colors.animate_alpha(&AnimatableTag::OutlineAlpha(0), 1.0, defaults);
+        colors.animate_alpha(&AnimatableTag::OutlineAlpha(255), 1.0, defaults);
         colors.animate_alpha(&AnimatableTag::FontSize(9.0), 1.0, defaults);
         assert_eq!(alphas(&colors), [Some(255), Some(128), Some(0), Some(128)]);
     }

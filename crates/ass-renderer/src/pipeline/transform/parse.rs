@@ -6,7 +6,7 @@ use alloc::{string::String, vec::Vec};
 use std::{string::String, vec::Vec};
 
 use super::AnimatableTag;
-use crate::pipeline::tag_processor::parse_alpha;
+use crate::pipeline::tag_processor::parse_ass_alpha;
 
 /// Apply acceleration curve to linear progress
 ///
@@ -113,11 +113,11 @@ fn create_animatable_tag(name: &str, args: &str) -> Option<AnimatableTag> {
         "2c" => parse_color_arg(args).map(AnimatableTag::SecondaryColor),
         "3c" => parse_color_arg(args).map(AnimatableTag::OutlineColor),
         "4c" => parse_color_arg(args).map(AnimatableTag::ShadowColor),
-        "alpha" => parse_alpha(args).map(AnimatableTag::Alpha),
-        "1a" => parse_alpha(args).map(AnimatableTag::PrimaryAlpha),
-        "2a" => parse_alpha(args).map(AnimatableTag::SecondaryAlpha),
-        "3a" => parse_alpha(args).map(AnimatableTag::OutlineAlpha),
-        "4a" => parse_alpha(args).map(AnimatableTag::ShadowAlpha),
+        "alpha" => parse_ass_alpha(args).map(AnimatableTag::Alpha),
+        "1a" => parse_ass_alpha(args).map(AnimatableTag::PrimaryAlpha),
+        "2a" => parse_ass_alpha(args).map(AnimatableTag::SecondaryAlpha),
+        "3a" => parse_ass_alpha(args).map(AnimatableTag::OutlineAlpha),
+        "4a" => parse_ass_alpha(args).map(AnimatableTag::ShadowAlpha),
         "bord" => args.parse::<f32>().ok().map(AnimatableTag::BorderWidth),
         "shad" => args.parse::<f32>().ok().map(AnimatableTag::ShadowDepth),
         "blur" => args.parse::<f32>().ok().map(AnimatableTag::Blur),
