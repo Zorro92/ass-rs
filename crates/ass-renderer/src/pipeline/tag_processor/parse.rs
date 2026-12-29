@@ -62,7 +62,7 @@ pub fn parse_move_args(args: &str) -> Option<(f32, f32, f32, f32, u32, u32)> {
 /// parsers slice from the `&H`/`&h` introducer rather than assuming it leads.
 /// Returns the original string unchanged when no `&H` is present (e.g. legacy
 /// decimal colours), so well-formed input is unaffected.
-fn strip_to_ampersand_hex(args: &str) -> &str {
+pub(super) fn strip_to_ampersand_hex(args: &str) -> &str {
     let bytes = args.as_bytes();
     for i in 0..bytes.len().saturating_sub(1) {
         if bytes[i] == b'&' && (bytes[i + 1] | 0x20) == b'h' {
@@ -76,19 +76,6 @@ fn strip_to_ampersand_hex(args: &str) -> &str {
 pub fn parse_color(args: &str) -> Option<[u8; 4]> {
     // Use ass-core's color parsing
     ass_core::utils::parse_bgr_color(strip_to_ampersand_hex(args)).ok()
-}
-
-/// Parse alpha arguments from ASS alpha tags
-pub fn parse_alpha(args: &str) -> Option<u8> {
-    let hex = strip_to_ampersand_hex(args)
-        .trim_start_matches("&H")
-        .trim_start_matches("&h")
-        .trim_end_matches('&');
-    // ASS uses inverted alpha: 0 = opaque, 255 = transparent
-    // We need to invert it to match standard RGBA: 255 = opaque, 0 = transparent
-    u8::from_str_radix(hex, 16)
-        .ok()
-        .map(|ass_alpha| 255 - ass_alpha)
 }
 
 /// Parse rectangular clip arguments from an ASS `\clip`/`\iclip` tag
