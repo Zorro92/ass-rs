@@ -75,7 +75,9 @@ pub fn segment_text_with_tags(
     }
 
     let wrap_style = current_tags.formatting.wrap_style;
-    let (clip, clip_drawing) = (current_tags.clip.clone(), current_tags.clip_drawing.clone());
+    let clip = current_tags.clip.clone();
+    let clip_animations = current_tags.clip_animations.clone();
+    let clip_drawing = current_tags.clip_drawing.clone();
     if !current_text.is_empty() || segments.is_empty() {
         segments.push(TextSegment {
             text: current_text,
@@ -88,6 +90,7 @@ pub fn segment_text_with_tags(
     for segment in &mut segments {
         segment.tags.formatting.wrap_style = Some(wrap_style.unwrap_or(script_wrap_style));
         segment.tags.clip.clone_from(&clip);
+        segment.tags.clip_animations.clone_from(&clip_animations);
         segment.tags.clip_drawing.clone_from(&clip_drawing);
     }
     Ok(segments)

@@ -107,7 +107,7 @@ impl super::super::SoftwarePipeline {
             });
         }
 
-        if let Some(clip) = clip_effect(tags, ctx) {
+        if let Some(clip) = clip_effect(ctx) {
             layer.effects.push(clip);
         }
         if let Some(shape) = &ctx.clip_shape {

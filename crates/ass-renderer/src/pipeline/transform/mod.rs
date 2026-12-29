@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
 use std::vec::Vec;
 
+pub(super) use parse::nested_tags;
 use parse::parse_animatable_tags;
 pub use timing::TransformTiming;
 
@@ -76,20 +77,25 @@ impl TransformAnimation {
     /// `(start,end,tags)` or `(start,end,accel,tags)`. The closing
     /// parenthesis may be missing. `None` when there is nothing to animate.
     pub fn parse(args: &str) -> Option<Self> {
-        let args = args.trim().strip_prefix('(')?;
-        let args = args.strip_suffix(')').unwrap_or(args);
-        // The tags are the last argument: they start after the last comma
-        // before the first backslash.
-        let numbers_end = args[..args.find('\\')?].rfind(',').unwrap_or(0);
-        let (numbers, tags) = args.split_at(numbers_end);
-
-        let timing = TransformTiming::parse(numbers)?;
+        let (timing, tags) = split_transform_args(args)?;
         let target_tags = parse_animatable_tags(tags);
         (!target_tags.is_empty()).then_some(Self {
             timing,
             target_tags,
         })
     }
+}
+
+/// Split the arguments of a `\t` into its timing and its tags. `None` when it
+/// has no tags or too many numbers.
+pub(super) fn split_transform_args(args: &str) -> Option<(TransformTiming, &str)> {
+    let args = args.trim().strip_prefix('(')?;
+    let args = args.strip_suffix(')').unwrap_or(args);
+    // The tags are the last argument: they start after the last comma before
+    // the first backslash.
+    let numbers_end = args[..args.find('\\')?].rfind(',').unwrap_or(0);
+    let (numbers, tags) = args.split_at(numbers_end);
+    Some((TransformTiming::parse(numbers)?, tags))
 }
 
 /// Interpolate between two values based on progress

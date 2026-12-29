@@ -8,7 +8,7 @@ mod parse;
 mod types;
 
 pub use alignment::parse_alignment_tag;
-pub use clip::{parse_clip_drawing, ClipDrawing};
+pub use clip::{parse_clip_drawing, ClipAnimation, ClipDrawing};
 pub use hex_value::{ass_alpha_to_opacity, parse_alpha, parse_ass_alpha, parse_color};
 pub use parse::{parse_clip_args, parse_fade_args, parse_move_args, parse_pos_args};
 pub use types::{
@@ -16,7 +16,6 @@ pub use types::{
     KaraokeStyle, LineBreakType, ProcessedTags, TransformData,
 };
 
-use crate::pipeline::transform::TransformAnimation;
 use crate::utils::RenderError;
 #[cfg(feature = "nostd")]
 use alloc::string::{String, ToString};
@@ -280,7 +279,7 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
         }
 
         // Clipping
-        "clip" | "iclip" => processed.set_clip(tag.args(), tag.name() == "iclip"),
+        "clip" | "iclip" => processed.set_clip(tag.args(), tag.name() == "iclip", None),
 
         // Fade effects
         "fad" | "fade" => {
@@ -343,15 +342,7 @@ fn process_single_tag(tag: &OverrideTag, processed: &mut ProcessedTags) -> Resul
         }
 
         // Transform animation
-        "t" => {
-            // Parse transform animation
-            if let Some(transform) = TransformAnimation::parse(tag.args()) {
-                // Add transform to list (can have multiple)
-                processed.transforms.push(TransformData {
-                    animation: transform,
-                });
-            }
-        }
+        "t" => processed.add_transform(tag.args()),
 
         _ => {
             // Unknown tag or handled by plugin

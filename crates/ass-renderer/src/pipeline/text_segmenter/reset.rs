@@ -22,6 +22,7 @@ pub(super) fn reset_overrides(current: &mut ProcessedTags, name: &str) {
     current.movement = previous.movement;
     current.origin = previous.origin;
     current.clip = previous.clip;
+    current.clip_animations = previous.clip_animations;
     current.clip_drawing = previous.clip_drawing;
     current.fade = previous.fade;
     current.drawing_mode = previous.drawing_mode;

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use ass_core::parser::Event;
 
 use super::super::transition::Transition;
-use crate::pipeline::drawing::ClipShape;
+use crate::pipeline::{drawing::ClipShape, tag_processor::ClipData};
 use crate::renderer::RenderContext;
 
 /// Style-derived defaults (font, size, colours, formatting) resolved once per
@@ -49,6 +49,8 @@ pub(super) struct RunCtx<'a, 'b> {
     pub(super) scale_y: f32,
     /// The event's `Banner`/`Scroll` effect at this moment, if any.
     pub(super) transition: Option<Transition>,
+    /// The event's `\clip`/`\iclip` rectangle at this moment, if any.
+    pub(super) clip: Option<ClipData>,
     /// The shape of the event's `\clip`/`\iclip` drawing, if any.
     pub(super) clip_shape: Option<Arc<ClipShape>>,
 }

@@ -92,6 +92,13 @@ impl super::SoftwarePipeline {
             .wrap_style
             .unwrap_or(self.wrap_style);
 
+        let start_cs = event.start_time_cs().unwrap_or(0);
+        let end_cs = event.end_time_cs().unwrap_or(u32::MAX);
+        let clip = segments[0].tags.clip_at(
+            time_cs.saturating_sub(start_cs).saturating_mul(10),
+            end_cs.saturating_sub(start_cs).saturating_mul(10),
+            (self.play_res_x, self.play_res_y),
+        );
         let clip_shape = self.clip_shape(&segments[0].tags, (scale_x, scale_y));
 
         // Restructure segments into logical lines
@@ -130,8 +137,8 @@ impl super::SoftwarePipeline {
             segment.tags.font.rotation_z.get_or_insert(defaults.angle);
             self.apply_transform_animations(
                 &mut segment.tags,
-                event.start_time_cs().unwrap_or(0),
-                event.end_time_cs().unwrap_or(u32::MAX),
+                start_cs,
+                end_cs,
                 time_cs,
                 default_colors,
                 defaults.font_size_base,
@@ -152,6 +159,7 @@ impl super::SoftwarePipeline {
             scale_x,
             scale_y,
             transition,
+            clip,
             clip_shape,
         };
 
@@ -272,8 +280,8 @@ impl super::SoftwarePipeline {
                     // The syllable's start comes from the segmenter, which times
                     // each karaoke tag once; summing durations per segment is the
                     // fallback for karaoke data without a start.
-                    let syllable_start = event.start_time_cs().unwrap_or(0)
-                        + karaoke.start_time.unwrap_or(karaoke_accumulated_time);
+                    let syllable_start =
+                        start_cs + karaoke.start_time.unwrap_or(karaoke_accumulated_time);
                     let syllable_end = syllable_start + karaoke.duration;
 
                     let progress = if time_cs < syllable_start {

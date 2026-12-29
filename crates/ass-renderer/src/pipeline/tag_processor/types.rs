@@ -1,6 +1,6 @@
 //! Processed tag data structures used during rendering
 
-use super::clip::ClipDrawing;
+use super::clip::{ClipAnimation, ClipDrawing};
 use crate::pipeline::transform::TransformAnimation;
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
@@ -28,6 +28,8 @@ pub struct ProcessedTags {
     pub drawing_mode: Option<u8>,
     /// Clipping region
     pub clip: Option<ClipData>,
+    /// The `\t` animations of the clipping region, in the order of the text
+    pub clip_animations: Vec<ClipAnimation>,
     /// Clipping shape, which applies together with `clip`
     pub clip_drawing: Option<ClipDrawing>,
     /// Fade effects

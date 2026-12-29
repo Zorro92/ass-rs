@@ -1,66 +1,31 @@
 //! Parsing the tags inside a transform (`\t`).
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
+use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, vec::Vec};
+use std::vec::Vec;
 
 use super::AnimatableTag;
 use crate::pipeline::tag_processor::{parse_ass_alpha, parse_color};
 
+/// The tags inside a `\t`, each as its name and its arguments. A name is
+/// letters only, or a digit and letters (`1c`).
+pub(in crate::pipeline) fn nested_tags(tags: &str) -> impl Iterator<Item = (&str, &str)> {
+    tags.split('\\').skip(1).filter_map(|tag| {
+        let letters = tag
+            .strip_prefix(|c: char| c.is_ascii_digit())
+            .unwrap_or(tag);
+        let args = letters.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        let name = &tag[..tag.len() - args.len()];
+        (!name.is_empty()).then_some((name, args))
+    })
+}
+
 /// Parse tags that can be animated
-pub(super) fn parse_animatable_tags(tag_string: &str) -> Vec<AnimatableTag> {
-    let mut tags = Vec::new();
-    let mut pos = 0;
-    let chars: Vec<char> = tag_string.chars().collect();
-
-    while pos < chars.len() {
-        if chars[pos] == '\\' {
-            pos += 1;
-            let tag_start = pos;
-
-            // Parse tag name - stop at first non-letter character after initial letter(s)
-            // unless it's a tag that starts with a digit (like 1c, 2c, 3a, 4a)
-            let first_char = if tag_start < chars.len() {
-                chars[tag_start]
-            } else {
-                ' '
-            };
-            if first_char.is_ascii_digit() {
-                // Tags like 1c, 2c, 3a, 4a
-                pos += 1; // Skip the digit
-                while pos < chars.len() && chars[pos].is_ascii_alphabetic() {
-                    pos += 1;
-                }
-            } else {
-                // Normal tags - only letters
-                while pos < chars.len() && chars[pos].is_ascii_alphabetic() {
-                    pos += 1;
-                }
-            }
-
-            if pos > tag_start {
-                let tag_name = chars[tag_start..pos].iter().collect::<String>();
-
-                // Parse tag arguments
-                let arg_start = pos;
-                while pos < chars.len() && chars[pos] != '\\' {
-                    pos += 1;
-                }
-
-                let args = chars[arg_start..pos].iter().collect::<String>();
-
-                // Create animatable tag
-                if let Some(tag) = create_animatable_tag(&tag_name, &args) {
-                    tags.push(tag);
-                }
-            }
-        } else {
-            pos += 1;
-        }
-    }
-
-    tags
+pub(super) fn parse_animatable_tags(tags: &str) -> Vec<AnimatableTag> {
+    nested_tags(tags)
+        .filter_map(|(name, args)| create_animatable_tag(name, args))
+        .collect()
 }
 
 fn create_animatable_tag(name: &str, args: &str) -> Option<AnimatableTag> {

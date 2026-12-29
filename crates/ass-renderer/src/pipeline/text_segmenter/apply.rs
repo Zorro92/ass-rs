@@ -2,9 +2,8 @@
 
 use crate::pipeline::tag_processor::{
     parse_alignment_tag, parse_alpha, parse_color, parse_fade_args, parse_move_args,
-    parse_pos_args, KaraokeData, KaraokeStyle, ProcessedTags, TransformData,
+    parse_pos_args, KaraokeData, KaraokeStyle, ProcessedTags,
 };
-use crate::pipeline::transform::TransformAnimation;
 use crate::utils::RenderError;
 
 use super::split::{extract_tag_name_and_args, split_tags};
@@ -127,7 +126,7 @@ pub(super) fn process_tag_block(
                     current.formatting.blur_edges = Some(passes);
                 }
             }
-            "clip" | "iclip" => current.set_clip(args, name == "iclip"),
+            "clip" | "iclip" => current.set_clip(args, name == "iclip", None),
             "fax" => {
                 if let Ok(shear) = args.parse::<f32>() {
                     current.shear_x = Some(shear);
@@ -234,12 +233,7 @@ pub(super) fn process_tag_block(
             }
 
             // Transform animation
-            "t" => {
-                // Transform tags need special handling for nested tags
-                if let Some(animation) = TransformAnimation::parse(args) {
-                    current.transforms.push(TransformData { animation });
-                }
-            }
+            "t" => current.add_transform(args),
 
             // Karaoke tags
             "k" => start_syllable(current, karaoke_clock, args, KaraokeStyle::Basic),
