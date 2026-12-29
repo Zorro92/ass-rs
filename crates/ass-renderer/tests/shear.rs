@@ -15,6 +15,10 @@ const W: usize = 640;
 const BOX: &str = r"\an7\pos(100,100)\p1}m 0 0 l 100 0 100 100 0 100{\p0";
 
 fn render(tags: &str) -> Vec<u8> {
+    render_at(tags, 100)
+}
+
+fn render_at(tags: &str, time_cs: u32) -> Vec<u8> {
     let text = format!(
         "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{{{tags}{BOX}}}\n"
     );
@@ -22,7 +26,7 @@ fn render(tags: &str) -> Vec<u8> {
     let mut renderer =
         Renderer::new(BackendType::Software, RenderContext::new(640, 360)).expect("renderer");
     renderer
-        .render_frame(&script, 100)
+        .render_frame(&script, time_cs)
         .expect("render")
         .data()
         .to_vec()
@@ -53,4 +57,17 @@ fn fax_applies_before_fscx() {
     let frame = render(r"\fscx200\fax0.5");
     assert_eq!(alpha(&frame, 390, 197), 255, "bottom edge moved 100 right");
     assert_eq!(alpha(&frame, 190, 197), 0, "bottom left corner left behind");
+}
+
+#[test]
+fn t_animates_fax_and_fay() {
+    let animated = r"\t(0,1000,\fax0.5\fay0.2)";
+    assert!(
+        render_at(animated, 50) == render_at(r"\fax0.25\fay0.1", 50),
+        "half way"
+    );
+    assert!(
+        render_at(animated, 200) == render_at(r"\fax0.5\fay0.2", 200),
+        "at the end"
+    );
 }

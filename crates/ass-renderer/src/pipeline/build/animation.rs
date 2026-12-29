@@ -1,5 +1,6 @@
 //! Transform (`\t`) animation application for the software pipeline.
 
+use super::animation_final::set_final_value;
 use crate::pipeline::{
     tag_processor::ProcessedTags,
     transform::{interpolate_color, interpolate_f32, AnimatableTag},
@@ -27,8 +28,8 @@ impl super::SoftwarePipeline {
             .saturating_sub(event_start_cs)
             .saturating_mul(10);
 
-        // Process all transforms (can have multiple)
-        for transform_data in &tags.transforms {
+        let transforms = core::mem::take(&mut tags.transforms);
+        for transform_data in &transforms {
             let animation = &transform_data.animation;
 
             // Calculate time relative to event start (convert to milliseconds for animation)
@@ -46,48 +47,7 @@ impl super::SoftwarePipeline {
                 if progress >= 1.0 {
                     // Apply final values
                     for target in &animation.target_tags {
-                        match target {
-                            AnimatableTag::FontSize(size) => tags.font.size = Some(*size),
-                            AnimatableTag::FontScaleX(scale) => tags.font.scale_x = Some(*scale),
-                            AnimatableTag::FontScaleY(scale) => tags.font.scale_y = Some(*scale),
-                            AnimatableTag::FontSpacing(spacing) => {
-                                tags.font.spacing = Some(*spacing)
-                            }
-                            AnimatableTag::FontRotationZ(angle) => {
-                                tags.font.rotation_z = Some(*angle)
-                            }
-                            AnimatableTag::FontRotationX(angle) => {
-                                tags.font.rotation_x = Some(*angle)
-                            }
-                            AnimatableTag::FontRotationY(angle) => {
-                                tags.font.rotation_y = Some(*angle)
-                            }
-                            AnimatableTag::PrimaryColor(color) => {
-                                tags.colors.primary = Some(*color)
-                            }
-                            AnimatableTag::SecondaryColor(color) => {
-                                tags.colors.secondary = Some(*color)
-                            }
-                            AnimatableTag::OutlineColor(color) => {
-                                tags.colors.outline = Some(*color)
-                            }
-                            AnimatableTag::ShadowColor(color) => tags.colors.shadow = Some(*color),
-                            alpha @ (AnimatableTag::Alpha(_)
-                            | AnimatableTag::PrimaryAlpha(_)
-                            | AnimatableTag::SecondaryAlpha(_)
-                            | AnimatableTag::OutlineAlpha(_)
-                            | AnimatableTag::ShadowAlpha(_)) => {
-                                tags.colors.animate_alpha(alpha, 1.0, alpha_defaults)
-                            }
-                            AnimatableTag::BorderWidth(width) => {
-                                tags.formatting.border = Some(*width)
-                            }
-                            AnimatableTag::ShadowDepth(depth) => {
-                                tags.formatting.shadow = Some(*depth)
-                            }
-                            AnimatableTag::Blur(blur) => tags.formatting.blur = Some(*blur),
-                            AnimatableTag::BlurEdges(be) => tags.formatting.blur_edges = Some(*be),
-                        }
+                        set_final_value(tags, target, alpha_defaults);
                     }
                 }
                 // Don't return early - we still need to process the rest of the code
@@ -140,6 +100,14 @@ impl super::SoftwarePipeline {
                             tags.font.rotation_y =
                                 Some(interpolate_f32(current, *target_angle, progress));
                         }
+                        AnimatableTag::ShearX(target) => {
+                            let current = tags.shear_x.unwrap_or(0.0);
+                            tags.shear_x = Some(interpolate_f32(current, *target, progress));
+                        }
+                        AnimatableTag::ShearY(target) => {
+                            let current = tags.shear_y.unwrap_or(0.0);
+                            tags.shear_y = Some(interpolate_f32(current, *target, progress));
+                        }
                         AnimatableTag::PrimaryColor(target_color) => {
                             let current = tags.colors.primary.unwrap_or(default_colors.0);
                             tags.colors.primary =
@@ -191,5 +159,6 @@ impl super::SoftwarePipeline {
                 }
             }
         }
+        tags.transforms = transforms;
     }
 }
