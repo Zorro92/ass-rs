@@ -7,6 +7,10 @@ use super::types::{RunCtx, TextDefaults};
 use crate::pipeline::shaping::REGULAR;
 use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
 
+/// The distance between the camera of `\frx` and `\fry` and the text, in
+/// pixels of the video (libass's 20000 64ths).
+const CAMERA_DISTANCE: f32 = 20000.0 / 64.0;
+
 impl super::super::SoftwarePipeline {
     /// Push the per-run effects (formatting, outline/shadow/blur, rotation,
     /// shear, scale, clip) onto `layer`.
@@ -82,6 +86,7 @@ impl super::super::SoftwarePipeline {
                 y: rotation_y,
                 z: rotation_z,
                 origin: Some((-shadow_x / ctx.scales.aspect, -shadow_y)),
+                camera: CAMERA_DISTANCE * ctx.scales.layout.1,
             });
         }
 

@@ -15,13 +15,15 @@ const MAX_BLUR: f32 = 1024.0;
 /// A straight RGBA colour.
 pub(super) type Colour = [u8; 4];
 
-/// `\frx`, `\fry` and `\frz` in degrees, and the point the run turns about.
+/// `\frx`, `\fry` and `\frz` in degrees, the point the run turns about, and the
+/// distance of the camera.
 #[derive(Clone, Copy)]
 pub(super) struct Rotation {
     pub(super) x: f32,
     pub(super) y: f32,
     pub(super) z: f32,
     pub(super) origin: Option<(f32, f32)>,
+    pub(super) camera: f32,
 }
 
 /// The effects of one [`TextData`], each at most once.
@@ -98,8 +100,20 @@ impl RunEffects {
                 secondary,
                 ..
             } => self.karaoke = Some((progress, secondary)),
-            TextEffect::Rotation { x, y, z, origin } => {
-                self.rotation = Some(Rotation { x, y, z, origin });
+            TextEffect::Rotation {
+                x,
+                y,
+                z,
+                origin,
+                camera,
+            } => {
+                self.rotation = Some(Rotation {
+                    x,
+                    y,
+                    z,
+                    origin,
+                    camera,
+                });
             }
             TextEffect::Shear { x, y } => self.shear = (x, y),
             TextEffect::Scale { x, y } => self.stretch = run_stretch(x, y),

@@ -5,9 +5,6 @@
 
 use tiny_skia::{Path, PathBuilder, PathSegment, Point};
 
-/// libass's distance between the camera and the text, in pixels.
-const CAMERA_DISTANCE: f32 = 20000.0 / 64.0;
-
 /// The least distance from the camera that a point is drawn at.
 const NEAREST: f32 = 0.1;
 
@@ -20,20 +17,29 @@ pub(super) struct Tilt {
     /// Sine and cosine of the turn about X, which libass takes the other way.
     about_x: (f32, f32),
     about_y: (f32, f32),
+    /// How far the camera is from the text.
+    camera: f32,
     /// The width of a pixel of the frame over its height.
     aspect: f32,
 }
 
 impl Tilt {
     /// The turn by `x` and `y` degrees about `centre`, or `None` without one,
-    /// in a frame whose pixels are `aspect` times as wide as high.
-    pub(super) fn new((x, y): (f32, f32), centre: (f32, f32), aspect: f32) -> Option<Self> {
+    /// seen from the distance `camera` in a frame whose pixels are `aspect`
+    /// times as wide as high.
+    pub(super) fn new(
+        (x, y): (f32, f32),
+        centre: (f32, f32),
+        camera: f32,
+        aspect: f32,
+    ) -> Option<Self> {
         let (sin_x, cos_x) = x.to_radians().sin_cos();
         (x != 0.0 || y != 0.0).then(|| Self {
             angles: (x, y),
             centre,
             about_x: (-sin_x, cos_x),
             about_y: y.to_radians().sin_cos(),
+            camera,
             aspect,
         })
     }
@@ -56,8 +62,8 @@ impl Tilt {
         let ((sin_x, cos_x), (sin_y, cos_y)) = (self.about_x, self.about_y);
         let depth = dy * sin_x;
         let (x, y) = (dx * cos_y - depth * sin_y, dy * cos_x);
-        let distance = dx * sin_y + depth * cos_y + CAMERA_DISTANCE;
-        let scale = CAMERA_DISTANCE / distance.max(NEAREST);
+        let distance = dx * sin_y + depth * cos_y + self.camera;
+        let scale = self.camera / distance.max(NEAREST);
         let seen = Point::from_xy((cx + x * scale) * self.aspect, cy + y * scale);
         (seen, distance)
     }
@@ -90,8 +96,8 @@ impl Tilt {
     }
 
     /// The bits of everything the turn depends on, for a cache key.
-    pub(super) fn key(&self) -> [u32; 5] {
+    pub(super) fn key(&self) -> [u32; 6] {
         let ((x, y), (cx, cy)) = (self.angles, self.centre);
-        [x, y, cx, cy, self.aspect].map(f32::to_bits)
+        [x, y, cx, cy, self.camera, self.aspect].map(f32::to_bits)
     }
 }

@@ -52,7 +52,7 @@ pub(super) struct Placement {
 }
 
 /// A [`Placement`] without its pixel, as bits.
-pub(super) type PlacementKey = ([u32; 11], Option<[u32; 5]>);
+pub(super) type PlacementKey = ([u32; 11], Option<[u32; 6]>);
 
 impl Placement {
     /// The placement of a run with its anchor at `anchor`, whose `first` glyph
@@ -80,7 +80,14 @@ impl Placement {
             tilt: None,
             first: first.map_or_else(FirstGlyph::default, FirstGlyph::new),
         };
-        if let Some(Rotation { x, y, z, origin }) = run.rotation {
+        if let Some(Rotation {
+            x,
+            y,
+            z,
+            origin,
+            camera,
+        }) = run.rotation
+        {
             let centre = origin.map_or(
                 (shaped.width / 2.0, shaped.height / 2.0 - shaped.baseline),
                 |(x, y)| (x - anchor.0, y - anchor.1),
@@ -88,7 +95,7 @@ impl Placement {
             if z != 0.0 {
                 placement.flat = Transform::from_rotate_at(-z, centre.0, centre.1);
             }
-            placement.tilt = Tilt::new((x, y), centre, aspect);
+            placement.tilt = Tilt::new((x, y), centre, camera, aspect);
         }
         if placement.tilt.is_none() {
             placement.flat = placement.flat.post_scale(aspect, 1.0);

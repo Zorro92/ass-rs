@@ -17,6 +17,8 @@ pub(super) struct Scales {
     pub(super) frame: (f32, f32),
     /// Square pixels per script pixel.
     pub(super) square: (f32, f32),
+    /// Frame pixels per pixel of the video (libass `blur_scale`).
+    pub(super) layout: (f32, f32),
     /// The width of a frame pixel over its height (libass `par_scale_x`).
     pub(super) aspect: f32,
 }
@@ -29,6 +31,7 @@ impl super::SoftwarePipeline {
         Scales {
             frame,
             square: (frame.0 / aspect, frame.1),
+            layout: self.layout_scale(context),
             aspect,
         }
     }

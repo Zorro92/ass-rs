@@ -306,12 +306,13 @@ pub enum TextEffect {
     },
     /// 3D rotation (in degrees). `origin`, when set, is the rotation centre
     /// (`\org`), in square pixels like the run's place; otherwise the text's
-    /// own centre is used.
+    /// own centre is used. `camera` is the distance that the run is seen from.
     Rotation {
         x: f32,
         y: f32,
         z: f32,
         origin: Option<(f32, f32)>,
+        camera: f32,
     },
     /// Shear/skew transformation
     Shear { x: f32, y: f32 },
