@@ -1,0 +1,106 @@
+use super::Rasterizer;
+use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
+
+/// Fill `build` into an A8 mask with our rasterizer.
+fn ours(width: usize, height: usize, build: impl Fn(&mut Rasterizer)) -> Vec<u8> {
+    let mut r = Rasterizer::new(width, height);
+    build(&mut r);
+    r.finish()
+}
+
+/// Fill the same path into an A8 mask with tiny-skia (the reference).
+fn skia(width: u32, height: u32, path: &tiny_skia::Path) -> Vec<u8> {
+    let mut mask = Mask::new(width, height).unwrap();
+    mask.fill_path(path, FillRule::Winding, true, Transform::identity());
+    mask.data().to_vec()
+}
+
+/// Mean and max absolute per-pixel difference between two A8 buffers.
+fn diff(a: &[u8], b: &[u8]) -> (f64, u8) {
+    let mut sum = 0u64;
+    let mut max = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        let d = x.abs_diff(*y);
+        sum += u64::from(d);
+        max = max.max(d);
+    }
+    (sum as f64 / a.len() as f64, max)
+}
+
+#[test]
+fn solid_rect_is_fully_covered() {
+    // A rectangle aligned to pixel centres should be ~255 inside.
+    let cov = ours(10, 10, |r| {
+        r.line(2.0, 2.0, 8.0, 2.0);
+        r.line(8.0, 2.0, 8.0, 8.0);
+        r.line(8.0, 8.0, 2.0, 8.0);
+        r.line(2.0, 8.0, 2.0, 2.0);
+    });
+    assert_eq!(cov[5 * 10 + 5], 255, "centre of rect must be solid");
+    assert_eq!(cov[0], 0, "outside the rect must be empty");
+}
+
+#[test]
+fn matches_tiny_skia_on_rect() {
+    let mut pb = PathBuilder::new();
+    pb.move_to(2.3, 2.7);
+    pb.line_to(8.6, 2.7);
+    pb.line_to(8.6, 8.1);
+    pb.line_to(2.3, 8.1);
+    pb.close();
+    let path = pb.finish().unwrap();
+    let s = skia(12, 12, &path);
+    let o = ours(12, 12, |r| {
+        r.line(2.3, 2.7, 8.6, 2.7);
+        r.line(8.6, 2.7, 8.6, 8.1);
+        r.line(8.6, 8.1, 2.3, 8.1);
+        r.line(2.3, 8.1, 2.3, 2.7);
+    });
+    // Cross-engine AA conventions differ at edges; bound the discrepancy
+    // well below a structural error (a wrong rasterizer means mean >> 10).
+    let (mean, max) = diff(&o, &s);
+    assert!(mean < 4.0, "mean A8 diff vs tiny-skia too high: {mean}");
+    assert!(max < 40, "max A8 diff vs tiny-skia too high: {max}");
+}
+
+#[test]
+fn matches_tiny_skia_on_triangle() {
+    let mut pb = PathBuilder::new();
+    pb.move_to(4.0, 1.5);
+    pb.line_to(14.2, 12.8);
+    pb.line_to(1.7, 13.3);
+    pb.close();
+    let path = pb.finish().unwrap();
+    let s = skia(16, 16, &path);
+    let o = ours(16, 16, |r| {
+        r.line(4.0, 1.5, 14.2, 12.8);
+        r.line(14.2, 12.8, 1.7, 13.3);
+        r.line(1.7, 13.3, 4.0, 1.5);
+    });
+    let (mean, max) = diff(&o, &s);
+    assert!(mean < 4.0, "mean A8 diff vs tiny-skia too high: {mean}");
+    assert!(max < 40, "max A8 diff vs tiny-skia too high: {max}");
+}
+
+#[test]
+fn matches_tiny_skia_with_curves() {
+    // A rounded blob built from quadratics, in both engines.
+    let mut pb = PathBuilder::new();
+    pb.move_to(6.0, 2.0);
+    pb.quad_to(14.0, 3.0, 13.0, 10.0);
+    pb.quad_to(12.0, 17.0, 5.0, 16.0);
+    pb.quad_to(2.0, 15.0, 3.0, 8.0);
+    pb.quad_to(3.5, 3.0, 6.0, 2.0);
+    pb.close();
+    let path = pb.finish().unwrap();
+    let s = skia(18, 18, &path);
+    let o = ours(18, 18, |r| {
+        r.quad(6.0, 2.0, 14.0, 3.0, 13.0, 10.0);
+        r.quad(13.0, 10.0, 12.0, 17.0, 5.0, 16.0);
+        r.quad(5.0, 16.0, 2.0, 15.0, 3.0, 8.0);
+        r.quad(3.0, 8.0, 3.5, 3.0, 6.0, 2.0);
+    });
+    let (mean, max) = diff(&o, &s);
+    assert!(mean < 3.0, "mean A8 diff vs tiny-skia too high: {mean}");
+    assert!(max < 40, "max A8 diff vs tiny-skia too high: {max}");
+}
