@@ -17,6 +17,7 @@ use crate::pipeline::{
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
 
+mod clip;
 mod colors;
 mod defaults;
 mod effects;
