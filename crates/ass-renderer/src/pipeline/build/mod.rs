@@ -21,6 +21,7 @@ mod style;
 mod text;
 mod transition;
 use style::OwnedStyle;
+pub(crate) use transition::is_transition_effect;
 
 /// Software rendering pipeline with proper style inheritance
 pub struct SoftwarePipeline {

@@ -25,6 +25,7 @@ pub mod transform;
 pub mod validation;
 
 mod build;
+pub(crate) use build::is_transition_effect;
 pub use build::SoftwarePipeline;
 
 /// Pipeline trait for processing events

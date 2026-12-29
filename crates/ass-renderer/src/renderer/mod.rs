@@ -13,6 +13,7 @@ use std::boxed::Box;
 mod context;
 mod event_selector;
 mod frame;
+mod frame_cache;
 mod metrics;
 mod probing;
 mod time_index;
@@ -29,11 +30,7 @@ pub struct Renderer {
     backend: Box<dyn RenderBackend>,
     pipeline: Box<dyn Pipeline>,
     event_selector: event_selector::EventSelector,
-    /// Cache of the last fully-static rendered frame, keyed by the active events'
-    /// text spans. Reused (data copied, timestamp updated) when no active event is
-    /// animated and the active set is unchanged — the common case of a subtitle
-    /// shown across many frames. Animated frames (`\t`/`\move`/`\k`/`\fad`) skip it.
-    frame_cache: Option<(Vec<(usize, usize)>, Frame)>,
+    frame_cache: frame_cache::FrameCache,
 }
 
 impl Renderer {
@@ -51,7 +48,7 @@ impl Renderer {
             backend,
             pipeline,
             event_selector: event_selector::EventSelector::new(),
-            frame_cache: None,
+            frame_cache: frame_cache::FrameCache::default(),
         })
     }
 
@@ -67,7 +64,7 @@ impl Renderer {
             backend,
             pipeline,
             event_selector: event_selector::EventSelector::new(),
-            frame_cache: None,
+            frame_cache: frame_cache::FrameCache::default(),
         })
     }
 
@@ -104,23 +101,9 @@ impl Renderer {
             ));
         }
 
-        // Frame cache: when no active event is animated, the rendered output is
-        // identical for every time the same events are active, so reuse the last
-        // render (copying its pixels with the current timestamp) instead of
-        // re-shaping and re-rasterizing. Animated frames bypass and clear it.
-        let animated = events.iter().any(|e| Self::event_is_animated(e.text));
-        let cache_key: Option<Vec<(usize, usize)>> = (!animated).then(|| {
-            events
-                .iter()
-                .map(|e| (e.text.as_ptr() as usize, e.text.len()))
-                .collect()
-        });
-        if let (Some(key), Some((cached_key, cached))) =
-            (cache_key.as_ref(), self.frame_cache.as_ref())
-        {
-            if cached_key == key {
-                return Ok(cached.with_timestamp(time_cs));
-            }
+        let key = self.frame_cache.key(script, &events, &self.context);
+        if let Some(frame) = self.frame_cache.get(key, time_cs) {
+            return Ok(frame);
         }
 
         // The pipeline does not consume a ScriptAnalysis, so it is not computed
@@ -138,7 +121,7 @@ impl Renderer {
             self.context.height(),
             time_cs,
         );
-        self.frame_cache = cache_key.map(|key| (key, frame.clone()));
+        self.frame_cache.store(key, &frame);
         Ok(frame)
     }
 
@@ -169,17 +152,6 @@ impl Renderer {
             .process_events(&events, time_cs, &self.context)?;
         self.backend
             .render_layers_to_bitmaps(&layers, &self.context)
-    }
-
-    /// Whether an event's text carries a time-dependent override (`\t`, `\move`,
-    /// karaoke `\k`/`\K`, or `\fad`), meaning its output changes between frames
-    /// and must not be served from the static frame cache.
-    fn event_is_animated(text: &str) -> bool {
-        text.contains("\\t")
-            || text.contains("\\move")
-            || text.contains("\\fad")
-            || text.contains("\\k")
-            || text.contains("\\K")
     }
 
     /// Render frame incrementally (dirty regions only)

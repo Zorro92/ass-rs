@@ -86,6 +86,11 @@ impl Transition {
     }
 }
 
+/// Whether an event's `effect` moves it with time.
+pub(crate) fn is_transition_effect(effect: &str) -> bool {
+    Transition::parse(effect, 0.0, (1.0, 1.0)).is_some()
+}
+
 /// The delay VSFilter uses, back in layout pixels: `delay` converted to
 /// storage pixels, at least one and truncated, then converted back.
 fn storage_delay(delay: i32, layout_per_play: f64) -> f64 {

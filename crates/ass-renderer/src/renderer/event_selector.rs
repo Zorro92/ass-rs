@@ -1,6 +1,9 @@
 //! Event selection and dirty region tracking for incremental rendering
 
+use core::hash::{BuildHasher, Hash, Hasher};
+
 use crate::utils::RenderError;
+use ahash::RandomState;
 use ass_core::parser::{Event, Script, Section};
 
 use super::time_index::TimeIndex;
@@ -32,6 +35,8 @@ pub struct EventSelector {
     /// events change. Avoids re-parsing every event's start/end time string on
     /// every frame (the dominant per-frame cost for large scripts).
     time_index: Option<TimeIndex>,
+    /// Hashes the key of the time index
+    hasher: RandomState,
 }
 
 /// A region that needs re-rendering
@@ -76,6 +81,7 @@ impl EventSelector {
             // real `Dialogue` lines. Opt in via `set_render_comments(true)`.
             render_comments: false,
             time_index: None,
+            hasher: RandomState::new(),
         }
     }
 
@@ -170,12 +176,17 @@ impl EventSelector {
 
     /// Build (or reuse) the parsed time index for `events`.
     ///
-    /// The index is keyed by the events slice's address, length, and the current
+    /// The index is keyed by a hash of the events' types and times and of the
     /// comment-rendering flag; when that key is unchanged the existing index is
     /// kept, so each event's start/end time string is parsed only once per script
     /// rather than on every frame.
     fn ensure_index(&mut self, events: &[Event]) {
-        let key = (events.as_ptr() as usize, events.len(), self.render_comments);
+        let mut hasher = self.hasher.build_hasher();
+        self.render_comments.hash(&mut hasher);
+        for event in events {
+            (event.event_type, event.start, event.end).hash(&mut hasher);
+        }
+        let key = hasher.finish();
         if self
             .time_index
             .as_ref()
@@ -184,7 +195,7 @@ impl EventSelector {
             return;
         }
 
-        self.time_index = Some(TimeIndex::build(events, self.render_comments));
+        self.time_index = Some(TimeIndex::build(events, self.render_comments, key));
     }
 
     /// Check if any events have active animations
