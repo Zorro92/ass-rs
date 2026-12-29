@@ -91,6 +91,7 @@ impl ProcessedTags {
     /// Apply a `\t` tag. Its clips belong to the event, the other tags to the
     /// text after it.
     pub(crate) fn add_transform(&mut self, args: &str) {
+        self.has_transform = true;
         let Some((timing, tags)) = split_transform_args(args) else {
             return;
         };

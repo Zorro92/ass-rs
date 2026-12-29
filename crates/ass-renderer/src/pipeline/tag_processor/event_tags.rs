@@ -12,6 +12,12 @@ impl ProcessedTags {
         self.position.is_some() || self.movement.is_some()
     }
 
+    /// Whether the event stays where its tags and margins put it when it
+    /// covers another one.
+    pub(crate) fn is_pinned(&self) -> bool {
+        self.is_positioned() || self.origin.is_some() || self.has_transform
+    }
+
     /// Apply a `\pos` tag.
     pub(crate) fn set_position(&mut self, args: &str) {
         if !self.is_positioned() {
@@ -45,6 +51,7 @@ impl ProcessedTags {
         self.position = other.position;
         self.movement = other.movement;
         self.origin = other.origin;
+        self.has_transform = other.has_transform;
         self.clip.clone_from(&other.clip);
         self.clip_animations.clone_from(&other.clip_animations);
         self.clip_drawing.clone_from(&other.clip_drawing);

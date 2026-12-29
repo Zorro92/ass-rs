@@ -10,6 +10,7 @@ use ass_core::parser::Event;
 use smallvec::SmallVec;
 
 use super::OwnedStyle;
+use crate::collision::BoundingBox;
 use crate::pipeline::{
     tag_processor::KaraokeStyle, text_segmenter::TextSegment, IntermediateLayer, TextData,
     TextEffect,
@@ -22,6 +23,7 @@ mod clip;
 mod colors;
 mod defaults;
 mod effects;
+mod event_room;
 mod line_measure;
 mod opaque_box;
 mod position;
@@ -40,6 +42,16 @@ use run_font::RunFont;
 use trim::{has_visible_text, trim_spaces};
 use types::{LineLayout, Pen, RunCtx};
 
+/// An event laid out where its tags and margins put it.
+pub(super) struct EventLayout {
+    pub(super) layers: Vec<IntermediateLayer>,
+    /// Numpad alignment, which says which way the event may move.
+    pub(super) alignment: u8,
+    /// The room it takes up. `None` when it moves for no other event and no
+    /// other event moves for it.
+    pub(super) room: Option<BoundingBox>,
+}
+
 impl super::SoftwarePipeline {
     pub(super) fn process_text_segments(
         &mut self,
@@ -48,7 +60,7 @@ impl super::SoftwarePipeline {
         style: Option<&OwnedStyle>,
         time_cs: u32,
         context: &RenderContext,
-    ) -> Result<Vec<IntermediateLayer>, RenderError> {
+    ) -> Result<EventLayout, RenderError> {
         let mut all_layers = Vec::new();
         let mut boxes = BoxLayers::default();
 
@@ -76,6 +88,7 @@ impl super::SoftwarePipeline {
                 defaults.alignment,
             )
         });
+        let is_pinned = event_tags.is_pinned();
         let mut event_box = EventBox::default();
 
         let transition = self.event_transition(event, time_cs, context);
@@ -143,6 +156,15 @@ impl super::SoftwarePipeline {
         let block_height: f32 = measures.iter().map(|m| m.ascent + m.descent).sum();
         let block_width = measures.iter().map(|m| m.width).fold(0.0, f32::max);
         let mut line_top = 0.0;
+
+        let room = if is_pinned || transition.is_some() {
+            None
+        } else {
+            let (x, y) = self.calculate_position_from_alignment(event_alignment, event, context);
+            let size = (block_width, block_height);
+            let corner = self.apply_alignment_offset(x, y, size.0, size.1, event_alignment);
+            self.event_room(&logical_lines, &defaults, context, corner, size)
+        };
 
         let run_ctx = RunCtx {
             event,
@@ -323,6 +345,10 @@ impl super::SoftwarePipeline {
         {
             set_rotation_centre(&mut all_layers, centre);
         }
-        Ok(all_layers)
+        Ok(EventLayout {
+            layers: all_layers,
+            alignment: event_alignment,
+            room,
+        })
     }
 }

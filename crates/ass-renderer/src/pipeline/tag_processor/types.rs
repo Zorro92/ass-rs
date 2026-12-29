@@ -24,6 +24,8 @@ pub struct ProcessedTags {
     pub formatting: FormattingOverrides,
     /// Transform/animation - can have multiple transforms
     pub transforms: Vec<TransformData>,
+    /// Whether the event has a `\t`, even one that animates nothing
+    pub has_transform: bool,
     /// Drawing mode level
     pub drawing_mode: Option<u8>,
     /// Clipping region

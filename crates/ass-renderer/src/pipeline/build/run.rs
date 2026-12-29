@@ -9,6 +9,7 @@ use std::{string::ToString, vec::Vec};
 use ass_core::analysis::ScriptAnalysis;
 use ass_core::parser::{Event, Script};
 
+use super::text::EventLayout;
 use super::transition::Transition;
 use super::OwnedStyle;
 use crate::collision::PositionedEvent;
@@ -22,15 +23,11 @@ impl super::SoftwarePipeline {
         event: &Event,
         time_cs: u32,
         context: &RenderContext,
-    ) -> Result<Vec<IntermediateLayer>, RenderError> {
+    ) -> Result<EventLayout, RenderError> {
         // Get text segments with their individual tags
         let transition = self.event_transition(event, time_cs, context);
         let banner = matches!(transition, Some(Transition::Banner { .. }));
         let segments = segment_text_with_tags(event.text, self.wrap_style, banner)?;
-
-        if segments.is_empty() {
-            return Ok(Vec::new());
-        }
 
         // Clone the style to avoid borrow issues
         let style_cloned = self
@@ -132,57 +129,43 @@ impl Pipeline for super::SoftwarePipeline {
         time_cs: u32,
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
-        // Clear collision resolver for this frame (but keep dimensions)
-        self.collision_resolver.clear();
-
-        // Pre-allocate with estimated capacity to reduce allocations
-        let mut all_layers = Vec::with_capacity(events.len() * 3);
-
-        // Sort events first by layer, then by start time to ensure proper ordering
+        // Draw by layer, and in script order within a layer, as libass does.
+        let layer_of = |event: &Event| event.layer.parse::<i32>().unwrap_or(0);
         let mut sorted_events = events.to_vec();
-        sorted_events.sort_by(|a, b| {
-            let layer_a = a.layer.parse::<i32>().unwrap_or(0);
-            let layer_b = b.layer.parse::<i32>().unwrap_or(0);
-            let start_a = a.start_time_cs().unwrap_or(0);
-            let start_b = b.start_time_cs().unwrap_or(0);
+        sorted_events.sort_by_key(|event| layer_of(event));
 
-            // Sort by layer first, then by start time
-            layer_a.cmp(&layer_b).then(start_a.cmp(&start_b))
-        });
-
-        let scale_y = context.height() as f32 / self.play_res_y;
-
-        // Process each event, applying collision resolution so simultaneous
-        // non-positioned events stack instead of overlapping (libass "Normal"
-        // collisions). Events with `\pos`, `\move`, `\org` or a
-        // `Banner`/`Scroll` effect are exempt and do not participate in
-        // stacking, as in libass.
+        let play_res = (self.play_res_x, self.play_res_y);
+        self.stacking.set_sizes(context, play_res);
+        let mut layouts = Vec::with_capacity(sorted_events.len());
+        let mut stacked = Vec::new();
         for event in sorted_events {
-            let mut event_layers = self.process_event(event, time_cs, context)?;
-
-            let moving = self.event_transition(event, time_cs, context).is_some();
-            if !Self::event_is_pinned(event) && !moving {
-                if let Some(bbox) = self.event_bounding_box(&event_layers) {
-                    let positioned = PositionedEvent {
-                        bbox,
-                        layer: event.layer.parse::<i32>().unwrap_or(0),
-                        margin_v: self.event_margin_v(event, scale_y) as i32,
-                        margin_l: 0,
-                        margin_r: 0,
-                        alignment: self.effective_alignment(event),
-                        priority: 0,
-                    };
-                    let resolved = self.collision_resolver.find_position(positioned);
-                    let dy = resolved.y - bbox.y;
-                    if dy.abs() > 0.5 {
-                        Self::offset_layers_y(&mut event_layers, dy);
-                    }
-                }
+            let layout = self.process_event(event, time_cs, context)?;
+            if let Some(bbox) = layout.room {
+                let positioned = PositionedEvent {
+                    bbox,
+                    layer: layer_of(event),
+                    margin_v: 0,
+                    margin_l: 0,
+                    margin_r: 0,
+                    alignment: layout.alignment,
+                    priority: 0,
+                };
+                stacked.push((self.stacking.key(event), positioned));
             }
-
-            all_layers.extend(event_layers);
+            layouts.push(layout);
         }
 
+        // Simultaneous events stack instead of overlapping (libass "Normal"
+        // collisions).
+        let mut shifts = self.stacking.place(stacked).into_iter();
+        let mut all_layers = Vec::with_capacity(layouts.len() * 3);
+        for mut layout in layouts {
+            if layout.room.is_some() {
+                let shift = shifts.next().unwrap_or(0.0);
+                Self::offset_layers_y(&mut layout.layers, shift);
+            }
+            all_layers.append(&mut layout.layers);
+        }
         Ok(all_layers)
     }
 

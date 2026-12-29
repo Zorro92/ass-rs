@@ -8,23 +8,15 @@ use std::vec::Vec;
 use super::{BoundingBox, CollisionDetector, PositionedEvent};
 
 /// Collision resolver for subtitle positioning
+#[derive(Default)]
 pub struct CollisionResolver {
-    #[allow(dead_code)] // Used in constructor, may be needed for future collision algorithms
-    screen_width: f32,
-    screen_height: f32,
     positioned_events: Vec<PositionedEvent>,
-    collision_margin: f32,
 }
 
 impl CollisionResolver {
     /// Create a new collision resolver
-    pub fn new(screen_width: f32, screen_height: f32) -> Self {
-        Self {
-            screen_width,
-            screen_height,
-            positioned_events: Vec::new(),
-            collision_margin: 2.0, // Default 2px margin between subtitles
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Clear all positioned events
@@ -32,57 +24,55 @@ impl CollisionResolver {
         self.positioned_events.clear();
     }
 
-    /// Set collision margin
-    pub fn set_collision_margin(&mut self, margin: f32) {
-        self.collision_margin = margin;
-    }
-
     /// Add a positioned event that won't be moved
     pub fn add_fixed(&mut self, event: PositionedEvent) {
         self.positioned_events.push(event);
+    }
+
+    /// Whether `event` overlaps an already-placed event of its layer. Boxes
+    /// that only touch do not overlap.
+    pub fn is_blocked(&self, event: &PositionedEvent) -> bool {
+        self.blocking(event, &event.bbox).next().is_some()
+    }
+
+    /// The already-placed boxes that `event` would overlap at `bbox`.
+    fn blocking<'a>(
+        &'a self,
+        event: &PositionedEvent,
+        bbox: &'a BoundingBox,
+    ) -> impl Iterator<Item = &'a BoundingBox> {
+        let layer = event.layer;
+        self.positioned_events
+            .iter()
+            .filter(move |placed| placed.layer == layer && placed.bbox.intersects(bbox))
+            .map(|placed| &placed.bbox)
     }
 
     /// Resolve collisions by stacking the event away from its alignment margin:
     /// bottom-aligned events (1-3) move up, top/middle (4-9) move down, until the
     /// event no longer overlaps any already-placed same-layer event. This matches
     /// libass "Normal" collisions, where earlier events keep the margin position
-    /// and later events stack past them. The resolved box is recorded so that
-    /// subsequent events stack against it.
+    /// and later events stack past them, without a gap and past the edge of the
+    /// frame if need be. The resolved box is recorded so that subsequent events
+    /// stack against it.
     pub fn find_position(&mut self, mut event: PositionedEvent) -> BoundingBox {
-        let margin = self.collision_margin;
         let push_down = !matches!(event.alignment, 1..=3);
         let mut bbox = event.bbox;
 
         // Each iteration clears at least one overlap, so the placed-event count
         // bounds the number of repositions needed.
         for _ in 0..=self.positioned_events.len() {
-            let overlapping: Vec<BoundingBox> = self
-                .positioned_events
-                .iter()
-                .filter(|e| {
-                    e.layer == event.layer && e.bbox.expand(margin).intersects(&bbox.expand(margin))
-                })
-                .map(|e| e.bbox)
-                .collect();
-            if overlapping.is_empty() {
-                break;
-            }
-            bbox.y = if push_down {
-                overlapping
-                    .iter()
-                    .map(|b| b.y + b.height)
-                    .fold(f32::MIN, f32::max)
-                    + margin * 2.0
+            let blocking = self.blocking(&event, &bbox);
+            let free = if push_down {
+                blocking.map(|b| b.y + b.height).reduce(f32::max)
             } else {
-                overlapping.iter().map(|b| b.y).fold(f32::MAX, f32::min)
-                    - bbox.height
-                    - margin * 2.0
+                blocking.map(|b| b.y - bbox.height).reduce(f32::min)
             };
+            let Some(y) = free else {
+                break;
+            };
+            bbox.y = y;
         }
-
-        // Keep the event on-screen if the stack would overflow the frame edge.
-        let max_y = (self.screen_height - bbox.height).max(0.0);
-        bbox.y = bbox.y.clamp(0.0, max_y);
 
         event.bbox = bbox;
         self.positioned_events.push(event);
@@ -103,9 +93,9 @@ pub struct SmartCollisionResolver {
 
 impl SmartCollisionResolver {
     /// Create a new smart collision resolver
-    pub fn new(screen_width: f32, screen_height: f32) -> Self {
+    pub fn new() -> Self {
         Self {
-            resolver: CollisionResolver::new(screen_width, screen_height),
+            resolver: CollisionResolver::new(),
             priority_threshold: 100,
         }
     }
@@ -132,6 +122,12 @@ impl SmartCollisionResolver {
     /// Set the priority threshold
     pub fn set_priority_threshold(&mut self, threshold: i32) {
         self.priority_threshold = threshold;
+    }
+}
+
+impl Default for SmartCollisionResolver {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -181,7 +177,7 @@ mod tests {
 
     #[test]
     fn test_collision_resolver() {
-        let mut resolver = CollisionResolver::new(1920.0, 1080.0);
+        let mut resolver = CollisionResolver::new();
 
         let event1 = PositionedEvent {
             bbox: BoundingBox::new(100.0, 900.0, 200.0, 50.0),
@@ -206,7 +202,7 @@ mod tests {
         resolver.add_fixed(event1);
         let new_pos = resolver.find_position(event2);
 
-        // Second event should be moved due to collision
-        assert_ne!(new_pos.y, 900.0);
+        // The second event moves up until it touches the first one.
+        assert_eq!(new_pos.y, 850.0);
     }
 }

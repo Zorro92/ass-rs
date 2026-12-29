@@ -1,6 +1,5 @@
 //! Position, alignment, and margin resolution for the software pipeline.
 
-use crate::collision::BoundingBox;
 use crate::pipeline::{
     animation::calculate_move_progress, tag_processor::ProcessedTags, IntermediateLayer, TextEffect,
 };
@@ -8,63 +7,6 @@ use crate::renderer::RenderContext;
 use ass_core::parser::Event;
 
 impl super::SoftwarePipeline {
-    /// Whether an event pins its own position (`\pos`/`\move`).
-    pub(super) fn event_is_positioned(event: &Event) -> bool {
-        event.text.contains("\\pos") || event.text.contains("\\move")
-    }
-
-    /// Whether an event is exempt from collision stacking: one that pins its
-    /// own position, or its rotation centre with `\org`.
-    pub(super) fn event_is_pinned(event: &Event) -> bool {
-        Self::event_is_positioned(event) || event.text.contains("\\org")
-    }
-
-    /// Effective vertical-alignment row for collision: an inline `\an` override
-    /// wins over the style alignment (default 2 = bottom-centre).
-    pub(super) fn effective_alignment(&self, event: &Event) -> u8 {
-        if let Some(idx) = event.text.find("\\an") {
-            if let Some(d) = event.text[idx + 3..]
-                .chars()
-                .next()
-                .and_then(|c| c.to_digit(10))
-            {
-                if (1..=9).contains(&d) {
-                    return d as u8;
-                }
-            }
-        }
-        self.styles_map
-            .get(event.style)
-            .and_then(|s| s.alignment.parse::<u8>().ok())
-            .filter(|a| (1..=9).contains(a))
-            .unwrap_or(2)
-    }
-
-    /// Event vertical margin in render-pixel space (see [`Self::event_margins`]).
-    pub(super) fn event_margin_v(&self, event: &Event, scale_y: f32) -> f32 {
-        self.event_margins(event).vertical as f32 * scale_y
-    }
-
-    /// Approximate the rendered bounding box of an event from its text layers.
-    /// Per-line height uses the font size, which matches libass's
-    /// baseline-to-baseline line box used for stacking.
-    pub(super) fn event_bounding_box(&self, layers: &[IntermediateLayer]) -> Option<BoundingBox> {
-        let (mut min_x, mut min_y, mut max_x, mut max_y) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        let mut found = false;
-        for layer in layers {
-            if let IntermediateLayer::Text(text) = layer {
-                let line_height = text.font_size;
-                let width = text.approx_width();
-                min_x = min_x.min(text.x);
-                min_y = min_y.min(text.y);
-                max_x = max_x.max(text.x + width);
-                max_y = max_y.max(text.y + line_height);
-                found = true;
-            }
-        }
-        found.then(|| BoundingBox::new(min_x, min_y, max_x - min_x, max_y - min_y))
-    }
-
     /// Shift every layer of an event vertically by `dy`, along with the points
     /// they turn about (used after collision resolution moves the event to a
     /// free slot).

@@ -194,7 +194,7 @@ fn benchmark_parsing(c: &mut Criterion) {
 fn benchmark_collision_detection(c: &mut Criterion) {
     use ass_renderer::collision::{BoundingBox, CollisionResolver, PositionedEvent};
 
-    let mut resolver = CollisionResolver::new(1920.0, 1080.0);
+    let mut resolver = CollisionResolver::new();
 
     // Add multiple existing events
     for i in 0..10 {

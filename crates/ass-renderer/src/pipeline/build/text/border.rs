@@ -4,6 +4,7 @@
 use super::super::OwnedStyle;
 use super::types::{RunCtx, TextDefaults};
 use crate::pipeline::tag_processor::ProcessedTags;
+use crate::renderer::RenderContext;
 
 /// The border and shadow of one run, sized in frame pixels per axis.
 pub(super) struct RunBorder {
@@ -35,15 +36,11 @@ impl super::super::SoftwarePipeline {
     ) -> RunBorder {
         let scale = self.border_scale(ctx.context);
         let format = &tags.formatting;
-        let border = format.border.unwrap_or(defaults.outline);
         let shadow = format.shadow.unwrap_or(defaults.shadow);
         RunBorder {
             outline_color,
             shadow_color,
-            width: (
-                format.border_x.unwrap_or(border) * scale.0,
-                format.border_y.unwrap_or(border) * scale.1,
-            ),
+            width: self.border_width(tags, defaults, ctx.context),
             shadow: (
                 format.shadow_x.unwrap_or(shadow) * scale.0,
                 format.shadow_y.unwrap_or(shadow) * scale.1,
@@ -52,5 +49,21 @@ impl super::super::SoftwarePipeline {
                 .and_then(|s| s.border_style.trim().parse::<u8>().ok())
                 .is_some_and(|border_style| border_style == 3),
         }
+    }
+
+    /// The border width of a run with `tags` per axis, in frame pixels.
+    pub(super) fn border_width(
+        &self,
+        tags: &ProcessedTags,
+        defaults: &TextDefaults,
+        context: &RenderContext,
+    ) -> (f32, f32) {
+        let scale = self.border_scale(context);
+        let format = &tags.formatting;
+        let border = format.border.unwrap_or(defaults.outline);
+        (
+            format.border_x.unwrap_or(border) * scale.0,
+            format.border_y.unwrap_or(border) * scale.1,
+        )
     }
 }

@@ -17,9 +17,11 @@ mod margins;
 mod position;
 mod run;
 mod scale;
+mod stacking;
 mod style;
 mod text;
 mod transition;
+use stacking::Stacking;
 use style::OwnedStyle;
 pub(crate) use transition::is_transition_effect;
 
@@ -30,8 +32,8 @@ pub struct SoftwarePipeline {
     /// Glyph renderer
     #[allow(dead_code)] // Glyph rendering component - used in future rendering features
     glyph_renderer: GlyphRenderer,
-    /// Collision resolver for subtitle positioning
-    collision_resolver: crate::collision::CollisionResolver,
+    /// Keeps simultaneous events clear of each other
+    stacking: Stacking,
     /// Render cache for performance
     cache: crate::cache::RenderCache,
     /// Current script styles map for quick lookup
@@ -68,7 +70,7 @@ impl SoftwarePipeline {
         Self {
             font_database,
             glyph_renderer: GlyphRenderer::new(),
-            collision_resolver: crate::collision::CollisionResolver::new(1920.0, 1080.0),
+            stacking: Stacking::default(),
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
             styles_map: AHashMap::new(),
             default_style: None,
@@ -89,7 +91,7 @@ impl SoftwarePipeline {
         Self {
             font_database,
             glyph_renderer: GlyphRenderer::new(),
-            collision_resolver: crate::collision::CollisionResolver::new(width, height),
+            stacking: Stacking::default(),
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
             styles_map: AHashMap::new(),
             default_style: None,
