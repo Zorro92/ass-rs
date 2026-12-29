@@ -12,43 +12,29 @@
 //! rasterized once and cached, then colourized and blended cheaply every frame —
 //! the basis for beating libass on animation-heavy content.
 
-mod span;
+mod cells;
 
 #[cfg(feature = "nostd")]
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
-use span::convert_span;
+use cells::Cells;
 
 /// Accumulation-buffer scanline rasterizer producing an A8 coverage bitmap of a
 /// fixed `width × height`.
 pub struct Rasterizer {
     width: usize,
     height: usize,
-    /// Row stride of `acc`, two cells wider than `width` so the `+1` cover writes
-    /// at the right edge land in guard cells instead of the next row.
-    stride: usize,
-    acc: Vec<f32>,
-    /// Per-row touched-column span `[row_min, row_max]`. `finish` resolves only
-    /// this span and leaves the (zero-initialised) rest untouched, so the prefix
-    /// sum runs over the live columns instead of the whole — usually mostly
-    /// empty — tile. `row_min[y] > row_max[y]` marks an untouched row.
-    row_min: Vec<u32>,
-    row_max: Vec<u32>,
+    cells: Cells,
 }
 
 impl Rasterizer {
     /// Create a rasterizer for a `width × height` coverage bitmap.
     #[must_use]
     pub fn new(width: usize, height: usize) -> Self {
-        let stride = width + 2;
-        let rows = height.max(1);
         Self {
             width,
             height,
-            stride,
-            acc: vec![0.0; stride * rows],
-            row_min: vec![width as u32; rows],
-            row_max: vec![0; rows],
+            cells: Cells::new(width, height),
         }
     }
 
@@ -90,14 +76,12 @@ impl Rasterizer {
         }
 
         let w = self.width as f32;
-        let first_row = y_top.floor() as usize;
-        let last_row = (y_bot.ceil() as usize).min(self.height);
-        for y in first_row..last_row {
-            let line_start = y * self.stride;
-            let dy = ((y + 1) as f32).min(y_bot) - (y as f32).max(y_top);
-            if dy <= 0.0 {
-                continue;
-            }
+        // Nothing from here on is negative, so the conversions round down.
+        let mut top = y_top;
+        for y in y_top as i32..round_up(y_bot) {
+            let bottom = ((y + 1) as f32).min(y_bot);
+            let dy = bottom - top;
+            top = bottom;
             let x_next = x + dxdy * dy;
             let d = dy * dir;
 
@@ -107,25 +91,15 @@ impl Rasterizer {
             let xnc = x_next.clamp(0.0, w);
             let (xa, xb) = if xc < xnc { (xc, xnc) } else { (xnc, xc) };
 
-            let xa_floor = xa.floor();
-            let x0i = xa_floor as usize;
-            let x1ceil = xb.ceil();
-            let x1i = x1ceil as usize;
+            let (first, last) = (xa as i32, round_up(xb));
+            let (xa_floor, columns) = (first as f32, last - first);
 
-            // Record the touched column span for this row. The single-column
-            // branch always writes `x0i` and `x0i + 1`; the multi-column branch
-            // writes through `x1i`. `finish` resolves only `[row_min, row_max]`.
-            let rmin = &mut self.row_min[y];
-            *rmin = (*rmin).min(x0i as u32);
-            let rmax = &mut self.row_max[y];
-            *rmax = (*rmax).max(x1i.max(x0i + 1) as u32);
-
-            if x1i <= x0i + 1 {
+            if columns <= 1 {
                 // The edge stays within a single pixel column.
                 let xmf = 0.5 * (xc + xnc) - xa_floor;
-                let i = line_start + x0i;
-                self.acc[i] += d * (1.0 - xmf);
-                self.acc[i + 1] += d * xmf;
+                let cells = self.cells.edge(y as usize, first as usize, 1);
+                cells[0] += d * (1.0 - xmf);
+                cells[1] += d * xmf;
             } else {
                 // The edge spans several columns: split d into the entry-cell
                 // area, a constant run, and the exit-cell area (trapezoid areas).
@@ -133,23 +107,26 @@ impl Rasterizer {
                 let x0f = xa - xa_floor;
                 let a_m = 1.0 - x0f;
                 let am = 0.5 * s * a_m * a_m;
-                let x1f = xb - x1ceil + 1.0;
+                let x1f = xb - last as f32 + 1.0;
                 let bm = 0.5 * s * x1f * x1f;
 
-                let i0 = line_start + x0i;
-                self.acc[i0] += d * am;
-                if x1i == x0i + 2 {
-                    self.acc[i0 + 1] += d * (1.0 - am - bm);
+                let cells = self
+                    .cells
+                    .edge(y as usize, first as usize, columns as usize);
+                cells[0] += d * am;
+                if columns == 2 {
+                    cells[1] += d * (1.0 - am - bm);
                 } else {
                     let a0 = s * (1.5 - x0f);
-                    self.acc[i0 + 1] += d * (a0 - am);
-                    for xi in (x0i + 2)..(x1i - 1) {
-                        self.acc[line_start + xi] += d * s;
+                    cells[1] += d * (a0 - am);
+                    let end = columns as usize - 1;
+                    for cell in &mut cells[2..end] {
+                        *cell += d * s;
                     }
-                    let a1 = a0 + ((x1i - x0i) as f32 - 3.0) * s;
-                    self.acc[line_start + x1i - 1] += d * (1.0 - a1 - bm);
+                    let a1 = a0 + (columns as f32 - 3.0) * s;
+                    cells[end] += d * (1.0 - a1 - bm);
                 }
-                self.acc[line_start + x1i] += d * bm;
+                cells[columns as usize] += d * bm;
             }
 
             x = x_next;
@@ -212,32 +189,15 @@ impl Rasterizer {
     /// (`width * height` bytes, row-major).
     #[must_use]
     pub fn finish(&self) -> Vec<u8> {
-        let mut out = vec![0u8; self.width * self.height];
-        if self.width == 0 {
-            return out;
-        }
-        // Scratch for one row's prefix sums, reused across rows.
-        let mut psum = vec![0.0_f32; self.width];
-        for y in 0..self.height {
-            let lo = self.row_min[y] as usize;
-            // The right guard column (`width`) is never emitted, mirroring the
-            // original `0..width` scan, so clamp the span to the last real pixel.
-            let hi = (self.row_max[y] as usize).min(self.width - 1);
-            if lo > hi {
-                continue; // untouched row: stays transparent
-            }
-            let row = y * self.stride;
-            let out_row = y * self.width;
-            let psum_row = &mut psum[lo..=hi];
-            let mut sum = 0.0_f32;
-            for (p, &a) in psum_row.iter_mut().zip(&self.acc[row + lo..=row + hi]) {
-                sum += a;
-                *p = sum;
-            }
-            convert_span(psum_row, &mut out[out_row + lo..=out_row + hi]);
-        }
-        out
+        self.cells.coverage()
     }
+}
+
+/// `x`, which isn't negative, rounded up. Unlike `ceil`, this takes no call to
+/// a library function on processors without SSE4.1.
+fn round_up(x: f32) -> i32 {
+    let down = x as i32;
+    down + i32::from((down as f32) < x)
 }
 
 #[cfg(test)]
