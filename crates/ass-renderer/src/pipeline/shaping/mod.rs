@@ -24,6 +24,7 @@ mod mark_position;
 mod outline;
 mod placed_outline;
 mod run_width;
+mod script_runs;
 mod shape;
 mod shape_style;
 mod sized_face;

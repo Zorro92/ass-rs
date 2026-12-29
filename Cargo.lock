@@ -229,6 +229,7 @@ dependencies = [
  "tiny-skia",
  "ttf-parser",
  "unicode-bidi",
+ "unicode-script",
  "vcpkg",
  "wgpu",
  "wide",

@@ -57,3 +57,18 @@ fn spaced_text_is_not_kerned() {
     let on = right_edge(&mut renderer, "Kerning: yes", text);
     assert_eq!(on, right_edge(&mut renderer, "", text));
 }
+
+/// Arial moves "A" closer to a space before it. The space after a Cyrillic
+/// letter counts as Cyrillic, and nothing is kerned across two writing
+/// systems.
+#[test]
+fn letters_are_not_kerned_across_writing_systems() {
+    let mut renderer = renderer();
+    let mut kerned = |text| {
+        let off = right_edge(&mut renderer, "Kerning: no", text);
+        off - right_edge(&mut renderer, "Kerning: yes", text)
+    };
+    assert_eq!(kerned("Ж AЖ AЖ AЖ AЖ A"), 0);
+    let latin = kerned("H AH AH AH AH A");
+    assert!((8..=14).contains(&latin), "{latin}");
+}

@@ -15,7 +15,8 @@ use super::face_runs::face_runs;
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char, has_glyph};
 use super::ink::ink_extents;
-use super::sized_face::{RunFeatures, SizedFace};
+use super::script_runs::script_runs;
+use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::vertical::is_vertical_family;
 use super::{ShapeStyle, ShapedText};
 
@@ -83,7 +84,8 @@ pub fn shape_text_cached(
 ///
 /// Each character is drawn from the first font that has it, as libass picks
 /// fonts: the requested family, then the default family, then a system
-/// fallback font. Runs of one face are shaped together, in bidi display order.
+/// fallback font. Runs of one face and script are shaped together, in bidi
+/// display order.
 /// A family starting with `@` lays its glyphs out for vertical text (see
 /// `vertical`).
 pub fn shape_text_with_style(
@@ -126,31 +128,30 @@ pub fn shape_text_with_style(
         features: style.features(vertical),
         vertical,
     };
+    let scripts = script_runs(text);
     let mut glyphs = Vec::new();
     let mut cursor = (0.0, 0.0);
     for (range, direction) in directional_runs(text, style.spaced) {
-        let mut pieces: Vec<_> = runs
-            .iter()
-            .filter_map(|run| {
-                let start = run.range.start.max(range.start);
-                let end = run.range.end.min(range.end);
-                (start < end).then_some((start..end, run.face))
-            })
-            .collect();
+        let mut pieces = Vec::new();
+        for script in &scripts {
+            let Some(range) = overlap(&range, &script.range) else {
+                continue;
+            };
+            pieces.extend(runs.iter().filter_map(|run| {
+                let piece = TextPiece {
+                    range: overlap(&range, &run.range)?,
+                    direction,
+                    script: script.script,
+                };
+                Some((piece, run.face))
+            }));
+        }
         if direction == Some(Direction::RightToLeft) {
             pieces.reverse();
         }
         for (piece, id) in pieces {
             let face = faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
-            let offset = u32::try_from(piece.start).unwrap_or(u32::MAX);
-            face.shape_run(
-                &text[piece],
-                direction,
-                offset,
-                &with,
-                &mut glyphs,
-                &mut cursor,
-            );
+            face.shape_run(text, &piece, &with, &mut glyphs, &mut cursor);
         }
     }
     let width = cursor.0;
@@ -182,6 +183,12 @@ pub fn shape_text_with_style(
         ink_min,
         ink_max,
     })
+}
+
+/// The part of `a` that lies in `b`, if any.
+fn overlap(a: &Range<usize>, b: &Range<usize>) -> Option<Range<usize>> {
+    let range = a.start.max(b.start)..a.end.min(b.end);
+    (!range.is_empty()).then_some(range)
 }
 
 /// The text's directional runs in display order: one run in the guessed

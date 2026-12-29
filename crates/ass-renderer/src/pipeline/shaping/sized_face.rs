@@ -3,9 +3,11 @@
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
+use core::ops::Range;
+
 use crate::utils::RenderError;
 use fontdb::ID as FontId;
-use rustybuzz::{Direction, Feature, UnicodeBuffer};
+use rustybuzz::{Direction, Feature, Script, UnicodeBuffer};
 
 use super::charmap::Charmap;
 use super::faces::LoadedFace;
@@ -21,6 +23,16 @@ pub(super) struct RunFeatures {
     pub(super) features: Vec<Feature>,
     /// Whether the font is an `@` font, whose glyphs are turned.
     pub(super) vertical: bool,
+}
+
+/// A part of a text that is shaped as one.
+pub(super) struct TextPiece {
+    /// Its bytes in the text.
+    pub(super) range: Range<usize>,
+    /// Its direction, or `None` for the one rustybuzz guesses from the script.
+    pub(super) direction: Option<Direction>,
+    /// Its script, or `None` when it has only characters of no certain one.
+    pub(super) script: Option<Script>,
 }
 
 /// A face parsed for shaping and scaled so its ascender-to-descender box is
@@ -72,10 +84,8 @@ impl<'a> SizedFace<'a> {
         })
     }
 
-    /// Shape `text` as one run, in `direction` when given (else the direction
-    /// rustybuzz guesses from the script), and append its glyphs at `cursor`,
-    /// advancing it. Clusters are offset by `cluster_offset` so they index the
-    /// whole shaped text. Font units point up and pixels down, so vertical
+    /// Shape a `piece` of `text` and append its glyphs at `cursor`, advancing
+    /// it. Clusters index the whole text. Font units point up and pixels down, so vertical
     /// offsets and advances change sign. In an `@` font the glyphs of
     /// characters from U+02F1 up are turned and advance by their vertical
     /// advance. A mark without an advance stays as far from the start of its
@@ -83,17 +93,18 @@ impl<'a> SizedFace<'a> {
     pub(super) fn shape_run(
         &self,
         text: &str,
-        direction: Option<Direction>,
-        cluster_offset: u32,
+        piece: &TextPiece,
         with: &RunFeatures,
         glyphs: &mut Vec<ShapedGlyph>,
         cursor: &mut (f32, f32),
     ) {
         let scale = self.scale;
+        let cluster_offset = u32::try_from(piece.range.start).unwrap_or(u32::MAX);
+        let text = &text[piece.range.clone()];
         let units = if self.charmap.is_legacy() {
-            legacy_units(&self.ttf, self.charmap, text, direction)
+            legacy_units(&self.ttf, self.charmap, text, piece.direction)
         } else {
-            self.harfbuzz_run(text, direction, &with.features)
+            self.harfbuzz_run(text, piece, &with.features)
         };
         let mut letter = (u32::MAX, 0.0);
         for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
@@ -139,18 +150,16 @@ impl<'a> SizedFace<'a> {
         }
     }
 
-    /// Glyphs, clusters and positions in font units, shaped by rustybuzz,
-    /// with `features`.
-    fn harfbuzz_run(
-        &self,
-        text: &str,
-        direction: Option<Direction>,
-        features: &[Feature],
-    ) -> Vec<GlyphUnits> {
+    /// Glyphs, clusters and positions in font units of `text`, shaped by
+    /// rustybuzz with `features` in the direction and script of `piece`.
+    fn harfbuzz_run(&self, text: &str, piece: &TextPiece, features: &[Feature]) -> Vec<GlyphUnits> {
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
-        if let Some(direction) = direction {
+        if let Some(direction) = piece.direction {
             buffer.set_direction(direction);
+        }
+        if let Some(script) = piece.script {
+            buffer.set_script(script);
         }
         let output = rustybuzz::shape(&self.shaper, features, buffer);
         output
@@ -170,7 +179,7 @@ mod tests {
     use super::super::faces::LoadedFace;
     use super::super::test_font::{build, build_with_boxes, Name};
     use super::super::{ShapeStyle, ShapedGlyph};
-    use super::{RunFeatures, SizedFace};
+    use super::{RunFeatures, SizedFace, TextPiece};
     use rustybuzz::Direction;
 
     /// Family and PostScript names, which fontdb needs to load a face.
@@ -193,7 +202,13 @@ mod tests {
             features: Vec::new(),
             vertical: false,
         };
-        face.shape_run(text, direction, 7, &with, &mut glyphs, &mut cursor);
+        let piece = TextPiece {
+            range: 7..7 + text.len(),
+            direction,
+            script: None,
+        };
+        let text = format!("1234567{text}");
+        face.shape_run(&text, &piece, &with, &mut glyphs, &mut cursor);
         assert!((cursor.0 - glyphs.iter().map(|g| g.x_advance).sum::<f32>() - 5.0).abs() < 1e-4);
         glyphs
     }
