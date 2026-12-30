@@ -1,25 +1,21 @@
-//! The opaque boxes of `BorderStyle: 3`, as layers of their own behind an
-//! event's text.
+//! The opaque boxes of `BorderStyle: 3`, in place of a run's border.
 //!
 //! As in libass, every glyph gets a box: as wide as its advance and letter
 //! spacing, as tall as its font's ascent and descent, and grown by the
 //! border. The boxes are turned, sheared, clipped and blurred like the text,
-//! and the shadow of such a run is the shadow of its boxes. The boxes are drawn
-//! in the pass of the borders, so a box never covers the text of a neighbouring
-//! run or line.
+//! and the shadow of such a run is the shadow of its boxes.
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
-use smallvec::SmallVec;
 use tiny_skia::Point;
 
 use super::border::RunBorder;
 use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::{DrawPass, TextData, TextEffect};
+use crate::pipeline::{TextData, TextEffect};
 
-/// A run to put a box behind.
+/// A run to put boxes behind.
 pub(super) struct BoxedRun<'a> {
     /// The run's text layer, with its effects as the script gives them.
     pub(super) text: &'a TextData,
@@ -39,29 +35,12 @@ struct Cell {
 }
 
 impl BoxedRun<'_> {
-    /// The box behind the run with its shadow, or `None` for a run without a
-    /// border and a shadow.
-    pub(super) fn box_layer(&self) -> Option<TextData> {
-        let border = self.border;
-        let bordered = border.width.0 > 0.0 || border.width.1 > 0.0;
-        let shadowed = border.shadow.0 != 0.0 || border.shadow.1 != 0.0;
-        if !bordered && !shadowed {
-            return None;
-        }
-        let color = if bordered {
-            border.outline_color
-        } else {
-            [0; 4]
-        };
-        let mut layer = self.layer(self.box_shape(), color);
-        if shadowed {
-            layer.effects.push(TextEffect::Shadow {
-                color: border.shadow_color,
-                x_offset: border.shadow.0,
-                y_offset: border.shadow.1,
-            });
-        }
-        Some(layer)
+    /// The boxes behind the run, or `None` for a run without a border and a
+    /// shadow.
+    pub(super) fn boxes(&self) -> Option<DrawingShape> {
+        let RunBorder { width, shadow, .. } = self.border;
+        let is_seen = width.0 > 0.0 || width.1 > 0.0 || *shadow != (0.0, 0.0);
+        is_seen.then(|| self.box_shape())
     }
 
     /// The run's boxes.
@@ -119,32 +98,5 @@ impl BoxedRun<'_> {
                 descent: -glyph.descent,
             })
             .collect()
-    }
-
-    /// A layer that draws `shape` in `color` where the run is, turned,
-    /// sheared, clipped and blurred like it.
-    fn layer(&self, shape: DrawingShape, color: [u8; 4]) -> TextData {
-        let effects: SmallVec<_> = self
-            .text
-            .effects
-            .iter()
-            .filter(|effect| {
-                matches!(
-                    effect,
-                    TextEffect::Rotation { .. }
-                        | TextEffect::Shear { .. }
-                        | TextEffect::Clip { .. }
-                        | TextEffect::ClipDrawing(_)
-                        | TextEffect::Blur { .. }
-                        | TextEffect::EdgeBlur { .. }
-                )
-            })
-            .cloned()
-            .collect();
-        let place = (self.text.x, self.text.y);
-        let mut layer = TextData::of_shape(shape, color, place, DrawPass::Border);
-        layer.pixel_aspect = self.text.pixel_aspect;
-        layer.effects = effects;
-        layer
     }
 }

@@ -6,7 +6,7 @@ use tiny_skia::{PathBuilder, Point};
 
 use super::{RunEffects, Window};
 use crate::backends::coverage::ops::Positioned;
-use crate::backends::software::text::placement::Placement;
+use crate::backends::software::text::placement::{FirstGlyph, Placement};
 use crate::backends::software::text::run_masks::RunMasks;
 use crate::pipeline::outline::{PlacedOutline, SourceOutline};
 use crate::pipeline::shaping::ShapedText;
@@ -66,9 +66,9 @@ fn masks((x, y): (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
         ink_max: 800.0,
     };
     let wheel = wheel();
-    let placement = Placement::new(&run, &shaped, (x, y), 1.0, Some(&wheel));
+    let placement = Placement::new(&run, &shaped, (x, y), 1.0, FirstGlyph::of(&wheel));
     let window = Window::new(&run, placement.pixel, frame);
-    let masks = RunMasks::new(&[wheel], &run, &placement, &window);
+    let masks = RunMasks::new(&[wheel], None, &run, &placement, &window);
     (masks, placement.pixel)
 }
 

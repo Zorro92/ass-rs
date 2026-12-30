@@ -173,8 +173,8 @@ pub struct TextData {
     /// Which of the frame's events the run belongs to, in drawing order. The
     /// neighbouring layers of an event are drawn together, by [`DrawPass`].
     pub event: usize,
-    /// The pass that draws the run's fill: `Fill`, `Border` for an opaque box
-    /// behind a run, or `Shadow` for a box behind the event
+    /// The pass that draws the run's fill: `Fill`, or `Shadow` for a box behind
+    /// the event
     pub fill_pass: DrawPass,
     /// Text content
     pub text: String,
@@ -216,6 +216,9 @@ pub struct TextData {
     pub shadow_under_fill: bool,
     /// A `\p` drawing drawn in place of the shaped `text`, or `None` for text.
     pub drawing: Option<Box<drawing::DrawingShape>>,
+    /// The opaque boxes behind the glyphs of the run (`BorderStyle: 3`), which
+    /// are drawn in place of the outline around them and cast its shadow.
+    pub boxes: Option<Box<drawing::DrawingShape>>,
 }
 
 impl TextData {
@@ -246,6 +249,7 @@ impl TextData {
             border_under_fill: true,
             shadow_under_fill: true,
             drawing: Some(Box::new(shape)),
+            boxes: None,
         }
     }
 

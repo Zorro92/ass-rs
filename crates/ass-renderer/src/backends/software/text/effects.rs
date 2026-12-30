@@ -34,6 +34,8 @@ pub(super) struct RunEffects {
     pub(super) blur: (f32, f32),
     /// `\be` passes.
     pub(super) edge_blur: u32,
+    /// Whether boxes take the place of the border.
+    pub(super) boxed: bool,
     /// Border colour and its width along each axis.
     pub(super) border: Option<(Colour, f32, f32)>,
     /// Shadow colour and offset.
@@ -53,6 +55,7 @@ impl RunEffects {
     pub(super) fn of(data: &TextData) -> Self {
         Self {
             shift: data.shift,
+            boxed: data.boxes.is_some(),
             ..Self::with(&data.effects)
         }
     }
@@ -64,6 +67,7 @@ impl RunEffects {
             italic: false,
             blur: (0.0, 0.0),
             edge_blur: 0,
+            boxed: false,
             border: None,
             shadow: None,
             karaoke: None,

@@ -77,20 +77,22 @@ impl GlyphRenderer {
         Ok(outlines)
     }
 
-    /// The first of these outlines in the order of the text, which is not the
-    /// one furthest to the left in right-to-left text.
-    pub(crate) fn first_outline<'a>(
+    /// The pen and the outline of the first of these glyphs in the order of the
+    /// text, which is not the one furthest to the left in right-to-left text.
+    /// Glyphs that draw nothing are left out unless they are `boxed`.
+    pub(crate) fn first_glyph<'a>(
         &mut self,
         glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
         fonts: &FontDatabase,
         lines: TextLines,
-    ) -> Result<Option<PlacedOutline>, RenderError> {
+        boxed: bool,
+    ) -> Result<Option<(Point, Option<PlacedOutline>)>, RenderError> {
         let mut glyphs: Vec<_> = glyphs.collect();
         glyphs.sort_by_key(|(glyph, _)| glyph.cluster);
         for (glyph, pen) in glyphs {
             let outline = self.outline(glyph, pen, fonts, lines)?;
-            if outline.is_some() {
-                return Ok(outline);
+            if boxed || outline.is_some() {
+                return Ok(Some((pen, outline)));
             }
         }
         Ok(None)

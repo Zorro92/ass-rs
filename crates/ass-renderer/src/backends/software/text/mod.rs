@@ -7,6 +7,8 @@
 
 use std::rc::Rc;
 
+use tiny_skia::Point;
+
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
 use crate::pipeline::outline::PlacedOutline;
@@ -28,7 +30,7 @@ mod window;
 use clip_masks::clip_mask;
 use effects::{Colour, RunEffects};
 pub(super) use passes::EventPasses;
-use placement::Placement;
+use placement::{FirstGlyph, Placement};
 use run_masks::{RunKey, RunMasks};
 use window::Window;
 
@@ -42,9 +44,9 @@ impl super::SoftwareBackend {
         let run = RunEffects::of(data);
         let shaped = self.shaped_run(data, &run)?;
         let baseline = data.y + f64::from(shaped.baseline);
-        let first = self.first_outline(data, &run, &shaped)?;
+        let first = self.first_glyph(data, &run, &shaped)?;
         let anchor = (data.x, baseline);
-        let placement = Placement::new(&run, &shaped, anchor, data.pixel_aspect, first.as_ref());
+        let placement = Placement::new(&run, &shaped, anchor, data.pixel_aspect, first);
         let masks = self.run_masks(data, &run, &shaped, &placement)?;
 
         let pixel = placement.pixel;
@@ -111,21 +113,31 @@ impl super::SoftwareBackend {
         )
     }
 
-    /// The outline of the run's first glyph, or of its drawing.
-    fn first_outline(
+    /// The first glyph that is drawn of the run, which can be a space if it
+    /// has a box, or the run's drawing.
+    fn first_glyph(
         &mut self,
         data: &TextData,
         run: &RunEffects,
         shaped: &ShapedText,
-    ) -> Result<Option<PlacedOutline>, RenderError> {
-        match &data.drawing {
-            Some(shape) => Ok(shape.outlines(run.shear.0).next()),
-            None => self.glyph_renderer.first_outline(
+    ) -> Result<Option<FirstGlyph>, RenderError> {
+        let boxed = data.boxes.is_some();
+        let first = match &data.drawing {
+            Some(shape) => {
+                let outline = shape.outlines(run.shear.0).next();
+                (boxed || outline.is_some()).then_some((Point::zero(), outline))
+            }
+            None => self.glyph_renderer.first_glyph(
                 shaped.pens(data.spacing, run.shear),
                 self.fonts.database(),
                 data.lines(),
-            ),
-        }
+                boxed,
+            )?,
+        };
+        Ok(first.and_then(|(pen, outline)| match outline {
+            Some(outline) => FirstGlyph::of(&outline),
+            None => Some(FirstGlyph::blank(pen)),
+        }))
     }
 
     /// The run's masks, from the cache or made now.
@@ -171,7 +183,17 @@ impl super::SoftwareBackend {
         window: &Window,
     ) -> Result<RunMasks, RenderError> {
         let glyphs = self.run_glyphs(data, run, shaped)?;
-        Ok(RunMasks::new(&glyphs, run, placement, window))
+        let boxes: Option<Vec<_>> = data
+            .boxes
+            .as_ref()
+            .map(|boxes| boxes.outlines(run.shear.0).collect());
+        Ok(RunMasks::new(
+            &glyphs,
+            boxes.as_deref(),
+            run,
+            placement,
+            window,
+        ))
     }
 
     /// The outlines of the run's glyphs, or of its drawing.

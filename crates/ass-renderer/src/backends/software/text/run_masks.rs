@@ -3,7 +3,7 @@
 //! The masks are what libass composes for a run (`ass_composite_construct`):
 //! the glyphs' fill, the whole bordered glyphs, and a shadow that is a moved
 //! copy of the border, or of the fill without one. `\blur` and `\be` soften
-//! the border, and the fill only when there is no border. Colour, alpha and
+//! the border, and the fill only when there is no border or boxes in its place. Colour, alpha and
 //! position are left out, so a run that moves, fades or changes colour is
 //! rasterized once. So is a run whose blur is animated: its sharp masks are
 //! kept as well.
@@ -14,6 +14,7 @@ use std::rc::Rc;
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
 use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::{be_blur, blur};
+use crate::pipeline::drawing::DrawingShape;
 use crate::pipeline::outline::{OutlineKey, PlacedOutline};
 use crate::pipeline::{shaping::TextLines, TextData};
 
@@ -48,6 +49,8 @@ pub(super) struct RunKey {
     placement: PlacementKey,
     /// What is drawn in place of the text.
     drawing: Option<Vec<OutlineKey>>,
+    /// The boxes in place of the border.
+    boxes: Option<Vec<OutlineKey>>,
 }
 
 impl RunKey {
@@ -57,6 +60,10 @@ impl RunKey {
         run: &RunEffects,
         placement: &Placement,
     ) -> Self {
+        let keys = |shape: &DrawingShape| {
+            let outlines = shape.outlines(run.shear.0);
+            outlines.map(|outline| outline.key()).collect()
+        };
         Self {
             fonts,
             text: data.text.clone(),
@@ -73,10 +80,8 @@ impl RunKey {
             edge_blur: run.edge_blur,
             border: run.border.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
             placement: placement.key(),
-            drawing: data.drawing.as_ref().map(|shape| {
-                let outlines = shape.outlines(run.shear.0);
-                outlines.map(|outline| outline.key()).collect()
-            }),
+            drawing: data.drawing.as_deref().map(keys),
+            boxes: data.boxes.as_deref().map(keys),
         }
     }
 
@@ -92,8 +97,9 @@ impl RunKey {
 
     /// The memory that the key takes, in bytes.
     fn size(&self) -> usize {
-        let drawing = self.drawing.as_deref().map_or(0, size_of_val);
-        size_of::<Self>() + self.text.len() + self.font.len() + drawing
+        let shapes = [&self.drawing, &self.boxes].into_iter().flatten();
+        let shapes: usize = shapes.map(|keys| size_of_val(keys.as_slice())).sum();
+        size_of::<Self>() + self.text.len() + self.font.len() + shapes
     }
 }
 
@@ -110,7 +116,7 @@ struct MovedShadow {
 #[derive(Default)]
 pub(super) struct RunMasks {
     pub(super) fill: Option<Positioned>,
-    /// The bordered glyphs, with the area under the fill.
+    /// The bordered glyphs, with the area under the fill, or the boxes.
     border: Option<Positioned>,
     /// `border` with the fill cut out of it, once it is needed.
     cut_border: OnceCell<Option<Positioned>>,
@@ -124,21 +130,27 @@ pub(super) struct RunMasks {
 }
 
 impl RunMasks {
-    /// Rasterize the sharp masks of `glyphs`, or what shows of them in the
-    /// `window` if they are large.
+    /// Rasterize the sharp masks of `glyphs`, with `boxes` in place of their
+    /// border if there are any, or what shows of them in the `window` if they
+    /// are large.
     pub(super) fn new(
         glyphs: &[PlacedOutline],
+        boxes: Option<&[PlacedOutline]>,
         run: &RunEffects,
         placement: &Placement,
         window: &Window,
     ) -> Self {
         let width = run.border.map(|(_, across, down)| (across, down));
-        let shapes: Vec<_> = glyphs
-            .iter()
-            .filter_map(|glyph| placement.shapes(glyph, width))
-            .collect();
+        let width = width.filter(|_| boxes.is_none());
+        let shapes = |glyphs: &[PlacedOutline]| -> Vec<_> {
+            let shapes = glyphs.iter().map(|glyph| placement.shapes(glyph, width));
+            shapes.flatten().collect()
+        };
+        let boxes = boxes.map(shapes).unwrap_or_default();
+        let shapes = shapes(glyphs);
         let fills = shapes.iter().map(|shapes| &shapes.fill);
         let borders = shapes.iter().filter_map(|shapes| shapes.border.as_ref());
+        let borders = borders.chain(boxes.iter().map(|shapes| &shapes.fill));
         let cut = window.cut(fills.clone().chain(borders.clone()));
         Self {
             fill: composed(fills, cut),
@@ -149,13 +161,14 @@ impl RunMasks {
     }
 
     /// These sharp masks softened by the run's `\blur` and `\be`: the border,
-    /// or the fill without one.
+    /// or the fill without one, or both the fill and the boxes behind it.
     pub(super) fn softened(&self, run: &RunEffects) -> Self {
         let soften = |mask: &Option<Positioned>| {
             let blurred = blur::blur_tile(mask.clone()?, run.blur);
             Some(be_blur::blur_tile(blurred, run.edge_blur))
         };
         let (fill, border) = match &self.border {
+            Some(_) if run.boxed => (soften(&self.fill), soften(&self.border)),
             Some(_) => (self.fill.clone(), soften(&self.border)),
             None => (soften(&self.fill), None),
         };

@@ -223,6 +223,7 @@ impl super::SoftwarePipeline {
                     border_under_fill: colors.border_under_fill,
                     shadow_under_fill: colors.shadow_under_fill,
                     drawing: drawing.map(Box::new),
+                    boxes: None,
                 };
 
                 // Add effects (formatting, outline/shadow/blur, rotation, shear,
@@ -242,7 +243,10 @@ impl super::SoftwarePipeline {
                         border: &border,
                         font_scale: (font_scale_x, font_scale_y),
                     };
-                    all_layers.extend(run.box_layer().map(IntermediateLayer::Text));
+                    layer.boxes = run.boxes().map(Box::new);
+                    // Boxes and their shadows show through the text.
+                    layer.border_under_fill = true;
+                    layer.shadow_under_fill = true;
                 }
 
                 layer.effects.extend(karaoke);

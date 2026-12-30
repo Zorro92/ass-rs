@@ -12,6 +12,8 @@
 
 use std::sync::Arc;
 
+use tiny_skia::Point;
+
 use crate::backends::stroker::{MAX_PLACE, PRECISION};
 use crate::pipeline::outline::PlacedOutline;
 use crate::pipeline::shaping::ShapedText;
@@ -26,6 +28,38 @@ use super::matrix::Matrix;
 pub(super) struct GlyphShapes {
     pub(super) fill: GlyphShape,
     pub(super) border: Option<GlyphShape>,
+}
+
+/// The glyph that a run is lined up by.
+#[derive(Clone, Copy)]
+pub(super) struct FirstGlyph {
+    /// The middle of its outline, in units.
+    middle: (f64, f64),
+    scale: (f64, f64),
+    offset: (f64, f64),
+    pen: Point,
+}
+
+impl FirstGlyph {
+    /// The `glyph` with this outline.
+    pub(super) fn of(glyph: &PlacedOutline) -> Option<Self> {
+        Some(Self {
+            middle: Extent::of([glyph.outline.path()])?.middle,
+            scale: glyph.scale,
+            offset: glyph.offset,
+            pen: glyph.pen,
+        })
+    }
+
+    /// A glyph without an outline, such as a space, that starts at `pen`.
+    pub(super) const fn blank(pen: Point) -> Self {
+        Self {
+            middle: (0.0, 0.0),
+            scale: (1.0, 1.0),
+            offset: (0.0, 0.0),
+            pen,
+        }
+    }
 }
 
 /// The way from a run's shaped glyphs to their shapes on the screen.
@@ -56,7 +90,7 @@ impl Placement {
         shaped: &ShapedText,
         anchor: (f64, f64),
         aspect: f64,
-        first: Option<&PlacedOutline>,
+        first: Option<FirstGlyph>,
     ) -> Self {
         let (fax, fay) = (f64::from(run.shear.0), f64::from(run.shear.1));
         let mut placement = Self {
@@ -86,19 +120,19 @@ impl Placement {
     }
 
     /// Where the view shows the middle of the `first` glyph.
-    fn middle(&self, first: Option<&PlacedOutline>) -> (f64, f64) {
+    fn middle(&self, first: Option<FirstGlyph>) -> (f64, f64) {
         let shown = first.and_then(|glyph| {
-            let middle = Extent::of([glyph.outline.path()])?.middle;
-            let shown = self.matrix(glyph).point(middle);
+            let matrix = self.matrix(glyph.scale, glyph.offset, glyph.pen);
+            let shown = matrix.point(glyph.middle);
             (shown.0.is_finite() && shown.1.is_finite()).then_some(shown)
         });
         shown.unwrap_or_default()
     }
 
-    /// The way from the outline of `glyph` to the view.
-    fn matrix(&self, glyph: &PlacedOutline) -> Matrix {
-        let pen = (glyph.pen.x.into(), glyph.pen.y.into());
-        let sized = Matrix::scale(glyph.scale, glyph.offset);
+    /// The way from the outline of a glyph with this place to the view.
+    fn matrix(&self, scale: (f64, f64), offset: (f64, f64), pen: Point) -> Matrix {
+        let pen = (pen.x.into(), pen.y.into());
+        let sized = Matrix::scale(scale, offset);
         let placed = self.shear.then(&Matrix::translation(pen));
         sized.then(&placed).then(&self.view)
     }
@@ -112,7 +146,7 @@ impl Placement {
     /// How far right of the middle of the run's first glyph the `glyph` starts
     /// before anything is rounded, in pixels.
     pub(super) fn left(&self, glyph: &PlacedOutline) -> f64 {
-        let matrix = self.matrix(glyph);
+        let matrix = self.matrix(glyph.scale, glyph.offset, glyph.pen);
         let points = glyph.outline.path().points().iter();
         let columns = points.map(|point| matrix.point((point.x.into(), point.y.into())).0);
         columns.fold(f64::INFINITY, f64::min) - self.first.0
@@ -126,7 +160,7 @@ impl Placement {
         glyph: &PlacedOutline,
         border: Option<(f32, f32)>,
     ) -> Option<GlyphShapes> {
-        let matrix = self.matrix(glyph);
+        let matrix = self.matrix(glyph.scale, glyph.offset, glyph.pen);
         let outlines = Outlines::Glyph(Arc::clone(&glyph.outline));
         let map = GlyphMap::new(&matrix, outlines.extent()?)?;
         let fill = self.shape(outlines, &map)?;

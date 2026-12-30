@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tiny_skia::{PathBuilder, Point, Rect};
 
-use super::{nearest_eighth, GlyphShape, Placement};
+use super::{nearest_eighth, FirstGlyph, GlyphShape, Placement};
 use crate::backends::software::text::effects::RunEffects;
 use crate::pipeline::outline::{PlacedOutline, SourceOutline};
 use crate::pipeline::shaping::ShapedText;
@@ -35,7 +35,7 @@ fn placement(effects: &[TextEffect], anchor: (f64, f64)) -> Placement {
         ink_max: 30.0,
     };
     let run = RunEffects::with(effects);
-    Placement::new(&run, &shaped, anchor, 1.0, Some(&glyph(0.0)))
+    Placement::new(&run, &shaped, anchor, 1.0, FirstGlyph::of(&glyph(0.0)))
 }
 
 fn turned(x: f32, z: f32) -> TextEffect {

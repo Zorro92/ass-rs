@@ -26,11 +26,7 @@ impl super::super::SoftwarePipeline {
             push_formatting(layer, tags, defaults);
         }
 
-        // A boxed run's border and shadow are layers of their own (see
-        // `opaque_box`).
-        if !border.boxed {
-            push_border(layer, border);
-        }
+        push_border(layer, border);
 
         // Add blur effect - handle both blur and edge blur
         let blur_radius = tags.formatting.blur.unwrap_or(0.0);
