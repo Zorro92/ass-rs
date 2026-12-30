@@ -79,7 +79,6 @@ impl super::SoftwarePipeline {
 
         // Events are laid out in square pixels.
         let scales = self.scales(context);
-        let scale = scales.square;
 
         // Resolve the style-derived defaults (font/size/colours/formatting) once.
         let defaults = self.resolve_text_defaults(style);
@@ -128,7 +127,7 @@ impl super::SoftwarePipeline {
         let room = scales.column(right) - scales.column(margins.left.into());
         if event_wrap_style != 2 {
             let balance = event_wrap_style != 1;
-            self.wrap_lines(&mut segments, &defaults, scale, room, balance)?;
+            self.wrap_lines(&mut segments, &defaults, &scales, room, balance)?;
         }
 
         let mut logical_lines = split_into_logical_lines(segments);
@@ -139,7 +138,7 @@ impl super::SoftwarePipeline {
 
         let mut measures: Vec<LineMeasure> = logical_lines
             .iter()
-            .map(|line| self.measure_line(line, &defaults, scale))
+            .map(|line| self.measure_line(line, &defaults, &scales))
             .collect();
         // The lines of a banner are lined up with the widest one.
         let room = match transition {
@@ -185,11 +184,11 @@ impl super::SoftwarePipeline {
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
                 // Shape the text first to get dimensions for proper alignment
-                let font = RunFont::resolve(&tags, &defaults, scale);
+                let font = RunFont::resolve(&tags, &defaults, &scales);
                 let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0;
 
-                let drawing = self.drawing_shape(&segment, defaults.scale(), scale);
+                let drawing = self.drawing_shape(&segment, defaults.scale(), &scales);
                 let shaped = match &drawing {
                     Some(shape) => shape.shaped(),
                     None => font.shape_run(&segment, &self.fonts)?,

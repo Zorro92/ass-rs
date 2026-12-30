@@ -3,6 +3,7 @@
 //! so they agree on a run's size.
 
 use super::types::TextDefaults;
+use super::Scales;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::{shape_text_cached, GlyphSize, RunText, ShapeStyle, ShapedText};
 use crate::pipeline::tag_processor::ProcessedTags;
@@ -23,21 +24,21 @@ pub(super) struct RunFont<'a> {
 }
 
 impl<'a> RunFont<'a> {
-    /// The font of a run with `tags`; `screen_scale` is the frame size over
-    /// `PlayRes`. As in libass, its height scales font sizes on both axes and
-    /// its width scales the letter spacing, which `\fscx` stretches too; as
-    /// drawn, that is a whole number of 64ths of a pixel.
+    /// The font of a run with `tags`. As in libass, the height of the frame
+    /// scales font sizes on both axes and its width scales the letter spacing,
+    /// which `\fscx` stretches too; as drawn, that is a whole number of 64ths
+    /// of a pixel.
     pub(super) fn resolve(
         tags: &'a ProcessedTags,
         defaults: &TextDefaults<'a>,
-        screen_scale: (f64, f64),
+        scales: &Scales,
     ) -> Self {
         let scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
         let scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
         let size = tags.font.size.unwrap_or(defaults.font_size_base).abs();
-        let size = size * screen_scale.1;
+        let size = scales.down(size);
         let spacing = tags.font.spacing.unwrap_or(defaults.spacing);
-        let spacing = spacing * screen_scale.0;
+        let spacing = scales.across(spacing);
         let of_glyphs = |percent: f64| {
             let scale = percent / 100.0;
             if size == 0.0 {

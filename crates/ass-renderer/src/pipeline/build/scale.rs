@@ -17,8 +17,6 @@ use crate::renderer::RenderContext;
 pub(super) struct Scales {
     /// Frame pixels per script pixel (libass `screen_scale`).
     pub(super) frame: (f64, f64),
-    /// Square pixels per script pixel.
-    pub(super) square: (f64, f64),
     /// Frame pixels per pixel of the video (libass `blur_scale`).
     pub(super) layout: (f64, f64),
     /// Frame pixels per pixel of a border's width or a shadow's offset (libass
@@ -34,6 +32,16 @@ impl Scales {
     /// The column `x` of the script in square pixels (libass `x2scr_pos`).
     pub(super) fn column(&self, x: f64) -> f64 {
         x * self.frame_size.0 / self.aspect / self.play_res.0
+    }
+
+    /// A `length` across in script pixels in square pixels.
+    pub(super) fn across(&self, length: f64) -> f64 {
+        length * self.frame.0 / self.aspect
+    }
+
+    /// A `length` down in script pixels in pixels.
+    pub(super) fn down(&self, length: f64) -> f64 {
+        length * self.frame.1
     }
 
     /// The row `y` of the script in pixels (libass `y2scr_pos`).
@@ -53,7 +61,6 @@ impl super::SoftwarePipeline {
         let aspect = self.pixel_aspect(context);
         Scales {
             frame,
-            square: (frame.0 / aspect, frame.1),
             layout,
             border: if self.scaled_border_and_shadow {
                 frame

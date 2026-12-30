@@ -153,14 +153,11 @@ impl EventPlace<'_> {
                 scales.row(bottom - shift) - event.top
             }
             (_, Some((_, y))) => scales.row(y) - event.point(self.alignment).1,
-            _ => {
-                let row = match self.alignment {
-                    7..=9 => margin,
-                    4..=6 => height / 2.0,
-                    _ => height - margin,
-                };
-                scales.row(row) - event.point(self.alignment).1
-            }
+            _ => match self.alignment {
+                7..=9 => scales.row(margin) - event.top,
+                4..=6 => scales.row(height / 2.0) - event.point(5).1,
+                _ => scales.row(height - margin) - (event.bottom - event.top) - event.top,
+            },
         }
     }
 }

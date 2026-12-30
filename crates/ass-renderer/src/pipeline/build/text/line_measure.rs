@@ -4,6 +4,7 @@
 use super::run_font::RunFont;
 use super::trim::has_visible_text;
 use super::types::TextDefaults;
+use super::Scales;
 use crate::pipeline::text_segmenter::TextSegment;
 
 /// Width, tallest ascent and deepest descent of a line's runs, and where the
@@ -50,16 +51,16 @@ impl super::super::SoftwarePipeline {
         &mut self,
         segments: &[TextSegment],
         defaults: &TextDefaults,
-        screen_scale: (f64, f64),
+        scales: &Scales,
     ) -> LineMeasure {
         let mut measure = LineMeasure::default();
         for seg in segments {
-            if let Some(shape) = self.drawing_shape(seg, defaults.scale(), screen_scale) {
+            if let Some(shape) = self.drawing_shape(seg, defaults.scale(), scales) {
                 let span = Some((0.0, shape.advance));
                 measure.add_run(shape.advance, span, shape.ascent, shape.descent);
                 continue;
             }
-            let font = RunFont::resolve(&seg.tags, defaults, screen_scale);
+            let font = RunFont::resolve(&seg.tags, defaults, scales);
             if let Ok(shaped) = font.shape_run(seg, &self.fonts) {
                 measure.add_run(
                     font.width(&shaped),

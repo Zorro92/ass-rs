@@ -10,6 +10,7 @@ use std::{collections::BTreeMap, vec::Vec};
 use super::line_breaks::{wrapped_starts, Cell, CellKind};
 use super::run_font::RunFont;
 use super::types::TextDefaults;
+use super::Scales;
 use crate::pipeline::drawing::DrawingShape;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::ShapedGlyph;
@@ -102,20 +103,20 @@ impl super::super::SoftwarePipeline {
         &mut self,
         runs: &mut [TextSegment],
         defaults: &TextDefaults,
-        screen_scale: (f64, f64),
+        scales: &Scales,
         max_width: f64,
         balance: bool,
     ) -> Result<(), RenderError> {
         let mut row = Row::default();
         for (index, run) in runs.iter().enumerate() {
             if run.is_drawing() {
-                let shape = self.drawing_shape(run, defaults.scale(), screen_scale);
+                let shape = self.drawing_shape(run, defaults.scale(), scales);
                 let ink = shape.as_ref().map_or((0.0, 0.0), DrawingShape::ink);
                 row.push(CellKind::Letter, ink, (index, run.text.len()));
                 row.pen += units(shape.map_or(0.0, |shape| shape.advance));
                 continue;
             }
-            let font = RunFont::resolve(&run.tags, defaults, screen_scale);
+            let font = RunFont::resolve(&run.tags, defaults, scales);
             let format = &run.tags.formatting;
             let lined = format.underline.unwrap_or(defaults.underline)
                 || format.strikeout.unwrap_or(defaults.strikeout);
