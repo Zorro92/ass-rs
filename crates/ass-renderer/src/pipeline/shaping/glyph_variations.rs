@@ -174,8 +174,19 @@ impl<'a> OutlineContext<'a> for VariedGlyph<'a> {
         true
     }
 
+    /// The changes of the measures of an empty glyph.
     fn phantom_point_deltas(&self, glyph: GlyphId) -> Option<[Point<Fixed>; 4]> {
-        OutlineContext::phantom_point_deltas(&self.font, glyph)
+        let changes = self.glyph_variation_data(glyph)?;
+        let changes = changes.active_tuples_at_with_scalars(self.coords(), self.gvar_scalars());
+        let mut ways = [Point::default(); 4];
+        for (change, weight) in changes {
+            for way in change.deltas() {
+                if let Some(point) = ways.get_mut(usize::from(way.position)) {
+                    *point += way.apply_scalar(weight);
+                }
+            }
+        }
+        Some(ways)
     }
 
     fn coords(&self) -> &[F2Dot14] {
@@ -202,7 +213,9 @@ impl<'a> OutlineContext<'a> for VariedGlyph<'a> {
         OutlineContext::h_line_metrics(&self.font)
     }
 
+    /// Whether changes of widths are rounded to whole units. `FreeType` did that
+    /// up to version 2.13.
     fn has_hvar(&self) -> bool {
-        OutlineContext::has_hvar(&self.font)
+        false
     }
 }

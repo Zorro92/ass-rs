@@ -4,6 +4,7 @@
 use tiny_skia::Path;
 use ttf_parser::{Face, GlyphId};
 
+use super::font_outline::length;
 use super::glyph_outline::GlyphOutline;
 use super::hinted_advance::HintedAdvances;
 use super::shaping_fonts::StyledFont;
@@ -23,9 +24,13 @@ pub(super) fn source_outline(
     let advances = HintedAdvances::of(face, &FontMetrics::from_face(face), glyph.size);
     let turn = glyph.turned.then(|| Turn::of(face, font, id, advances));
     let outline = glyph_path(face, font, id, advances, glyph.synthetic, turn.as_ref());
+    if lines == TextLines::default() {
+        return SourceOutline::new(&outline?);
+    }
     let length = match &turn {
         Some(turn) => turn.line,
-        None => advances.exact(font.width(face, id)),
+        None => length(font, id.0, advances.factor())
+            .unwrap_or_else(|| advances.exact(font.width(face, id))),
     };
     let outline = lines.add_to(outline, face, length as f32, advances.height_steps())?;
     SourceOutline::new(&outline)
