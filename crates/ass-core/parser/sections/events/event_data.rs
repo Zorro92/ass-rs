@@ -1,16 +1,16 @@
-//! Streaming event-line parsing for the `[Events]` section.
+//! Event-line parsing for the `[Events]` section.
 //!
-//! Detects the event type for a single line and maps its comma-separated fields
-//! onto the active format specification, collecting parse issues for malformed
-//! entries while building zero-copy [`Event`] values.
+//! Reads one line with the section's format and collects an issue for a line
+//! that has too few fields.
 
-use super::{event_text, EventsParser};
+use super::fields::{read_event, split_event_type, DEFAULT_FORMAT};
+use super::EventsParser;
 use crate::parser::{
-    ast::{Event, EventType},
+    ast::Event,
     errors::{IssueCategory, IssueSeverity, ParseIssue},
     position_tracker::PositionTracker,
 };
-use alloc::{format, vec::Vec};
+use alloc::format;
 
 impl<'a> EventsParser<'a> {
     /// Parse single event line (Dialogue, Comment, etc.)
@@ -19,103 +19,24 @@ impl<'a> EventsParser<'a> {
         line: &'a str,
         line_start: &PositionTracker<'a>,
     ) -> Option<Event<'a>> {
-        let (event_type, data) = if let Some(data) = line.strip_prefix("Dialogue:") {
-            (EventType::Dialogue, data)
-        } else if let Some(data) = line.strip_prefix("Comment:") {
-            (EventType::Comment, data)
-        } else if let Some(data) = line.strip_prefix("Picture:") {
-            (EventType::Picture, data)
-        } else if let Some(data) = line.strip_prefix("Sound:") {
-            (EventType::Sound, data)
-        } else if let Some(data) = line.strip_prefix("Movie:") {
-            (EventType::Movie, data)
-        } else {
-            let data = line.strip_prefix("Command:")?;
-            (EventType::Command, data)
-        };
+        let (event_type, data) = split_event_type(line)?;
+        let format = self.format.as_deref().unwrap_or(&DEFAULT_FORMAT);
+        let span = line_start.span_for(self.tracker.current_line().len());
 
-        self.parse_event_data(event_type, data, line_start)
-    }
-
-    /// Parse event data fields using format mapping
-    fn parse_event_data(
-        &mut self,
-        event_type: EventType,
-        data: &'a str,
-        line_start: &PositionTracker<'a>,
-    ) -> Option<Event<'a>> {
-        let format = self.format.as_deref().unwrap_or(&[
-            "Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect",
-            "Text",
-        ]);
-
-        // Check if Text field exists in format to determine splitting strategy
-        let has_text_field = format
-            .iter()
-            .any(|&field| field.eq_ignore_ascii_case("Text"));
-
-        // Use appropriate splitting strategy to handle commas correctly
-        let parts: Vec<&str> = if has_text_field {
-            // If Text field exists, limit splits to preserve commas in text
-            data.splitn(format.len(), ',').collect()
-        } else {
-            // If no Text field, split all commas and ignore extra fields
-            data.splitn(10, ',').collect()
-        };
-
-        if parts.len() < format.len() {
-            self.issues.push(ParseIssue::new(
-                IssueSeverity::Warning,
-                IssueCategory::Format,
-                format!(
-                    "Event line has {} fields, expected at least {}",
-                    parts.len(),
-                    format.len()
-                ),
-                line_start.line() as usize,
-            ));
-            return None;
+        match read_event(event_type, data, format, span) {
+            Ok(event) => Some(event),
+            Err(missing) => {
+                self.issues.push(ParseIssue::new(
+                    IssueSeverity::Warning,
+                    IssueCategory::Format,
+                    format!(
+                        "Event line has {} fields, expected at least {}",
+                        missing.found, missing.expected
+                    ),
+                    line_start.line() as usize,
+                ));
+                None
+            }
         }
-
-        let raw_field = |name: &str| -> &'a str {
-            format
-                .iter()
-                .position(|&field| field.eq_ignore_ascii_case(name))
-                .and_then(|idx| parts.get(idx))
-                .copied()
-                .unwrap_or_default()
-        };
-        let get_field = |name: &str| raw_field(name).trim();
-
-        let text = event_text(raw_field("Text"));
-
-        // Calculate span for this event line
-        // We need to get the original line length from parse_event_line
-        // For now, use the current line method to get the full line
-        let full_line = self.tracker.current_line();
-        let span = line_start.span_for(full_line.len());
-
-        Some(Event {
-            event_type,
-            layer: get_field("Layer"),
-            start: get_field("Start"),
-            end: get_field("End"),
-            style: raw_field("Style").trim_start(),
-            name: get_field("Name"),
-            margin_l: get_field("MarginL"),
-            margin_r: get_field("MarginR"),
-            margin_v: get_field("MarginV"),
-            margin_t: format
-                .iter()
-                .any(|&f| f.eq_ignore_ascii_case("MarginT"))
-                .then(|| get_field("MarginT")),
-            margin_b: format
-                .iter()
-                .any(|&f| f.eq_ignore_ascii_case("MarginB"))
-                .then(|| get_field("MarginB")),
-            effect: get_field("Effect"),
-            text,
-            span,
-        })
     }
 }

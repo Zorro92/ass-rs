@@ -4,6 +4,7 @@
 //! and other timed events with format specifications and event entries.
 
 mod event_data;
+mod fields;
 mod parser;
 mod static_parser;
 
