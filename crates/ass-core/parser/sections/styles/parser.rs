@@ -3,11 +3,12 @@
 //! Hosts the parser constructors, the top-level [`StylesParser::parse`] driver,
 //! and the whitespace/section scanning helpers used while iterating lines.
 
+use super::fields::DEFAULT_FORMAT;
 use super::StylesParser;
 use crate::parser::{
     ast::Section, position_tracker::PositionTracker, sections::SectionParseResult, ParseResult,
 };
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
 impl<'a> StylesParser<'a> {
     /// Create new styles parser for source text
@@ -95,31 +96,7 @@ impl<'a> StylesParser<'a> {
 
         // If no explicit format was provided but styles were parsed, use default format
         let format_to_return = if self.format.is_none() && !styles.is_empty() {
-            Some(vec![
-                "Name",
-                "Fontname",
-                "Fontsize",
-                "PrimaryColour",
-                "SecondaryColour",
-                "OutlineColour",
-                "BackColour",
-                "Bold",
-                "Italic",
-                "Underline",
-                "StrikeOut",
-                "ScaleX",
-                "ScaleY",
-                "Spacing",
-                "Angle",
-                "BorderStyle",
-                "Outline",
-                "Shadow",
-                "Alignment",
-                "MarginL",
-                "MarginR",
-                "MarginV",
-                "Encoding",
-            ])
+            Some(DEFAULT_FORMAT.to_vec())
         } else {
             self.format
         };

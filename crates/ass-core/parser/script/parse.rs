@@ -92,31 +92,7 @@ impl<'a> Script<'a> {
     ) -> core::result::Result<Style<'a>, ParseError> {
         use crate::parser::sections::StylesParser;
 
-        let format = self.styles_format.as_deref().unwrap_or(&[
-            "Name",
-            "Fontname",
-            "Fontsize",
-            "PrimaryColour",
-            "SecondaryColour",
-            "OutlineColour",
-            "BackColour",
-            "Bold",
-            "Italic",
-            "Underline",
-            "StrikeOut",
-            "ScaleX",
-            "ScaleY",
-            "Spacing",
-            "Angle",
-            "BorderStyle",
-            "Outline",
-            "Shadow",
-            "Alignment",
-            "MarginL",
-            "MarginR",
-            "MarginV",
-            "Encoding",
-        ]);
+        let format = self.styles_format.as_deref().unwrap_or_default();
 
         StylesParser::parse_style_line(line, format, line_number)
     }
@@ -146,10 +122,7 @@ impl<'a> Script<'a> {
     ) -> core::result::Result<Event<'a>, ParseError> {
         use crate::parser::sections::EventsParser;
 
-        let format = self.events_format.as_deref().unwrap_or(&[
-            "Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect",
-            "Text",
-        ]);
+        let format = self.events_format.as_deref().unwrap_or_default();
 
         EventsParser::parse_event_line(line, format, line_number)
     }
