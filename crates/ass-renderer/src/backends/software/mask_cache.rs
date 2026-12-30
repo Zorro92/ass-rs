@@ -5,16 +5,17 @@
 //! So a scene that changes in every frame never loses the masks that it still
 //! draws all at once.
 
-use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
+
+use ahash::AHashMap;
 
 /// A mask and the bytes it takes.
 type Entry<V> = (Rc<V>, usize);
 
 pub(super) struct MaskCache<K, V> {
-    newer: HashMap<K, Entry<V>>,
-    older: HashMap<K, Entry<V>>,
+    newer: AHashMap<K, Entry<V>>,
+    older: AHashMap<K, Entry<V>>,
     /// The bytes that the newer half takes.
     bytes: usize,
     /// The bytes that each half may take.
@@ -25,8 +26,8 @@ impl<K: Eq + Hash, V> MaskCache<K, V> {
     /// An empty cache for masks of `max_bytes` together.
     pub(super) fn new(max_bytes: usize) -> Self {
         Self {
-            newer: HashMap::new(),
-            older: HashMap::new(),
+            newer: AHashMap::new(),
+            older: AHashMap::new(),
             bytes: 0,
             half: max_bytes / 2,
         }

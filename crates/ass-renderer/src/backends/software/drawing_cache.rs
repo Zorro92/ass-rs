@@ -8,10 +8,10 @@
 //! are drawn in [`super::vector`].
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ahash::AHashMap;
 use tiny_skia::{Path, PathSegment, Point, Transform};
 
 use crate::backends::blur::blur_tile;
@@ -32,8 +32,8 @@ struct DrawingKey {
 
 std::thread_local! {
     /// Each drawing's coverage, placed from the pixel its bounds start in.
-    static DRAWING_MASKS: RefCell<HashMap<DrawingKey, Rc<Positioned>>> =
-        RefCell::new(HashMap::new());
+    static DRAWING_MASKS: RefCell<AHashMap<DrawingKey, Rc<Positioned>>> =
+        RefCell::new(AHashMap::new());
 }
 
 impl DrawingKey {

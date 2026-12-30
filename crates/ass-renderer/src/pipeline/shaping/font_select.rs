@@ -7,11 +7,11 @@
 
 #[cfg(feature = "nostd")]
 use alloc::{format, string::String, vec::Vec};
-use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
 use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
+use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, FaceInfo, ID as FontId};
 
 use super::aliases::with_aliases;
@@ -32,7 +32,7 @@ type Wanted = (String, u16, bool, Option<char>);
 /// The faces that were looked up in a font set. A lookup goes through all of
 /// its fonts, and text whose size is animated repeats it in every frame.
 #[derive(Default)]
-pub(crate) struct FoundFaces(Mutex<HashMap<Wanted, Option<FontId>>>);
+pub(crate) struct FoundFaces(Mutex<AHashMap<Wanted, Option<FontId>>>);
 
 impl FoundFaces {
     /// The face found for `wanted` before, or by `find` now.

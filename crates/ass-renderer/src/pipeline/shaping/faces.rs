@@ -61,12 +61,12 @@ impl LoadedFace {
 fn cached_font_file(
     path: &std::path::Path,
 ) -> Result<Arc<dyn AsRef<[u8]> + Send + Sync>, RenderError> {
+    use ahash::AHashMap;
     use std::cell::RefCell;
-    use std::collections::HashMap;
     use std::path::PathBuf;
 
     thread_local! {
-        static CACHE: RefCell<HashMap<PathBuf, Arc<Vec<u8>>>> = RefCell::new(HashMap::new());
+        static CACHE: RefCell<AHashMap<PathBuf, Arc<Vec<u8>>>> = RefCell::new(AHashMap::new());
     }
 
     CACHE.with(|cache| {

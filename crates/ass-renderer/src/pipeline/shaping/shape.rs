@@ -45,12 +45,12 @@ pub fn shape_text_cached(
 ) -> Result<ShapedText, RenderError> {
     #[cfg(not(feature = "nostd"))]
     {
+        use ahash::AHashMap;
         use std::cell::RefCell;
-        use std::collections::HashMap;
         // (font set, text, font family, font size bits, style)
         type ShapeCacheKey = (u64, String, String, u32, ShapeStyle);
         thread_local! {
-            static CACHE: RefCell<HashMap<ShapeCacheKey, ShapedText>> = RefCell::new(HashMap::new());
+            static CACHE: RefCell<AHashMap<ShapeCacheKey, ShapedText>> = RefCell::new(AHashMap::new());
         }
         let key = (
             fonts.id(),
