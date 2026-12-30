@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 use fontdb::Database as FontDatabase;
 
 use super::shaping::{
-    face_names::NameIndex, faces::FontFiles, font_select::FoundFaces, shaped_texts::ShapedTexts,
+    face_names::NameIndex, faces::FontFiles, font_file::add_font_file, font_select::FoundFaces,
+    shaped_texts::ShapedTexts,
 };
 
 /// Id of the installed fonts, which every renderer shares.
@@ -77,7 +78,7 @@ impl FontSet {
     pub fn with_files_first(&self, files: impl IntoIterator<Item = Vec<u8>>) -> Self {
         let mut database = FontDatabase::new();
         for file in files {
-            database.load_font_data(file);
+            add_font_file(&mut database, file);
         }
         if database.is_empty() {
             return self.clone();
