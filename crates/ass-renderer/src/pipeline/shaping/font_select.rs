@@ -12,7 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use ahash::AHashMap;
-use fontdb::{Database as FontDatabase, FaceInfo, ID as FontId};
+use fontdb::{Database as FontDatabase, ID as FontId};
 
 use super::aliases::with_aliases;
 use super::face_names::NameMatch;
@@ -126,7 +126,7 @@ fn select(
         let mut best: Option<(u32, FontId)> = None;
         for face in db.faces() {
             let score = match fonts.names().find(face, name) {
-                Some(NameMatch::Family) => style_distance(face, weight, italic),
+                Some(NameMatch::Family) => fonts.names().style(face).distance(weight, italic),
                 Some(NameMatch::Face) => 0,
                 None => continue,
             };
@@ -140,22 +140,6 @@ fn select(
         }
         best.map(|(_, id)| id)
     })
-}
-
-/// libass's style similarity score: lower is closer.
-pub(super) fn style_distance(face: &FaceInfo, weight: u16, italic: bool) -> u32 {
-    let face_italic = face.style != fontdb::Style::Normal;
-    let slant = match (italic, face_italic) {
-        (true, false) => 1,
-        (false, true) => 4,
-        _ => 0,
-    };
-    let wanted = i32::from(weight);
-    let mut has = i32::from(face.weight.0);
-    if wanted > has + 150 {
-        has += 120;
-    }
-    slant + 73 * (has - wanted).unsigned_abs() / 256
 }
 
 /// Whether the face has outlines and, when `ch` is given, a glyph for it.
@@ -174,22 +158,8 @@ pub(super) fn has_glyph(db: &FontDatabase, id: FontId, ch: Option<char>) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_font::build_with_boxes;
-    use super::{find_font_for_char, style_distance, FontSet, FoundFaces};
-
-    fn face(weight: u16, style: fontdb::Style) -> fontdb::FaceInfo {
-        fontdb::FaceInfo {
-            id: fontdb::ID::dummy(),
-            source: fontdb::Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
-            index: 0,
-            families: Vec::new(),
-            post_script_name: "Test".to_string(),
-            style,
-            weight: fontdb::Weight(weight),
-            stretch: fontdb::Stretch::Normal,
-            monospaced: false,
-        }
-    }
+    use super::super::test_font::{build_with_boxes, build_with_style};
+    use super::{find_font, find_font_for_char, FontSet, FoundFaces};
 
     #[test]
     fn a_face_is_searched_once() {
@@ -238,26 +208,34 @@ mod tests {
         assert_eq!(family("Unknown").as_deref(), Some("Arial"));
     }
 
+    /// Which of the embedded fonts of a family is used for a weight. The fonts
+    /// are given by the weight class and the style flags they have.
+    fn chosen(styles: &[(u16, u16)], weight: u16, italic: bool) -> Option<usize> {
+        let mut fonts = FontSet::new(fontdb::Database::new());
+        let names = [(3, 1, 1, &b"\0F"[..]), (1, 0, 6, b"F")];
+        for (class, flags) in styles {
+            let font = build_with_style(&names, *class, *flags);
+            fonts.database_mut().load_font_data(font);
+        }
+        let id = find_font(&fonts, "F", weight, italic).ok()?;
+        let ids: Vec<_> = fonts.database().faces().map(|face| face.id).collect();
+        ids.iter().position(|face| *face == id)
+    }
+
     #[test]
-    fn style_distance_matches_libass() {
-        let regular = face(400, fontdb::Style::Normal);
-        let bold = face(700, fontdb::Style::Normal);
-        let italic = face(400, fontdb::Style::Italic);
-        assert_eq!(style_distance(&regular, 400, false), 0);
-        assert_eq!(style_distance(&bold, 700, false), 0);
-        assert_eq!(style_distance(&bold, 400, false), 85);
-        assert_eq!(style_distance(&regular, 700, false), 51);
-        assert_eq!(style_distance(&italic, 400, false), 4);
-        assert_eq!(style_distance(&regular, 400, true), 1);
-        assert_eq!(style_distance(&regular, 600, false), 22);
-        assert_eq!(style_distance(&bold, 600, false), 28);
-        assert_eq!(
-            style_distance(&face(550, fontdb::Style::Normal), 700, false),
-            42
-        );
-        assert_eq!(
-            style_distance(&face(549, fontdb::Style::Normal), 700, false),
-            8
-        );
+    fn an_embedded_font_is_chosen_by_its_own_style() {
+        const BOLD_FLAG: u16 = 1 << 5;
+        const REGULAR_FLAG: u16 = 1 << 6;
+        let in_hundreds = [(4, REGULAR_FLAG), (7, BOLD_FLAG)];
+        assert_eq!(chosen(&in_hundreds, 400, false), Some(0));
+        assert_eq!(chosen(&in_hundreds, 700, false), Some(1));
+        let without_weights = [(0, BOLD_FLAG), (0, REGULAR_FLAG)];
+        assert_eq!(chosen(&without_weights, 400, false), Some(1));
+        assert_eq!(chosen(&without_weights, 700, false), Some(0));
+        let flagged_bold = [(400, BOLD_FLAG), (300, REGULAR_FLAG)];
+        assert_eq!(chosen(&flagged_bold, 700, false), Some(1));
+        let slanted = [(400, REGULAR_FLAG), (400, 1)];
+        assert_eq!(chosen(&slanted, 400, false), Some(0));
+        assert_eq!(chosen(&slanted, 400, true), Some(1));
     }
 }

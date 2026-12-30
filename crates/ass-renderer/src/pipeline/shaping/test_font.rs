@@ -23,6 +23,15 @@ pub(super) fn build_with_charset(
     build_with_boxes(glyphs, cmaps, names, charset, &[])
 }
 
+/// A font with an `OS/2` table that has this weight class and `fsSelection`.
+pub(super) fn build_with_style(names: &[Name<'_>], weight: u16, selection: u16) -> Vec<u8> {
+    let mut tables = tables(2, &[], names, Some(0), &[]);
+    let os2 = &mut tables[0].1;
+    os2[4..6].copy_from_slice(&weight.to_be_bytes());
+    os2[62..64].copy_from_slice(&selection.to_be_bytes());
+    assemble(&tables)
+}
+
 /// Like [`build_with_charset`], where glyph `i` is a rectangle with corners
 /// `boxes[i]` (`x_min, y_min, x_max, y_max`) when that box is not empty.
 pub(super) fn build_with_boxes(

@@ -1,5 +1,5 @@
-//! The names fonts are found by. fontdb reads only one kind of family name
-//! and none stored in a legacy encoding.
+//! The names and styles fonts are found by. fontdb reads only one kind of family
+//! name and none stored in a legacy encoding.
 
 #[cfg(feature = "nostd")]
 use alloc::{string::String, sync::Arc, vec::Vec};
@@ -13,6 +13,7 @@ use ttf_parser::{name_id, Face, PlatformId};
 
 use super::encodings::decode_name;
 use super::instances::{full_name, is_instance, parse_face};
+use super::synthetic_style::FaceStyle;
 
 /// How a name stands for a face.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +42,12 @@ impl NameIndex {
             copies.filter_map(|(copy, face)| Some((copy.id, names.0.get(&face.id)?.clone())));
         let others = read_names(database, database.faces().take(count));
         Self(copied.chain(others).collect())
+    }
+
+    /// The style of `face`.
+    pub(super) fn style(&self, face: &FaceInfo) -> FaceStyle {
+        let names = self.0.get(&face.id);
+        names.map_or_else(|| FaceStyle::listed(face), |names| names.style)
     }
 
     /// Whether `face` has the name `name`, in any case.
@@ -78,6 +85,7 @@ fn read_names<'a>(
 
 #[derive(Default)]
 struct FaceNames {
+    style: FaceStyle,
     families: Vec<String>,
     full_names: Vec<String>,
     /// Whether the outlines are `PostScript` ones.
@@ -101,13 +109,18 @@ impl FaceNames {
                 windows_names(&face, name_id::FULL_NAME)
             };
             Some(Self {
+                style: FaceStyle::of(&face),
                 families: windows_names(&face, name_id::FAMILY),
                 full_names,
                 postscript: face.tables().cff.is_some() || face.tables().cff2.is_some(),
             })
         };
         let mut names = read(info.index).unwrap_or_default();
-        if names.families.is_empty() || !matches!(info.source, Source::Binary(_)) {
+        let is_installed = !matches!(info.source, Source::Binary(_));
+        if is_installed || is_instance(info.index) {
+            names.style = FaceStyle::listed(info);
+        }
+        if names.families.is_empty() || is_installed {
             let families = info.families.iter().map(|(name, _)| name.clone());
             names.families.extend(families);
         }
