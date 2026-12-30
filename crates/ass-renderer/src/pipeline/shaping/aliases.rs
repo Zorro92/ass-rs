@@ -1,15 +1,16 @@
-//! Metric-compatible family substitutes, standing in for the aliases
-//! fontconfig gives libass.
+//! Family substitutes, standing in for the aliases fontconfig gives libass.
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
-/// Metric-compatible substitutes, in the order fontconfig's metric aliases
-/// list them.
-const ALIASES: &[(&str, &[&str])] = &[
+/// Families and what stands in for them, mostly copies of the same design, in
+/// fontconfig's order. The generic families are those libass maps itself where
+/// there is no fontconfig.
+const ALIASES: &[(&[&str], &[&str])] = &[
     (
-        "Arial",
+        &["Arial", "ArialMT", "sans-serif"],
         &[
+            "Arial",
             "Arimo",
             "Liberation Sans",
             "Albany",
@@ -19,7 +20,7 @@ const ALIASES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Helvetica",
+        &["Helvetica"],
         &[
             "Nimbus Sans",
             "TeX Gyre Heros",
@@ -29,7 +30,7 @@ const ALIASES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Arial Narrow",
+        &["Arial Narrow"],
         &[
             "Liberation Sans Narrow",
             "Helvetica Narrow",
@@ -37,8 +38,18 @@ const ALIASES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Times New Roman",
+        &["Helvetica Narrow"],
         &[
+            "Nimbus Sans Narrow",
+            "TeX Gyre Heros Cn",
+            "Arial Narrow",
+            "Liberation Sans Narrow",
+        ],
+    ),
+    (
+        &["Times New Roman", "serif"],
+        &[
+            "Times New Roman",
             "Tinos",
             "Liberation Serif",
             "Thorndale",
@@ -48,7 +59,7 @@ const ALIASES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Times",
+        &["Times"],
         &[
             "Nimbus Roman",
             "TeX Gyre Termes",
@@ -58,8 +69,9 @@ const ALIASES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Courier New",
+        &["Courier New", "monospace"],
         &[
+            "Courier New",
             "Cousine",
             "Liberation Mono",
             "Cumberland",
@@ -69,7 +81,7 @@ const ALIASES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "Courier",
+        &["Courier"],
         &[
             "Nimbus Mono PS",
             "TeX Gyre Cursor",
@@ -78,19 +90,42 @@ const ALIASES: &[(&str, &[&str])] = &[
             "Liberation Mono",
         ],
     ),
-    ("Georgia", &["Gelasio"]),
-    ("Cambria", &["Caladea"]),
-    ("Calibri", &["Carlito"]),
+    (&["Georgia"], &["Gelasio"]),
+    (&["Cambria"], &["Caladea"]),
+    (&["Calibri"], &["Carlito"]),
+    (
+        &["Palatino", "Palatino Linotype"],
+        &["P052", "Palatino Linotype", "TeX Gyre Pagella"],
+    ),
+    (
+        &["ITC Bookman", "Bookman Old Style"],
+        &["URW Bookman", "Bookman Old Style", "TeX Gyre Bonum"],
+    ),
+    (
+        &["New Century Schoolbook", "Century Schoolbook", "Century"],
+        &["C059", "Century Schoolbook", "TeX Gyre Schola"],
+    ),
+    (
+        &["ITC Avant Garde Gothic"],
+        &["URW Gothic", "TeX Gyre Adventor"],
+    ),
+    (&["ITC Zapf Chancery"], &["Z003", "TeX Gyre Chorus"]),
+    (
+        &["Zapf Dingbats", "ITC Zapf Dingbats", "Dingbats"],
+        &["D050000L"],
+    ),
+    (&["Symbol"], &["Standard Symbols PS", "SymbolNeu"]),
 ];
 
-/// `family` followed by its metric-compatible substitutes.
+/// `family` followed by what stands in for it.
 pub(super) fn with_aliases(family: &str) -> Vec<&str> {
+    let is_family = |name: &str| name.eq_ignore_ascii_case(family);
     let aliases = ALIASES
         .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(family))
+        .find(|(names, _)| names.iter().any(|name| is_family(name)))
         .map_or(&[][..], |(_, aliases)| aliases);
     core::iter::once(family)
-        .chain(aliases.iter().copied())
+        .chain(aliases.iter().copied().filter(|name| !is_family(name)))
         .collect()
 }
 
@@ -103,6 +138,14 @@ mod tests {
         assert_eq!(
             with_aliases("arial")[..3],
             ["arial", "Arimo", "Liberation Sans"]
+        );
+        assert_eq!(
+            with_aliases("Bookman Old Style"),
+            ["Bookman Old Style", "URW Bookman", "TeX Gyre Bonum"]
+        );
+        assert_eq!(
+            with_aliases("Symbol")[..2],
+            ["Symbol", "Standard Symbols PS"]
         );
         assert_eq!(with_aliases("No Such Font"), ["No Such Font"]);
     }

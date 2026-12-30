@@ -216,6 +216,29 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_family_is_replaced_by_its_copy() {
+        let load = |fonts: &mut FontSet, family: &str| {
+            let wide: Vec<u8> = family.bytes().flat_map(|byte| [0, byte]).collect();
+            let names = [(3, 1, 1, &wide[..]), (1, 0, 6, family.as_bytes())];
+            let boxes = [[0; 4], [0, 0, 100, 100]];
+            let font = build_with_boxes(2, &[(3, 1, &[(0x41, 1)])], &names, None, &boxes);
+            fonts.database_mut().load_font_data(font);
+        };
+        let mut fonts = FontSet::new(fontdb::Database::new());
+        ["Arial", "Standard Symbols PS", "Tinos"]
+            .iter()
+            .for_each(|family| load(&mut fonts, family));
+        let family = |name: &str| {
+            let id = find_font_for_char(&fonts, name, 400, false, 'A')?;
+            let face = fonts.database().face(id)?;
+            Some(face.post_script_name.clone())
+        };
+        assert_eq!(family("Symbol").as_deref(), Some("Standard Symbols PS"));
+        assert_eq!(family("serif").as_deref(), Some("Tinos"));
+        assert_eq!(family("Unknown").as_deref(), Some("Arial"));
+    }
+
+    #[test]
     fn style_distance_matches_libass() {
         let regular = face(400, fontdb::Style::Normal);
         let bold = face(700, fontdb::Style::Normal);
