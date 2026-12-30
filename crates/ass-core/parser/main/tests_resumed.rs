@@ -113,3 +113,18 @@ fn lines_in_graphics_belong_to_the_section_before() {
     assert_eq!(sections(&content), [("Events", 1), ("Graphics", 1)]);
     assert_eq!(Parser::new(&content).parse().issues(), []);
 }
+
+/// The rest of its line stays, for others to report it.
+#[test]
+fn no_line_counts_after_a_null_character() {
+    let line = "Dialogue: 0:00:01.00,0:00:02.00,Two";
+    let content = format!("{EVENTS}{line}\0 more\n{line}\n");
+    let script = Parser::new(&content).parse();
+    let Some(Section::Events(events)) = script.sections().last() else {
+        panic!("events");
+    };
+    let texts: Vec<_> = events.iter().map(|event| event.text).collect();
+    assert_eq!(texts, ["One", "Two\0 more"]);
+    assert_eq!(script.source(), content);
+    assert_eq!(script.issues().len(), 1);
+}

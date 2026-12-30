@@ -7,6 +7,7 @@ use super::Parser;
 use crate::{
     parser::{
         errors::{IssueCategory, IssueSeverity, ParseIssue},
+        position_tracker::first_line,
         script::Script,
     },
     utils::errors::{encoding::validate_bom_handling, resource::check_input_size_limit},
@@ -51,6 +52,9 @@ impl<'a> Parser<'a> {
             self.position = 3;
         }
 
+        let source = self.source;
+        self.leave_out_lines_after_a_null_character();
+
         while self.position < self.source.len() {
             self.skip_whitespace_and_comments();
 
@@ -83,12 +87,30 @@ impl<'a> Parser<'a> {
         }
 
         Script::from_parts(
-            self.source,
+            source,
             self.version,
             self.sections,
             self.issues,
             self.styles_format,
             self.events_format,
         )
+    }
+
+    /// libass takes a null character for the end of the script. What follows it
+    /// in its line stays, for the analysis to report.
+    fn leave_out_lines_after_a_null_character(&mut self) {
+        let Some(at) = self.source.find('\0') else {
+            return;
+        };
+        let end = at + first_line(&self.source[at..]).len();
+        if end < self.source.len() {
+            self.issues.push(ParseIssue::new(
+                IssueSeverity::Warning,
+                IssueCategory::Format,
+                "The lines after a null character are left out".to_string(),
+                self.source[..end].lines().count(),
+            ));
+        }
+        self.source = &self.source[..end];
     }
 }
