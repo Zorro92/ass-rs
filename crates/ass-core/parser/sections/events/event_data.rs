@@ -4,7 +4,7 @@
 //! onto the active format specification, collecting parse issues for malformed
 //! entries while building zero-copy [`Event`] values.
 
-use super::EventsParser;
+use super::{event_text, EventsParser};
 use crate::parser::{
     ast::{Event, EventType},
     errors::{IssueCategory, IssueSeverity, ParseIssue},
@@ -34,7 +34,7 @@ impl<'a> EventsParser<'a> {
             (EventType::Command, data)
         };
 
-        self.parse_event_data(event_type, data.trim(), line_start)
+        self.parse_event_data(event_type, data, line_start)
     }
 
     /// Parse event data fields using format mapping
@@ -77,15 +77,17 @@ impl<'a> EventsParser<'a> {
             return None;
         }
 
-        let get_field = |name: &str| -> &'a str {
+        let raw_field = |name: &str| -> &'a str {
             format
                 .iter()
                 .position(|&field| field.eq_ignore_ascii_case(name))
                 .and_then(|idx| parts.get(idx))
-                .map_or("", |s| s.trim())
+                .copied()
+                .unwrap_or_default()
         };
+        let get_field = |name: &str| raw_field(name).trim();
 
-        let text = get_field("Text");
+        let text = event_text(raw_field("Text"));
 
         // Calculate span for this event line
         // We need to get the original line length from parse_event_line

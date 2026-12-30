@@ -15,6 +15,13 @@ mod streaming_tests;
 use crate::parser::{errors::ParseIssue, position_tracker::PositionTracker};
 use alloc::vec::Vec;
 
+/// The text of an event out of its `field`, the last one of the line. The
+/// spaces before the text belong to it. Of those after it libass drops only
+/// spaces and tabs, not wider or unbreakable ones.
+fn event_text(field: &str) -> &str {
+    field.trim_end_matches([' ', '\t', '\r', '\n'])
+}
+
 /// Parser for `[Events]` section content
 ///
 /// Parses format definitions and event entries from the events section.

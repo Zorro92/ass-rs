@@ -4,7 +4,7 @@
 //! a single event line against an explicit format specification without needing
 //! a live parser instance, returning [`ParseError`] on malformed input.
 
-use super::EventsParser;
+use super::{event_text, EventsParser};
 use crate::parser::{
     ast::{Event, EventType, Span},
     errors::ParseError,
@@ -56,7 +56,7 @@ impl<'a> EventsParser<'a> {
         };
 
         // Parse event data
-        Self::parse_event_data_static(event_type, data.trim(), format, line_number)
+        Self::parse_event_data_static(event_type, data, format, line_number)
     }
 
     /// Static helper to parse event data fields
@@ -97,13 +97,15 @@ impl<'a> EventsParser<'a> {
             });
         }
 
-        let get_field = |name: &str| -> &'a str {
+        let raw_field = |name: &str| -> &'a str {
             format
                 .iter()
                 .position(|&field| field.eq_ignore_ascii_case(name))
                 .and_then(|idx| parts.get(idx))
-                .map_or("", |s| s.trim())
+                .copied()
+                .unwrap_or_default()
         };
+        let get_field = |name: &str| raw_field(name).trim();
 
         // Create span for the event (caller will need to adjust this)
         let span = Span::new(0, 0, line_number, 1);
@@ -127,7 +129,7 @@ impl<'a> EventsParser<'a> {
                 .any(|&f| f.eq_ignore_ascii_case("MarginB"))
                 .then(|| get_field("MarginB")),
             effect: get_field("Effect"),
-            text: get_field("Text"),
+            text: event_text(raw_field("Text")),
             span,
         })
     }

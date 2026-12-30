@@ -73,7 +73,7 @@ impl<'a> EventsParser<'a> {
             }
 
             let line_start = self.tracker.checkpoint();
-            let line = self.current_line().trim();
+            let line = self.current_line().trim_start();
 
             if line.is_empty() {
                 self.tracker.skip_line();
