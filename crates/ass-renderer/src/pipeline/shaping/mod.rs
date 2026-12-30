@@ -5,6 +5,7 @@ mod arabic_charset;
 mod arabic_pua;
 pub(crate) mod bidi;
 mod charmap;
+mod edge;
 mod embolden;
 mod encodings;
 pub(crate) mod face_names;

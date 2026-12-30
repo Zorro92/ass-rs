@@ -5,14 +5,12 @@
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
+use super::edge::{Edge, ONE};
 use super::glyph_outline::{GlyphOutline, OutlinePoint};
 
-/// A direction has parts of this size.
-const ONE: f64 = 65_536.0;
-
 /// The cosine between the edges at a corner from which on it is so sharp that
-/// it does not move away from them.
-const SHARPEST: f64 = -0.9375 * ONE;
+/// it does not move away from them, in parts of [`ONE`].
+const SHARPEST: i64 = -ONE / 16 * 15;
 
 impl GlyphOutline {
     /// Move the edges outwards by half of `strength`, and all of the outline
@@ -25,7 +23,7 @@ impl GlyphOutline {
         if area == 0 {
             return;
         }
-        let reach = f64::from(half) * area.signum() as f64;
+        let reach = i64::from(half) * area.signum();
         for contour in &mut self.contours {
             let shifts: Vec<_> = (0..contour.len())
                 .map(|at| corner_shift(contour, at, reach))
@@ -56,53 +54,32 @@ impl GlyphOutline {
 /// How far point `at` moves when the edges of an anticlockwise `contour` move
 /// outwards by `reach`, or those of a clockwise one by `-reach`. `None` when
 /// all the points are at one place.
-fn corner_shift(contour: &[OutlinePoint], at: usize, reach: f64) -> Option<(i32, i32)> {
+fn corner_shift(contour: &[OutlinePoint], at: usize, reach: i64) -> Option<(i32, i32)> {
     let count = contour.len();
     let corner = contour[at];
     let from = (1..count).find_map(|back| Edge::new(contour[(at + count - back) % count], corner));
     let to = (1..count).find_map(|on| Edge::new(corner, contour[(at + on) % count]));
     let (from, to) = (from?, to?);
-    let cosine = product(from.x, to.x) + product(from.y, to.y);
+    let part = |a, b| share(a, b, ONE);
+    let cosine = part(from.x, to.x) + part(from.y, to.y);
     if cosine <= SHARPEST {
         return Some((0, 0));
     }
-    let inwards = (product(from.y, to.x) - product(from.x, to.y)) * reach.signum();
+    let inwards = (part(from.y, to.x) - part(from.x, to.y)) * reach.signum();
     let (room, spread) = (from.length.min(to.length), ONE + cosine);
-    let length = if product(reach.abs(), inwards) <= product(room, spread) {
-        reach / spread
+    let (length, whole) = if part(reach.abs(), inwards) <= part(room, spread) {
+        (reach, spread)
     } else {
-        room * reach.signum() / inwards
+        (room * reach.signum(), inwards)
     };
-    let shift = |parts: f64| (parts * length).round() as i32;
+    let shift = |parts| share(parts, length, whole) as i32;
     Some((shift(from.y + to.y), shift(-(from.x + to.x))))
 }
 
-/// `a` times `b`, one of which is in parts of [`ONE`], rounded to whole numbers.
-fn product(a: f64, b: f64) -> f64 {
-    (a * b / ONE).round()
-}
-
-/// The way between two points.
-struct Edge {
-    /// How much of its length it goes to the right, in parts of [`ONE`].
-    x: f64,
-    /// The same for up.
-    y: f64,
-    /// Its length in whole units.
-    length: f64,
-}
-
-impl Edge {
-    /// `None` when the points are at the same place.
-    fn new(from: OutlinePoint, to: OutlinePoint) -> Option<Self> {
-        let (x, y) = (f64::from(to.x - from.x), f64::from(to.y - from.y));
-        let length = x.hypot(y);
-        (length > 0.0).then(|| Self {
-            x: (x / length * ONE).round(),
-            y: (y / length * ONE).round(),
-            length: length.round(),
-        })
-    }
+/// `a / whole` of `b`, rounded to a whole number, halves away from zero.
+fn share(a: i64, b: i64, whole: i64) -> i64 {
+    let product = a * b;
+    product.signum() * ((product.abs() + whole / 2) / whole)
 }
 
 #[cfg(test)]
@@ -223,6 +200,16 @@ mod tests {
         outline.embolden(256);
         let corner = outline.contours[0][3];
         assert_eq!((corner.x, corner.y), (1108, 1148));
+    }
+
+    /// The directions of the edges are not the nearest ones that fit in 65536ths
+    /// for FreeType, whose points are expected here.
+    #[test]
+    fn directions_are_as_close_as_those_of_freetype() {
+        let slope = [(0, 0), (250, 1), (130, 440)];
+        assert_emboldened(&[&slope], 256, &[&[(-43, -1), (545, 2), (263, 1036)]]);
+        let steep = [(0, 0), (110, 2), (160, 210)];
+        assert_emboldened(&[&steep], 256, &[&[(-134, -5), (339, 4), (555, 899)]]);
     }
 
     /// The notch of an L whose edges are shorter than the shift: the corner
