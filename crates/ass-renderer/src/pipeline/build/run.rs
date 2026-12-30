@@ -7,14 +7,15 @@ use std::vec::Vec;
 
 #[cfg(feature = "analysis-integration")]
 use ass_core::analysis::ScriptAnalysis;
-use ass_core::parser::{Event, Script, Section};
+use ass_core::parser::{Event, Script};
 
 use super::animated::is_animated;
 use super::text::EventLayout;
 use super::transition::Transition;
 use super::{OwnedStyle, StyleSheet};
 use crate::collision::PositionedEvent;
-use crate::pipeline::script_res::parse_int_header;
+use crate::pipeline::script_res::{header_value, parse_bool, parse_int_header};
+use crate::pipeline::shaping::language_code;
 use crate::pipeline::tag_processor::TagContext;
 use crate::pipeline::text_segmenter::{segment_text_with_tags, TextSegment};
 use crate::pipeline::{IntermediateLayer, Pipeline};
@@ -101,21 +102,12 @@ impl Pipeline for super::SoftwarePipeline {
         // Styles keep their script values: LayoutRes does not rescale them
         // (libass uses it only for the blur, and the border without
         // ScaledBorderAndShadow).
-        self.wrap_style = 0;
-        self.kerning = false;
-        self.language = None;
-        for section in script.sections() {
-            if let Section::ScriptInfo(info) = section {
-                // Extract WrapStyle (0 smart / 1 greedy / 2 none / 3 smart)
-                self.wrap_style = info.wrap_style();
-                self.kerning = info
-                    .get_field("Kerning")
-                    .is_some_and(crate::pipeline::script_res::parse_bool);
-                self.language = info
-                    .get_field("Language")
-                    .and_then(crate::pipeline::shaping::language_code);
-            }
-        }
+        // WrapStyle (0 smart / 1 greedy / 2 none / 3 smart)
+        self.wrap_style = header_value(script, "WrapStyle")
+            .and_then(|value| u8::try_from(parse_int_header(value)).ok())
+            .unwrap_or_default();
+        self.kerning = header_value(script, "Kerning").is_some_and(parse_bool);
+        self.language = header_value(script, "Language").and_then(language_code);
 
         Ok(())
     }

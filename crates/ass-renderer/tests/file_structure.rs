@@ -36,3 +36,29 @@ fn events_of_every_section_are_shown() {
     let parts = [INFO, STYLES, EVENTS, FIRST, "\n", EVENTS, SECOND];
     assert!(is_plain(&parts, &[FIRST, SECOND]));
 }
+
+#[test]
+fn the_last_value_of_a_header_counts() {
+    let start = "[Script Info]\nPlayResX: 640\nPlayResY: 1\nWrapStyle: 2 (none)\nLanguage: de\n";
+    let rest = INFO.replace("[Script Info]\n", "");
+    let twice = [start, &rest, STYLES, EVENTS, FIRST];
+    assert!(is_plain(&twice, &[FIRST]));
+    let later = [start, STYLES, EVENTS, FIRST, INFO];
+    assert!(is_plain(&later, &[FIRST]));
+    let empty = [INFO, STYLES, EVENTS, FIRST, "[Script Info]\nTitle: none\n"];
+    assert!(is_plain(&empty, &[FIRST]));
+}
+
+#[test]
+fn the_wrap_style_is_the_number_at_its_start() {
+    let long =
+        "Dialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{\\an1}Words that go on and on and on\n";
+    let script = |value: &str| {
+        let info = format!("{INFO}WrapStyle: {value}\n");
+        frame(&[&info, STYLES, EVENTS, long])
+    };
+    let (smart, none) = (script("0"), script("2"));
+    assert!(smart != none, "the line is not wrapped");
+    assert!(script("2 (none)") == none);
+    assert!(script("258") == smart);
+}
