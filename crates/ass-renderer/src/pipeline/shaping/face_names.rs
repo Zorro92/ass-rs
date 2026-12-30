@@ -132,7 +132,7 @@ impl FaceNames {
 
 /// The names `id` in Windows name records. Records in a legacy encoding hold
 /// either UTF-16 or the raw legacy bytes, so both readings are returned.
-fn windows_names(face: &Face<'_>, id: u16) -> Vec<String> {
+pub(super) fn windows_names(face: &Face<'_>, id: u16) -> Vec<String> {
     face.names()
         .into_iter()
         .filter(|name| name.platform_id == PlatformId::Windows && name.name_id == id)
