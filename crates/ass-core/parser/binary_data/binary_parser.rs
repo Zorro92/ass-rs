@@ -72,10 +72,7 @@ impl<'a, T> BinaryDataParser<'a, T> {
         if let Some(filename) = self.entry_name(line) {
             self.tracker.skip_line();
 
-            let data_lines = self.collect_data_lines();
-
-            // Calculate span for this entry (from filename line to end of data)
-            let entry_end = self.tracker.checkpoint();
+            let (data_lines, entry_end) = self.collect_data_lines();
             let span = entry_end.span_from(&entry_start);
 
             return Some((self.constructor)(filename, data_lines, span));
@@ -85,17 +82,25 @@ impl<'a, T> BinaryDataParser<'a, T> {
         None
     }
 
-    /// Collect the data lines of an entry, up to the next entry or section or
-    /// an empty line
-    fn collect_data_lines(&mut self) -> Vec<&'a str> {
+    /// Collect the data lines of an entry, up to the next entry or section,
+    /// and where the last one ends. There can be empty lines between them, but
+    /// only what is encoded counts after one.
+    fn collect_data_lines(&mut self) -> (Vec<&'a str>, PositionTracker<'a>) {
         let mut data_lines = Vec::new();
+        let mut end = self.tracker.checkpoint();
+        let mut after_empty_line = false;
 
         while !self.tracker.is_at_end() && !self.at_next_section() {
             let data_line = self.tracker.current_line();
             let trimmed = data_line.trim();
 
-            if trimmed.is_empty() || self.entry_name(data_line).is_some() {
+            if self.entry_name(data_line).is_some() {
                 break;
+            }
+            if trimmed.is_empty() {
+                after_empty_line = true;
+                self.tracker.skip_line();
+                continue;
             }
 
             if !is_encoded(trimmed) {
@@ -106,16 +111,17 @@ impl<'a, T> BinaryDataParser<'a, T> {
                 }
 
                 // Stop at hash comments
-                if trimmed.starts_with("# ") {
+                if after_empty_line || trimmed.starts_with("# ") {
                     break;
                 }
             }
 
             data_lines.push(data_line);
             self.tracker.skip_line();
+            end = self.tracker.checkpoint();
         }
 
-        data_lines
+        (data_lines, end)
     }
 
     /// The name an entry's first line gives (`fontname: name`)
