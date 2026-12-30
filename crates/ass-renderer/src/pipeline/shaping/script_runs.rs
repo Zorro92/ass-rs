@@ -26,15 +26,27 @@ pub(super) fn script_runs(text: &str) -> Vec<ScriptRun> {
     runs_of(text, scripts_of(text))
 }
 
-/// Split `text`, a part of a longer one in which its first character has the
-/// script `first`, as [`script_runs`] does.
+/// Split `text`, a part of a longer one in which its first character belongs
+/// to the script `first` if many scripts use it, as [`script_runs`] does.
 pub(super) fn script_runs_from(text: &str, first: Script) -> Vec<ScriptRun> {
+    runs_of(text, scripts_from(text, first))
+}
+
+/// Like [`scripts_of`], of a `text` for [`script_runs_from`].
+fn scripts_from(text: &str, first: Script) -> Vec<(usize, Script)> {
     let mut chars = own_scripts(text);
-    if let Some((_, script)) = chars.first_mut() {
+    if let Some((_, script)) = chars.first_mut().filter(|(_, script)| is_shared(*script)) {
         *script = first;
     }
     inherit(chars.iter_mut().map(|(_, script)| script));
-    runs_of(text, chars)
+    chars
+}
+
+/// The script of what follows `text` if many scripts use it, where `text`
+/// belongs to the script `first` at its start.
+pub(super) fn script_after(text: &str, first: Script) -> Script {
+    let last = scripts_from(text, first).pop();
+    last.map_or(first, |(_, script)| script)
 }
 
 /// Where the characters of `text` start and the scripts they belong to.

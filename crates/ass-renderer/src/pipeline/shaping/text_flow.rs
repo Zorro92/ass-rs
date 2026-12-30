@@ -17,7 +17,7 @@ use harfrust::Direction;
 use unicode_script::Script;
 
 use super::bidi::level_runs;
-use super::script_runs::scripts_of;
+use super::script_runs::{script_after, scripts_of};
 
 /// How many characters next to a piece the shaper looks at.
 const CONTEXT: usize = 5;
@@ -29,13 +29,26 @@ pub struct TextFlow {
     level: u8,
     /// The characters right before and after the piece.
     around: [String; 2],
-    /// The script of the first character.
+    /// The script of the first character if many scripts use that one.
     script: Script,
 }
 
 impl TextFlow {
     pub(crate) fn level(&self) -> u8 {
         self.level
+    }
+
+    /// Leave out the text `dropped` at the start of the piece.
+    pub(crate) fn cut_start(&mut self, dropped: &str) {
+        self.script = script_after(dropped, self.script);
+        let before = format!("{}{dropped}", self.around[0]);
+        self.around[0] = last_chars(&before).into();
+    }
+
+    /// Leave out the text `dropped` at the end of the piece.
+    pub(crate) fn cut_end(&mut self, dropped: &str) {
+        let after = format!("{dropped}{}", self.around[1]);
+        self.around[1] = first_chars(&after).into();
     }
 
     pub(super) fn direction(&self) -> Direction {
@@ -182,6 +195,30 @@ mod tests {
         assert_eq!(flow.around(text, &(13..14)), ["123בגדהו", "45678"]);
         let scripts: Vec<Script> = pieces.iter().map(|(_, flow)| flow.script()).collect();
         assert_eq!(scripts, [Script::Hebrew; 3]);
+    }
+
+    #[test]
+    fn a_cut_piece_knows_what_was_around_it() {
+        let text = "ab אב 12, גד cd";
+        let event = EventText::new(text.into());
+        let (range, mut flow) = event.pieces(3..text.len()).next().expect("a piece");
+        assert_eq!(&text[range], "אב ");
+        flow.cut_start("אב");
+        assert_eq!(flow.around, ["ab אב", "12, ג"]);
+        flow.cut_end(" ");
+        assert_eq!(flow.around, ["ab אב", " 12, "]);
+        let mut flow = EventText::new("12".into())
+            .pieces(0..2)
+            .next()
+            .expect("a piece")
+            .1;
+        assert_eq!(flow.script(), Script::Common);
+        flow.cut_start("1");
+        assert_eq!(flow.script(), Script::Common);
+        flow.cut_start("Жא 3");
+        assert_eq!(flow.script(), Script::Hebrew);
+        flow.cut_start(" 4");
+        assert_eq!(flow.script(), Script::Hebrew);
     }
 
     /// The glyphs of the bytes `part` of `text` in a font whose Arabic letters

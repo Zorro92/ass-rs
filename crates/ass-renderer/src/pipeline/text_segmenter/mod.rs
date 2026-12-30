@@ -54,8 +54,7 @@ impl TextSegment {
     /// of its own, which the karaoke syllable of the start does not include
     /// and a fade does that started in the part dropped.
     pub(crate) fn cut_start(&mut self, len: usize) {
-        self.text.drain(..len);
-        self.roomy_letter = self.roomy_letter.and_then(|at| at.checked_sub(len));
+        self.drop_start(len);
         self.tags.karaoke = self.tags.karaoke.map(KaraokeData::followed);
         if let Some((at, fade)) = self.later_fade.take() {
             if at <= len {
@@ -64,6 +63,30 @@ impl TextSegment {
                 self.later_fade = Some((at - len, fade));
             }
         }
+    }
+
+    fn drop_start(&mut self, len: usize) {
+        if let Some(piece) = &mut self.piece {
+            piece.flow.cut_start(&self.text[..len]);
+        }
+        self.text.drain(..len);
+        self.roomy_letter = self.roomy_letter.and_then(|at| at.checked_sub(len));
+    }
+
+    /// Drop the text from the byte `at` on.
+    pub(crate) fn cut_end(&mut self, at: usize) {
+        if let Some(piece) = &mut self.piece {
+            piece.flow.cut_end(&self.text[at..]);
+        }
+        self.text.truncate(at);
+        self.roomy_letter = self.roomy_letter.filter(|&letter| letter < at);
+    }
+
+    /// Whether this is a piece of the same style run as `other`, cut out where
+    /// the direction of its text changes.
+    pub(crate) fn is_of_run(&self, other: &Self) -> bool {
+        let run = |segment: &Self| segment.piece.as_ref().map(|piece| piece.run);
+        self.piece.is_some() && run(self) == run(other)
     }
 
     /// Cut the run in two at the byte `at` of its text and return the second
@@ -75,13 +98,11 @@ impl TextSegment {
             rest.cut_start(line_start);
         }
         let len = at - line_start;
-        rest.text.drain(..len);
-        rest.roomy_letter = rest.roomy_letter.and_then(|at| at.checked_sub(len));
+        rest.drop_start(len);
         if let Some((fade_start, _)) = &mut rest.later_fade {
             *fade_start = fade_start.saturating_sub(len);
         }
-        self.text.truncate(at);
-        self.roomy_letter = self.roomy_letter.filter(|&letter| letter < at);
+        self.cut_end(at);
         self.later_fade = self.later_fade.filter(|&(start, _)| start < at);
         rest
     }

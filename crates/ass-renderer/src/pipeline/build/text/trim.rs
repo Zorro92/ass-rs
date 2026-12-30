@@ -20,17 +20,21 @@ pub(super) fn trim_spaces(line: &mut Vec<TextSegment>) {
     };
     line.truncate(last + 1);
     let first = line.iter().position(is_visible).unwrap_or(last);
-    line.drain(..first);
+    let mut dropped = line.drain(..first).next_back();
     if let Some(segment) = line.first_mut().filter(|segment| !segment.is_drawing()) {
         let spaces = segment.text.len() - segment.text.trim_start_matches(' ').len();
         if spaces > 0 {
             segment.cut_start(spaces);
+            dropped = Some(segment.clone());
+        }
+    }
+    if let Some(dropped) = dropped {
+        for segment in line.iter_mut().filter(|other| other.is_of_run(&dropped)) {
+            segment.cut_start(0);
         }
     }
     if let Some(segment) = line.last_mut().filter(|segment| !segment.is_drawing()) {
-        segment
-            .text
-            .truncate(segment.text.trim_end_matches(' ').len());
+        segment.cut_end(segment.text.trim_end_matches(' ').len());
     }
 }
 

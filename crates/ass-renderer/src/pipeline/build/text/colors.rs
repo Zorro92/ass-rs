@@ -24,9 +24,13 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
     let mut logical_lines: Vec<Vec<TextSegment>> = Vec::new();
     let mut current_line_segments: Vec<TextSegment> = Vec::new();
 
-    for segment in segments {
+    let mut broken: Option<TextSegment> = None;
+    for mut segment in segments {
         if segment.text.is_empty() {
             continue;
+        }
+        if broken.as_ref().is_some_and(|run| segment.is_of_run(run)) {
+            segment.cut_start(0);
         }
         if !segment.text.contains('\n') {
             current_line_segments.push(segment);
@@ -55,11 +59,11 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
                 if i > 0 {
                     piece.cut_start(start);
                 }
-                piece.text.truncate(part.len());
-                piece.roomy_letter = piece.roomy_letter.filter(|&letter| letter < part.len());
+                piece.cut_end(part.len());
                 current_line_segments.push(piece);
             }
         }
+        broken = Some(segment);
     }
 
     if !current_line_segments.is_empty() {

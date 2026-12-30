@@ -184,3 +184,41 @@ fn a_sheared_run_climbs_over_all_directions() {
     let restarted = rows(r"{\fay0.5}Hello{\fay0.499} שלום");
     assert!(restarted < both - 25, "{restarted} {both}");
 }
+
+/// A line starts in the script of its own text, whatever stood before it.
+#[test]
+fn letters_join_after_a_space_at_the_start_of_a_line() {
+    for start in ["Hello", r"{\i1}ب{\i0}ب"] {
+        let line = |space: &str| auto(&format!(r"{start}\N{space}مرحبا"));
+        assert!(line(" ") == line(""), "{start}");
+    }
+    let alone = auto(r"{\an1}ب");
+    let last = |text: &str| -> Vec<u8> { auto(text)[4 * W * 320..].to_vec() };
+    assert!(last(r"{\an1}{\i1}ب{\i0}ب\Nب") == alone[4 * W * 320..]);
+}
+
+/// Once a run lost the spaces at the start of a line or was broken there, no
+/// piece of the rest belongs to its karaoke syllable.
+#[test]
+fn every_piece_after_a_cut_follows_the_syllable() {
+    let colours = |text: &str| {
+        let source = script("-1", text);
+        let script = Script::parse(&source).expect("parse");
+        let bitmaps = renderer().render_frame_bitmaps(&script, 100);
+        let colour = |bitmap: &RenderBitmap| match bitmap {
+            RenderBitmap::Coverage { color, .. } => *color,
+            RenderBitmap::Rgba { .. } => [0; 4],
+        };
+        let colours = bitmaps.expect("render");
+        colours.iter().map(colour).collect::<Vec<_>>()
+    };
+    let (sung, unsung) = ([255; 4], [255, 0, 0, 255]);
+    assert_eq!(colours(r"{\k200}12 שלום"), [sung]);
+    assert_eq!(colours(r"{\k200} 12 שלום"), [unsung]);
+    assert_eq!(colours(r"{\k200}\N 12 שלום"), [unsung]);
+    let words = "Hello ".repeat(6);
+    assert_eq!(
+        colours(&format!(r"{{\k200}}{words}שלום Hello")),
+        [sung, unsung]
+    );
+}
