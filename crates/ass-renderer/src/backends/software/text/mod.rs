@@ -14,8 +14,7 @@ use crate::pipeline::shaping::{shape_text_cached, ShapeStyle, ShapedText};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::RenderError;
 
-use super::clip_masks::clip_mask;
-
+mod clip_masks;
 mod effects;
 mod glyph_map;
 mod glyph_mask;
@@ -26,6 +25,7 @@ mod run_masks;
 mod step_map;
 mod window;
 
+use clip_masks::clip_mask;
 use effects::{Colour, RunEffects};
 pub(super) use passes::EventPasses;
 use placement::Placement;
@@ -204,8 +204,9 @@ impl super::SoftwareBackend {
                 .flat_map(|bitmap| clip_bitmap(bitmap, clip, frame))
                 .collect();
         }
-        if let Some(shape) = &run.clip_shape {
-            let mask = clip_mask(shape, frame);
+        let shape = run.clip_shape.as_ref();
+        if let Some((shape, mask)) = shape.and_then(|shape| Some((shape, clip_mask(shape, frame)?)))
+        {
             bitmaps = bitmaps
                 .into_iter()
                 .filter_map(|bitmap| mask.clip_bitmap(bitmap, shape.inverse))

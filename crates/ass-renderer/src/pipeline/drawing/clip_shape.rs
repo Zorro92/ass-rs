@@ -1,11 +1,9 @@
-//! The drawing of a `\clip`/`\iclip` in frame pixels.
+//! The drawing of a `\clip`/`\iclip`.
 
 #[cfg(feature = "nostd")]
-use alloc::{sync::Arc, vec::Vec};
+use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
-
-use tiny_skia::{Path, PathSegment, Point, Transform};
 
 use crate::pipeline::outline::{SourceOutline, UNITS};
 
@@ -13,35 +11,30 @@ use crate::pipeline::outline::{SourceOutline, UNITS};
 /// what lies outside.
 #[derive(Clone, Debug)]
 pub struct ClipShape {
-    /// Outline in frame pixels, or `None` for a drawing without one, which
+    /// The outline from the corner of the frame, or `None` for a drawing that
     /// has nothing inside it.
-    pub path: Option<Path>,
+    pub outline: Option<Arc<SourceOutline>>,
+    /// The width and height of the outline's units in pixels.
+    pub scale: (f64, f64),
     /// Keep the outside instead of the inside.
     pub inverse: bool,
-    /// The outline's verbs and point bits, for cache keys.
-    pub key: Arc<[u32]>,
 }
 
 impl ClipShape {
-    /// Scale the drawing's `outline` by the PlayRes-to-frame `screen_scale` and
-    /// divide it by `2^(level - 1)`.
+    /// The drawing with this `outline`, scaled by the PlayRes-to-frame
+    /// `screen_scale` and divided by `2^(level - 1)`.
     #[must_use]
     pub fn new(
-        outline: Option<&SourceOutline>,
+        outline: Option<&Arc<SourceOutline>>,
         level: i32,
         screen_scale: (f32, f32),
         inverse: bool,
     ) -> Self {
-        let unit = level_unit(level) / UNITS as f32;
-        let path = outline.filter(|_| unit > 0.0).and_then(|outline| {
-            outline.path().clone().transform(Transform::from_scale(
-                screen_scale.0 * unit,
-                screen_scale.1 * unit,
-            ))
-        });
+        let unit = f64::from(level_unit(level)) / UNITS;
+        let (width, height) = screen_scale;
         Self {
-            key: path.as_ref().map_or_else(|| Arc::from([]), path_key),
-            path,
+            outline: outline.filter(|_| unit > 0.0).cloned(),
+            scale: (f64::from(width) * unit, f64::from(height) * unit),
             inverse,
         }
     }
@@ -57,25 +50,6 @@ pub(super) fn level_unit(level: i32) -> f32 {
     } else {
         0.0
     }
-}
-
-/// The verbs and coordinate bits of `path`, in order.
-fn path_key(path: &Path) -> Arc<[u32]> {
-    let mut key = Vec::new();
-    let mut push = |verb: u32, points: &[Point]| {
-        key.push(verb);
-        key.extend(points.iter().flat_map(|p| [p.x.to_bits(), p.y.to_bits()]));
-    };
-    for segment in path.segments() {
-        match segment {
-            PathSegment::MoveTo(p) => push(0, &[p]),
-            PathSegment::LineTo(p) => push(1, &[p]),
-            PathSegment::QuadTo(c, p) => push(2, &[c, p]),
-            PathSegment::CubicTo(c1, c2, p) => push(3, &[c1, c2, p]),
-            PathSegment::Close => push(4, &[]),
-        }
-    }
-    key.into()
 }
 
 #[cfg(test)]

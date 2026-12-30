@@ -7,10 +7,8 @@ use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use tiny_skia::Path;
-
 use super::{cut, placement, Region};
-use crate::backends::coverage::{CoverageTile, RenderBitmap};
+use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
 
 /// The coverage of a clip drawing inside the frame.
 pub struct ShapeMask {
@@ -20,35 +18,22 @@ pub struct ShapeMask {
 }
 
 impl ShapeMask {
-    /// Rasterize the part of `path` inside a `frame`-sized picture. Without a
-    /// path, or with one beyond the frame, the mask is empty.
+    /// The mask with the coverage of a tile at its place in the frame, or of
+    /// nothing.
     #[must_use]
-    pub fn new(path: Option<&Path>, frame: (u32, u32)) -> Self {
-        path.and_then(|path| Self::rasterize(path, frame))
-            .unwrap_or_else(|| Self {
-                tile: CoverageTile {
-                    width: 0,
-                    height: 0,
-                    data: Arc::default(),
-                },
-                origin: (0, 0),
-            })
-    }
-
-    fn rasterize(path: &Path, (width, height): (u32, u32)) -> Option<Self> {
-        let bounds = path.bounds();
-        let x0 = (bounds.left().floor() as i32).max(0);
-        let y0 = (bounds.top().floor() as i32).max(0);
-        let x1 = (bounds.right().ceil() as i32).min(i32::try_from(width).ok()?);
-        let y1 = (bounds.bottom().ceil() as i32).min(i32::try_from(height).ok()?);
-        if x0 >= x1 || y0 >= y1 {
-            return None;
-        }
-        let (tile, x, y) = CoverageTile::rasterize_within(path, (x0, y0, x1, y1))?;
-        Some(Self {
+    pub fn new(tile: Option<Positioned>) -> Self {
+        let (tile, x, y) = tile.unwrap_or_else(|| {
+            let nothing = CoverageTile {
+                width: 0,
+                height: 0,
+                data: Arc::default(),
+            };
+            (nothing, 0, 0)
+        });
+        Self {
             tile,
             origin: (x, y),
-        })
+        }
     }
 
     /// The memory the mask's coverage takes, in bytes.

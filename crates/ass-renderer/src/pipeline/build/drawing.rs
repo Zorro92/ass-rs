@@ -50,7 +50,7 @@ impl super::SoftwarePipeline {
         let clip = tags.clip_drawing.as_ref()?;
         let outline = self.drawing_outline(&clip.commands);
         Some(Arc::new(ClipShape::new(
-            outline.outline.as_deref(),
+            outline.outline.as_ref(),
             clip.level,
             screen_scale,
             clip.inverse,

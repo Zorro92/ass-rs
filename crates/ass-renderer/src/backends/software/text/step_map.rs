@@ -40,7 +40,8 @@ pub(super) struct StepMap {
 }
 
 impl StepMap {
-    /// The steps to the corner of the box that is furthest across or down.
+    /// The steps to the corner of the box that is furthest across or down. They
+    /// are 0 for a glyph so small that nothing of it is drawn.
     pub(super) fn widest(turn: [[i32; 2]; 2]) -> i32 {
         let [across, down] = turn.map(|[x, y]| x.abs() + y.abs());
         across.max(down)
@@ -49,7 +50,7 @@ impl StepMap {
     /// The map for the points of an outline of this `extent`, which it was
     /// made for.
     pub(super) fn projection(&self, extent: Extent) -> Projection {
-        let widest = f64::from(Self::widest(self.turn));
+        let widest = f64::from(Self::widest(self.turn).max(1));
         let half = [extent.half.0, extent.half.1];
         let mut tilt = self.tilt.map(|steps| f64::from(steps) / widest);
         let depth = 1.0 + tilt[0].abs() + tilt[1].abs();

@@ -13,7 +13,6 @@ use crate::renderer::RenderContext;
 use crate::utils::{DirtyRegion, RenderError};
 use tiny_skia::Pixmap;
 
-mod clip_masks;
 mod drawing_cache;
 mod mask_cache;
 mod text;

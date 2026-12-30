@@ -49,9 +49,15 @@ fn a_half_goes_to_the_even_step() {
 
 #[test]
 fn only_glyphs_of_some_size_in_front_of_the_camera_are_drawn() {
-    let is_drawn = |scale| edges(size(scale * PIXEL), (640.0, 640.0)).is_some();
-    assert!(is_drawn(0.0105) && !is_drawn(0.0103), "half a step");
-    assert!(is_drawn(20_833.0) && !is_drawn(20_834.0), "125,000 pixels");
+    let right = |scale| Some(edges(size(scale * PIXEL), (640.0, 640.0))?[2]);
+    assert!(
+        right(0.0105) > Some(0.0) && right(0.0103) == Some(0.0),
+        "half a step"
+    );
+    assert!(
+        right(20_833.0).is_some() && right(20_834.0).is_none(),
+        "125,000 pixels"
+    );
     let behind = Matrix([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]);
     assert!(edges(behind, (640.0, 640.0)).is_none());
 }

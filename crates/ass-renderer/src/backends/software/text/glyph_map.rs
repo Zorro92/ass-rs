@@ -130,7 +130,7 @@ impl GlyphMap {
     }
 
     /// The map with the edges of the glyph moved to whole steps, or `None` for
-    /// a glyph too large to be drawn, or too small.
+    /// a glyph too large to be drawn.
     pub(super) fn steps(&self) -> Option<StepMap> {
         let (across, down) = self.extent.half;
         let least = self.least_depth(self.extent);
@@ -144,9 +144,6 @@ impl GlyphMap {
         };
         let turn = [edges(self.turn[0])?, edges(self.turn[1])?];
         let widest = StepMap::widest(turn);
-        if widest == 0 {
-            return None;
-        }
         let closer = [self.tilt[0] * across, self.tilt[1] * down];
         let [x, y] = closer.map(|depth| steps(depth / least * f64::from(widest)));
         Some(StepMap {
