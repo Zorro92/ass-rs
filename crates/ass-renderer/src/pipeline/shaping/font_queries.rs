@@ -5,7 +5,7 @@
 use core::cell::RefCell;
 
 use ahash::AHashMap;
-use harfrust::{FontFuncs, GlyphExtents, GlyphId, ShaperFont};
+use harfrust::{FontFuncs, GlyphExtents, GlyphId, NominalGlyphs, ShaperFont};
 
 use super::charmap::Charmap;
 use super::sized_face::SizedFace;
@@ -18,7 +18,7 @@ pub(super) struct FontQueries<'a> {
     /// Which glyphs of an `@` font are turned, and so advance by their height.
     /// That is settled when a glyph is first asked for: it is turned if this is
     /// for a character that is. A glyph that a rule of the font brings in
-    /// isn't.
+    /// isn't, such as that of a letter which HarfBuzz takes apart before.
     turned: Option<RefCell<AHashMap<GlyphId, bool>>>,
 }
 
@@ -52,7 +52,28 @@ impl<'a> FontQueries<'a> {
 impl FontFuncs for FontQueries<'_> {
     fn nominal_glyph(&self, _: &ShaperFont<'_, '_>, ch: u32) -> Option<GlyphId> {
         let ch = char::from_u32(ch)?;
-        self.found(ch, self.charmap.glyph(&self.face.ttf, ch))
+        let glyph = self.charmap.glyph(&self.face.ttf, ch);
+        if is_taken_apart(ch) {
+            return glyph.map(|glyph| glyph.0.into());
+        }
+        self.found(ch, glyph)
+    }
+
+    /// Only text whose letters are not taken apart is asked about like this.
+    fn nominal_glyphs(&self, _: &ShaperFont<'_, '_>, glyphs: NominalGlyphs<'_>) -> usize {
+        let find = |ch| {
+            let ch = char::from_u32(ch)?;
+            self.found(ch, self.charmap.glyph(&self.face.ttf, ch))
+        };
+        let mut found = 0;
+        for (ch, glyph) in glyphs {
+            let Some(own) = find(ch) else {
+                break;
+            };
+            *glyph = own;
+            found += 1;
+        }
+        found
     }
 
     fn variation_glyph(&self, _: &ShaperFont<'_, '_>, ch: u32, selector: u32) -> Option<GlyphId> {
@@ -76,6 +97,36 @@ impl FontFuncs for FontQueries<'_> {
             height: bottom.saturating_sub(top),
         })
     }
+}
+
+/// Whether HarfBuzz replaces the letter `ch` by the two that it is made of before
+/// it asks for glyphs, and never puts it together again: a letter of India or
+/// Tibet that Unicode excludes from composition.
+fn is_taken_apart(ch: char) -> bool {
+    matches!(
+        u32::from(ch),
+        0x0958..=0x095F
+            | 0x09DC..=0x09DD
+            | 0x0A33
+            | 0x0A36
+            | 0x0A59..=0x0A5B
+            | 0x0A5E
+            | 0x0B5C..=0x0B5D
+            | 0x0F43
+            | 0x0F4D
+            | 0x0F52
+            | 0x0F57
+            | 0x0F5C
+            | 0x0F69
+            | 0x0F76
+            | 0x0F78
+            | 0x0F93
+            | 0x0F9D
+            | 0x0FA2
+            | 0x0FA7
+            | 0x0FAC
+            | 0x0FB9
+    )
 }
 
 /// The id of `glyph` in the font.
@@ -168,6 +219,32 @@ mod tests {
         assert_eq!(ids(&font, "ببب"), [3, 5, 4]);
         assert_eq!(ids(&font, "بد"), [7, 4]);
         assert_eq!(ids(&font, "دب"), [2, 6]);
+    }
+
+    /// The font has a glyph for the Devanagari letter za, but the one that is drawn
+    /// is that of a rule for ja, one of the two that za is made of. In a font for
+    /// vertical text it is then as wide as it is upright.
+    #[test]
+    fn letters_that_are_taken_apart_have_other_glyphs() {
+        let map = [(0x91C, 1), (0x93C, 2), (0x95B, 3)];
+        let forms = [(*b"nukt", 1, 3), (*b"xxxx", 1, 2)];
+        let mut font = build_with_forms(&map, NAMES, &forms);
+        let script = font.windows(4).position(|bytes| bytes == b"DFLT");
+        let script = script.expect("a script");
+        font[script..script + 4].copy_from_slice(b"dev2");
+        let mut fonts = fontdb::Database::new();
+        fonts.load_font_data(font);
+        let fonts = FontSet::new(fonts);
+        let widths = |family: &str, text: &str| -> Vec<(u32, f32)> {
+            let shaped = shape_text(text, family, 256.0, &fonts).expect("shape");
+            let glyphs = shaped.glyphs.iter();
+            glyphs
+                .map(|glyph| (glyph.glyph_id, glyph.x_advance))
+                .collect()
+        };
+        let upright = widths("Font", "\u{95B}");
+        assert_eq!(widths("@Font", "\u{95B}")[0], upright[0]);
+        assert_eq!(upright[0].0, 3);
     }
 
     #[test]
