@@ -12,15 +12,17 @@ use rustybuzz::{Direction, Feature, Script, UnicodeBuffer};
 use ttf_parser::GlyphId;
 
 use super::auto_hinter::AutoHinters;
-use super::charmap::Charmap;
 use super::faces::LoadedFace;
 use super::hinted_advance::{is_hinted_by_code, HintedAdvances};
 use super::ink::glyph_ink;
 use super::joiners::joiners_around;
-use super::legacy_layout::{legacy_units, GlyphUnits};
 use super::script_language::run_language;
+use super::shaping_tables::Shapers;
 use super::vertical::{turns, vertical_advance};
 use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle, TextFlow};
+
+/// A glyph id, its cluster, and its x/y offset and x/y advance in font units.
+type GlyphUnits = (u32, u32, [i32; 4]);
 
 /// What the runs of a text are shaped with, whichever face they use.
 pub(super) struct RunFeatures<'a> {
@@ -51,8 +53,7 @@ pub(super) struct SizedFace<'a> {
     /// What hints the face if it has no code for that.
     auto_hinters: Option<&'a AutoHinters>,
     pub(super) ttf: ttf_parser::Face<'a>,
-    shaper: rustybuzz::Face<'a>,
-    charmap: Charmap<'a>,
+    shapers: Shapers<'a>,
     pub(super) advances: HintedAdvances,
     /// The ASS font size.
     pub(super) size: GlyphSize,
@@ -86,8 +87,7 @@ impl<'a> SizedFace<'a> {
             id: face.id,
             face,
             auto_hinters: (is_hinted_by_code(&ttf) == Some(false)).then(|| fonts.auto_hinters()),
-            shaper: face.shaper()?,
-            charmap: Charmap::of(&ttf),
+            shapers: face.shapers(fonts, &ttf),
             advances,
             size,
             synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),
@@ -115,12 +115,7 @@ impl<'a> SizedFace<'a> {
     ) {
         let (advances, size) = (self.advances, self.size);
         let cluster_offset = u32::try_from(piece.range.start).unwrap_or(u32::MAX);
-        let units = if self.charmap.is_legacy() {
-            let text = &text[piece.range.clone()];
-            legacy_units(&self.ttf, self.charmap, text, piece.direction)
-        } else {
-            self.harfbuzz_run(text, piece, with)
-        };
+        let units = self.harfbuzz_run(text, piece, with);
         let text = &text[piece.range.clone()];
         let mut letter = (u32::MAX, 0);
         for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
@@ -199,7 +194,7 @@ impl<'a> SizedFace<'a> {
         if let Some(language) = run_language(with.language, piece.script) {
             buffer.set_language(language);
         }
-        let output = rustybuzz::shape(&self.shaper, &with.features, buffer);
+        let output = rustybuzz::shape(self.shapers.of(piece.script), &with.features, buffer);
         output
             .glyph_infos()
             .iter()
@@ -300,12 +295,12 @@ mod tests {
 
     #[test]
     fn marks_raised_in_font_units_go_up_on_screen() {
-        let map = [(0xF149, 1), (0xF150, 2), (0xF1C4, 3)];
-        let boxes = [[0; 4], [0, 0, 200, 400], [0, 0, 300, 400], [10, 0, 110, 50]];
-        let font = build_with_boxes(4, &[(3, 0, &map)], NAMES, Some(178), &boxes);
-        let glyphs = shape(font, "بَج", Direction::LeftToRight, 10.0);
-        let fatha = &glyphs[1];
-        assert_eq!(fatha.glyph_id, 3);
+        let map = [(0xF14A, 1), (0xF1C4, 2)];
+        let boxes = [[0; 4], [0, 0, 200, 400], [10, 0, 110, 50]];
+        let font = build_with_boxes(3, &[(3, 0, &map)], NAMES, Some(178), &boxes);
+        let glyphs = shape(font, "بَ", Direction::RightToLeft, 10.0);
+        let fatha = &glyphs[0];
+        assert_eq!(fatha.glyph_id, 2);
         let up = -(4.62_f32 * 64.0).round() / 64.0;
         assert_eq!((fatha.y_position, fatha.y_offset), (up, up));
     }

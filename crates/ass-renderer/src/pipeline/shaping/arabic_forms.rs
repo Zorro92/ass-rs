@@ -1,9 +1,5 @@
-//! Arabic presentation forms and marks, from Unicode's character data.
-//!
-//! The forms come from Unicode's character data and the mark classes from
-//! rustybuzz, a port of HarfBuzz; both are kept under their notices:
-//!
-//! Unicode `LICENSE-UNICODE` (Unicode License v3):
+//! Arabic presentation forms, from Unicode's character data, which is kept
+//! under the notice in `LICENSE-UNICODE` (Unicode License v3):
 //!
 //! UNICODE LICENSE V3
 //!
@@ -44,87 +40,15 @@
 //! not be used in advertising or otherwise to promote the sale, use or other
 //! dealings in these Data Files or Software without prior written
 //! authorization of the copyright holder.
-//!
-//! rustybuzz `LICENSE`:
-//!
-//! The MIT License (MIT)
-//!
-//! Copyright (c) HarfBuzz developers
-//! Copyright (c) 2020 Evgeniy Reizner
-//!
-//! Permission is hereby granted, free of charge, to any person obtaining a copy
-//! of this software and associated documentation files (the "Software"), to deal
-//! in the Software without restriction, including without limitation the rights
-//! to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-//! copies of the Software, and to permit persons to whom the Software is
-//! furnished to do so, subject to the following conditions:
-//!
-//! The above copyright notice and this permission notice shall be included in all
-//! copies or substantial portions of the Software.
-//!
-//! THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-//! IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-//! FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-//! AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-//! LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-//! OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-//! SOFTWARE.
 
-use super::arabic_charset::row;
-
-const TATWEEL: u32 = 0x0640;
-const ZERO_WIDTH_JOINER: u32 = 0x200D;
+/// The width of a [`FORMS`] row.
+pub(super) const ROW: usize = 5;
 
 /// Columns of a [`FORMS`] row.
 pub(super) const ISOLATED: usize = 1;
 pub(super) const FINAL: usize = 2;
 pub(super) const INITIAL: usize = 3;
 pub(super) const MEDIAL: usize = 4;
-
-/// How a character joins its neighbours.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Joining {
-    /// Joins neither side.
-    None,
-    /// Joins the character before it.
-    Right,
-    /// Joins both sides.
-    Dual,
-    /// Joins both sides without changing shape (tatweel, ZWJ).
-    Causing,
-    /// Ignored by joining (marks).
-    Transparent,
-}
-
-/// HarfBuzz's modified combining class of `ch` when it is an Arabic mark.
-pub(super) fn mark_class(ch: char) -> Option<u8> {
-    let code = u32::from(ch);
-    MARKS
-        .chunks_exact(3)
-        .find(|range| (u32::from(range[0])..=u32::from(range[1])).contains(&code))
-        .and_then(|range| u8::try_from(range[2]).ok())
-}
-
-/// The [`FORMS`] row of `ch`, if Unicode has one.
-pub(super) fn forms(ch: char) -> Option<&'static [u16]> {
-    row(FORMS, 5, u16::try_from(ch).ok()?)
-}
-
-/// How `ch` joins its neighbours.
-pub(super) fn joining(ch: char) -> Joining {
-    let code = u32::from(ch);
-    if code == TATWEEL || code == ZERO_WIDTH_JOINER {
-        return Joining::Causing;
-    }
-    if mark_class(ch).is_some() {
-        return Joining::Transparent;
-    }
-    match forms(ch) {
-        Some(row) if row[INITIAL] != 0 => Joining::Dual,
-        Some(row) if row[FINAL] != 0 => Joining::Right,
-        _ => Joining::None,
-    }
-}
 
 /// Rows of a letter and its isolated, final, initial and medial
 /// presentation forms (0 where Unicode has none), sorted by letter: every
@@ -163,17 +87,4 @@ pub(super) const FORMS: &[u16] = &[
     0x0000, 0x0000, 0x06C9, 0xFBE2, 0xFBE3, 0x0000, 0x0000, 0x06CB, 0xFBDE, 0xFBDF, 0x0000, 0x0000,
     0x06CC, 0xFBFC, 0xFBFD, 0xFBFE, 0xFBFF, 0x06D0, 0xFBE4, 0xFBE5, 0xFBE6, 0xFBE7, 0x06D2, 0xFBAE,
     0xFBAF, 0x0000, 0x0000, 0x06D3, 0xFBB0, 0xFBB1, 0x0000, 0x0000,
-];
-
-/// Ranges of the nonspacing marks in the Arabic block, which joining looks
-/// through: first and last character, and HarfBuzz's modified combining
-/// class, which puts shadda first.
-pub(super) const MARKS: &[u16] = &[
-    0x0610, 0x0617, 230, 0x0618, 0x0618, 31, 0x0619, 0x0619, 32, 0x061A, 0x061A, 33, 0x064B,
-    0x064B, 28, 0x064C, 0x064C, 29, 0x064D, 0x064D, 30, 0x064E, 0x064E, 31, 0x064F, 0x064F, 32,
-    0x0650, 0x0650, 33, 0x0651, 0x0651, 27, 0x0652, 0x0652, 34, 0x0653, 0x0654, 230, 0x0655,
-    0x0656, 220, 0x0657, 0x065B, 230, 0x065C, 0x065C, 220, 0x065D, 0x065E, 230, 0x065F, 0x065F,
-    220, 0x0670, 0x0670, 35, 0x06D6, 0x06DC, 230, 0x06DF, 0x06E2, 230, 0x06E3, 0x06E3, 220, 0x06E4,
-    0x06E4, 230, 0x06E7, 0x06E8, 230, 0x06EA, 0x06EA, 220, 0x06EB, 0x06EC, 230, 0x06ED, 0x06ED,
-    220,
 ];

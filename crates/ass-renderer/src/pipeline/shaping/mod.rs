@@ -2,8 +2,9 @@
 
 mod aliases;
 mod arabic_charset;
+mod arabic_fallback;
 mod arabic_forms;
-mod arabic_joining;
+mod arabic_ligatures;
 mod arabic_pua;
 pub(crate) mod auto_hinter;
 pub(crate) mod bidi;
@@ -24,14 +25,13 @@ mod hinted_advance;
 mod ink;
 pub(crate) mod instances;
 mod joiners;
-mod legacy_layout;
-mod mark_position;
 mod run_width;
 mod script_language;
 mod script_runs;
 mod shape;
 mod shape_style;
 pub(crate) mod shaped_texts;
+pub(crate) mod shaping_tables;
 mod sized_face;
 mod source;
 mod synthetic_style;

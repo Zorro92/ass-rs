@@ -13,7 +13,8 @@ use fontdb::Database as FontDatabase;
 use super::platform_fonts::PlatformFonts;
 use super::shaping::{
     auto_hinter::AutoHinters, face_names::NameIndex, faces::FontFiles, fallback::system_family,
-    font_file::add_font_file, font_select::FoundFaces, shaped_texts::ShapedTexts, with_aliases,
+    font_file::add_font_file, font_select::FoundFaces, shaped_texts::ShapedTexts,
+    shaping_tables::MadeTables, with_aliases,
 };
 
 /// Id of the installed fonts, which every renderer shares.
@@ -31,6 +32,7 @@ pub struct FontSet {
     found: Arc<FoundFaces>,
     files: Arc<FontFiles>,
     auto_hinters: Arc<AutoHinters>,
+    made_tables: Arc<MadeTables>,
     shaped: Arc<ShapedTexts>,
     /// The set this one is made of. Its fonts are the last ones here.
     base: Option<Arc<FontSet>>,
@@ -48,6 +50,7 @@ impl FontSet {
             found: Arc::default(),
             files: Arc::default(),
             auto_hinters: Arc::default(),
+            made_tables: Arc::default(),
             shaped: Arc::default(),
             base: None,
             platform: None,
@@ -68,6 +71,7 @@ impl FontSet {
             found: Arc::default(),
             files: Arc::default(),
             auto_hinters: Arc::default(),
+            made_tables: Arc::default(),
             shaped: Arc::default(),
             base: None,
             platform: None,
@@ -76,6 +80,7 @@ impl FontSet {
         Self {
             files: Arc::default(),
             auto_hinters: Arc::default(),
+            made_tables: Arc::default(),
             shaped: Arc::default(),
             ..SYSTEM.get_or_init(fonts).clone()
         }
@@ -142,6 +147,7 @@ impl FontSet {
         self.names = Arc::default();
         self.found = Arc::default();
         self.auto_hinters = Arc::default();
+        self.made_tables = Arc::default();
         self.shaped = Arc::default();
         self.base = None;
         Arc::make_mut(&mut self.database)
@@ -168,6 +174,11 @@ impl FontSet {
     /// The auto-hinters for those of these fonts that need one.
     pub(crate) fn auto_hinters(&self) -> &AutoHinters {
         &self.auto_hinters
+    }
+
+    /// The tables made for those of these fonts that need any.
+    pub(crate) fn made_tables(&self) -> &MadeTables {
+        &self.made_tables
     }
 
     /// The texts that were shaped with these fonts last.

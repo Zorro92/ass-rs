@@ -3,10 +3,11 @@
 #[cfg(feature = "nostd")]
 use alloc::string::ToString;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::charmap::glyph_index;
-use super::instances::parse_face;
+use super::instances::{parse_face, set_instance};
+use super::shaping_tables::{Shapers, ShapingTables};
 use crate::pipeline::font_set::FontSet;
 use crate::utils::{LimitedCache, RenderError};
 use fontdb::ID as FontId;
@@ -22,6 +23,8 @@ pub(super) struct LoadedFace {
     pub(super) id: FontId,
     data: Arc<dyn AsRef<[u8]> + Send + Sync>,
     index: u32,
+    /// What rustybuzz gets in place of its tables.
+    made: OnceLock<Arc<ShapingTables>>,
 }
 
 impl LoadedFace {
@@ -35,7 +38,12 @@ impl LoadedFace {
             fontdb::Source::Binary(data) | fontdb::Source::SharedFile(_, data) => data,
             fontdb::Source::File(path) => fonts.files().read(path)?,
         };
-        Ok(Self { id, data, index })
+        Ok(Self {
+            id,
+            data,
+            index,
+            made: OnceLock::new(),
+        })
     }
 
     /// The font file and the index of the face in it.
@@ -56,9 +64,16 @@ impl LoadedFace {
             .is_ok_and(|face| glyph_index(&face, ch).is_some())
     }
 
-    /// Parse the face for shaping.
-    pub(super) fn shaper(&self) -> Result<rustybuzz::Face<'_>, RenderError> {
-        self.ttf().map(rustybuzz::Face::from_face)
+    /// What to shape text with in this face of `fonts`, which is parsed as `ttf`.
+    pub(super) fn shapers<'a>(
+        &'a self,
+        fonts: &FontSet,
+        ttf: &ttf_parser::Face<'a>,
+    ) -> Shapers<'a> {
+        let made = self
+            .made
+            .get_or_init(|| fonts.made_tables().of(self.id, ttf));
+        made.shapers(ttf, |made| set_instance(made, ttf, self.index))
     }
 }
 

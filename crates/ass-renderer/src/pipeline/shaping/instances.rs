@@ -32,11 +32,25 @@ struct Instance {
 pub(super) fn parse_face(data: &[u8], index: u32) -> Option<Face<'_>> {
     let mut face = Face::parse(data, index & 0xFFFF).ok()?;
     if is_instance(index) {
-        for (axis, value) in instance_of(&face, index)?.place {
-            face.set_variation(axis, value)?;
-        }
+        let place = instance_of(&face, index)?.place;
+        set_place(&mut face, &place)?;
     }
     Some(face)
+}
+
+/// Put `made`, which has the axes of `face`, in the named style `index` of
+/// that, if it is one.
+pub(super) fn set_instance(made: &mut Face<'_>, face: &Face<'_>, index: u32) {
+    if let Some(style) = instance_of(face, index) {
+        set_place(made, &style.place);
+    }
+}
+
+fn set_place(face: &mut Face<'_>, place: &[(Tag, f32)]) -> Option<()> {
+    for (axis, value) in place {
+        face.set_variation(*axis, *value)?;
+    }
+    Some(())
 }
 
 /// Whether `index` stands for a named style of a variable font.
@@ -204,8 +218,9 @@ mod tests {
         let place = |family, weight| {
             let id = find_font(&fonts, family, weight, false).expect("font");
             let face = LoadedFace::load(&fonts, id).expect("load");
-            let shaper = face.shaper().expect("shaper");
             let parsed = face.ttf().expect("parse");
+            let shapers = face.shapers(&fonts, &parsed);
+            let shaper = shapers.of(None);
             assert_eq!(
                 parsed.variation_coordinates(),
                 shaper.variation_coordinates()
