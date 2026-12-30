@@ -18,14 +18,14 @@ pub(super) struct FaceRun {
 
 /// Split `text` into face runs. Characters the primary face has, and control
 /// characters, use it; invisible format characters stay with the face before
-/// them, or use the primary face when each character is a run of its own
-/// (`spaced`). Any other character uses `fallback`'s face, or the primary face
+/// them, or use the primary face where a run of its own begins (`is_apart`, given
+/// the place of the character). Any other character uses `fallback`'s face, or the primary face
 /// (drawn as its missing-glyph box) when no font has it. The character `before`
 /// the text, if any, is the one that invisible characters at its start stay with.
 pub(super) fn face_runs(
     text: &str,
     before: Option<char>,
-    spaced: bool,
+    is_apart: impl Fn(usize) -> bool,
     primary: FontId,
     primary_has: impl Fn(char) -> bool,
     mut fallback: impl FnMut(char) -> Option<FontId>,
@@ -42,7 +42,7 @@ pub(super) fn face_runs(
     for (start, ch) in text.char_indices() {
         let end = start + ch.len_utf8();
         let face = match is_ignorable(ch) {
-            true if spaced => primary,
+            true if is_apart(start) => primary,
             true => previous,
             false => face_of(ch),
         };
@@ -109,16 +109,16 @@ mod tests {
     /// has the characters `a_has` accepts.
     fn runs(text: &str, a_has: fn(char) -> bool) -> Vec<(Range<usize>, ID)> {
         let [primary, a] = ids();
-        runs_with(text, false, a_has)
+        runs_with(text, &[], a_has)
     }
 
-    /// Like `runs`, with letter spacing if `spaced`.
-    fn runs_with(text: &str, spaced: bool, a_has: fn(char) -> bool) -> Vec<(Range<usize>, ID)> {
+    /// Like `runs`, where a run of its own begins at the places `apart`.
+    fn runs_with(text: &str, apart: &[usize], a_has: fn(char) -> bool) -> Vec<(Range<usize>, ID)> {
         let [primary, a] = ids();
         let found = face_runs(
             text,
             None,
-            spaced,
+            |start| apart.contains(&start),
             primary,
             |ch| ch.is_ascii() || ch == '\u{200D}',
             |ch| a_has(ch).then_some(a),
@@ -150,9 +150,9 @@ mod tests {
     }
 
     #[test]
-    fn spaced_ignorable_characters_use_the_primary_face() {
+    fn ignorable_characters_that_are_apart_use_the_primary_face() {
         let [primary, a] = ids();
-        let runs = runs_with("é\u{200D}é", true, |ch| ch == 'é');
+        let runs = runs_with("é\u{200D}é", &[2, 5], |ch| ch == 'é');
         assert_eq!(runs, [(0..2, a), (2..5, primary), (5..7, a)]);
     }
 
@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn control_characters_never_fall_back_but_spaces_do() {
         let [primary, a] = ids();
-        let runs = face_runs("\u{1} ", None, false, primary, |_| false, |_| Some(a));
+        let runs = face_runs("\u{1} ", None, |_| false, primary, |_| false, |_| Some(a));
         let runs: Vec<_> = runs.into_iter().map(|run| (run.range, run.face)).collect();
         assert_eq!(runs, [(0..1, primary), (1..2, a)]);
     }

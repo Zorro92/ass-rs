@@ -94,8 +94,13 @@ pub(super) fn shape_run(
     let piece = flow.and_then(TextFlow::piece);
     let is_apart = style.spaced && piece.is_none();
     let primary = LoadedFace::load(fonts, find_font(fonts, font_family, weight, italic)?)?;
+    let scripts = match flow {
+        Some(flow) => script_runs_from(text, flow.script()),
+        None => script_runs(text),
+    };
     let runs = {
         let face = primary.ttf()?;
+        let starts_script = |start| scripts.iter().skip(1).any(|run| run.range.start == start);
         let charmap = Charmap::of(&face);
         let fallback = |ch| {
             fonts.added().face(
@@ -107,7 +112,7 @@ pub(super) fn shape_run(
         face_runs(
             text,
             piece.and_then(PieceFlow::follows),
-            is_apart,
+            |start| is_apart || starts_script(start),
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
             fallback,
@@ -130,10 +135,6 @@ pub(super) fn shape_run(
         vertical,
         language: style.language,
         piece,
-    };
-    let scripts = match flow {
-        Some(flow) => script_runs_from(text, flow.script()),
-        None => script_runs(text),
     };
     let face_of = |id| faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
     let mut glyphs = Vec::new();

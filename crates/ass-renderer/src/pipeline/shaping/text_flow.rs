@@ -45,8 +45,8 @@ pub(super) struct PieceFlow {
     level: u8,
     /// The characters right before and after.
     around: [String; 2],
-    /// The last visible character of the run before the piece if the piece
-    /// starts with an invisible one, which stays in the face of that.
+    /// The character before the piece in whose face the invisible ones at its
+    /// start are.
     follows: Option<char>,
 }
 
@@ -134,17 +134,33 @@ impl EventText {
 
     /// The place of a `piece` of the run that starts at the byte `run`.
     fn flow(&self, run: usize, piece: &Range<usize>, level: u8) -> TextFlow {
-        let is_apart = self.text[piece.clone()].starts_with(is_ignorable);
-        let run = self.text[run..piece.start].trim_end_matches(is_ignorable);
         let (before, after) = (&self.text[..piece.start], &self.text[piece.end..]);
         TextFlow {
             piece: Some(PieceFlow {
                 level,
                 around: [last_chars(before).into(), first_chars(after).into()],
-                follows: run.chars().next_back().filter(|_| is_apart),
+                follows: self.letter_before(run, piece.start),
             }),
             ..self.run(piece.start)
         }
+    }
+
+    /// The character in whose face the one at the byte `mark` is because that is
+    /// invisible: the last visible one of the run that starts at the byte `run`,
+    /// if all of them up to there are in one script.
+    fn letter_before(&self, run: usize, mark: usize) -> Option<char> {
+        let index = |at| self.scripts.partition_point(|&(start, _)| start < at);
+        let is_mark = |start: usize| self.text[start..].starts_with(is_ignorable);
+        for pair in self.scripts[index(run)..=index(mark)].windows(2).rev() {
+            let [(before, script), (mark, own)] = [pair[0], pair[1]];
+            if !is_mark(mark) || script != own {
+                return None;
+            }
+            if !is_mark(before) {
+                return self.text[before..].chars().next();
+            }
+        }
+        None
     }
 }
 
@@ -202,7 +218,7 @@ mod tests {
     use unicode_script::Script;
 
     use super::super::test_font::{build, build_with_forms, Name};
-    use super::super::{shape_text_with_style, ShapeStyle, ShapedGlyph};
+    use super::super::{shape_text_with_style, ShapeStyle};
     use super::{EventText, RunText};
     use crate::pipeline::font_set::FontSet;
 
@@ -291,37 +307,56 @@ mod tests {
         }
     }
 
+    /// The glyphs of the bytes `part` of an event by whether they are in another
+    /// font than `Main`, which only has the letter A.
+    fn are_in_other_font(event: &EventText, part: core::ops::Range<usize>) -> Vec<bool> {
+        let mut database = fontdb::Database::new();
+        for (map, name) in [
+            (&[(0x20, 1), (0x61, 2)][..], b"Main".as_slice()),
+            (&[(0x20, 1), (0x62, 2), (0x2665, 2)], b"Other"),
+        ] {
+            let names: [Name<'_>; 2] = [(1, 0, 1, name), (1, 0, 6, name)];
+            database.load_font_data(build(3, &[(3, 1, map)], &names));
+        }
+        let main = database.faces().next().expect("a font").id;
+        let fonts = FontSet::new(database);
+        let mut pieces: Vec<_> = event.pieces(part.clone()).collect();
+        if pieces.is_empty() {
+            pieces = vec![(part.clone(), event.run(part.start))];
+        }
+        let glyphs = pieces.into_iter().flat_map(|(range, flow)| {
+            let run = RunText {
+                flow: Some(&flow),
+                ..event.text[range].into()
+            };
+            let style = ShapeStyle::default();
+            let shaped = shape_text_with_style(run, "Main", 40.0, style, &fonts);
+            shaped.expect("shape").glyphs
+        });
+        glyphs.map(|glyph| glyph.font_id != main).collect()
+    }
+
     /// The marks after the letter are at the level of the paragraph, so they are a
     /// piece of their own. They have no width, but lines under them depend on their
     /// face.
     #[test]
     fn an_invisible_mark_stays_in_the_face_of_the_letter_before() {
-        let names = |name| -> [Name<'_>; 2] { [(1, 0, 1, name), (1, 0, 6, name)] };
-        let mut database = fontdb::Database::new();
-        for (letter, name) in [(0x61, b"Main".as_slice()), (0x62, b"Other")] {
-            let map = [(0x20, 1), (letter, 2)];
-            database.load_font_data(build(3, &[(3, 1, &map)], &names(name)));
-        }
-        let ids: Vec<_> = database.faces().map(|face| face.id).collect();
-        let fonts = FontSet::new(database);
         let event = EventText::with_directions("\u{202B}b\u{202C}\u{202C}".into());
-        let faces = |part: core::ops::Range<usize>| -> Vec<_> {
-            let mut faces = Vec::new();
-            for (range, flow) in event.pieces(part) {
-                let run = RunText {
-                    flow: Some(&flow),
-                    ..event.text[range].into()
-                };
-                let shaped =
-                    shape_text_with_style(run, "Main", 40.0, ShapeStyle::default(), &fonts);
-                let glyphs = shaped.expect("shape").glyphs;
-                let face = |glyph: &ShapedGlyph| ids.iter().position(|id| *id == glyph.font_id);
-                faces.extend(glyphs.iter().map(face));
-            }
-            faces
-        };
-        assert_eq!(faces(0..10), [0, 1, 1, 1].map(Some));
-        assert_eq!(faces(4..10), [0, 0].map(Some));
+        assert_eq!(event.pieces(0..10).count(), 3);
+        let faces = |part| are_in_other_font(&event, part);
+        assert_eq!(faces(0..10), [false, true, true, true]);
+        assert_eq!(faces(4..10), [false, false]);
+    }
+
+    /// U+2665 belongs to no script of its own and U+FE0F to the one of the
+    /// character before it, which are two scripts if no letter gives them one.
+    #[test]
+    fn an_invisible_mark_of_another_script_is_in_the_font_of_the_run() {
+        for event in [EventText::new, EventText::with_directions] {
+            let faces = |text: &str| are_in_other_font(&event(text.into()), 0..text.len());
+            assert_eq!(faces("\u{2665}\u{FE0F}"), [true, false]);
+            assert_eq!(faces("\u{2665}\u{FE0F}a"), [true, true, false]);
+        }
     }
 
     /// The font has another form of its digit for Arabic text.
