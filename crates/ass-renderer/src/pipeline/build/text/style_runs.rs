@@ -102,8 +102,7 @@ pub(super) fn join_runs(
         let karaoke = segment.tags.karaoke.unwrap_or_default();
         let joins = looks_alike && !clock.starts_run(karaoke);
         if let Some(run) = runs.last_mut().filter(|_| joins) {
-            run.text.push_str(&segment.text);
-            run.end = segment.end;
+            run.append(&segment);
             clock.wait(karaoke);
         } else {
             segment.tags.karaoke = clock.time_run(karaoke);

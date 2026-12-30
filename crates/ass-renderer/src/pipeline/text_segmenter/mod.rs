@@ -23,6 +23,9 @@ pub struct TextSegment {
     /// Whether upright text follows the last letter, which is italic, so that
     /// the letter needs room for its slant.
     pub ends_italics: bool,
+    /// Where in `text` a fade starts and its alpha. As in libass, the text
+    /// on the same line still looks like the start of the segment.
+    pub later_fade: Option<(usize, i32)>,
 }
 
 impl TextSegment {
@@ -31,11 +34,37 @@ impl TextSegment {
         self.tags.drawing_mode.is_some_and(|level| level > 0)
     }
 
-    /// Mark the segment as the rest of a run that a line break or a dropped
-    /// space cut off from its start: as in libass, it is a run of its own,
-    /// which the karaoke syllable of the start does not include.
-    pub(crate) fn cut_from_start(&mut self) {
+    /// Drop the first `len` bytes of the text. As in libass, the rest is a run
+    /// of its own, which the karaoke syllable of the start does not include
+    /// and a fade does that started in the part dropped.
+    pub(crate) fn cut_start(&mut self, len: usize) {
+        self.text.drain(..len);
         self.tags.karaoke = self.tags.karaoke.map(KaraokeData::followed);
+        if let Some((at, fade)) = self.later_fade.take() {
+            if at <= len {
+                self.tags.fade = Some(fade);
+            } else {
+                self.later_fade = Some((at - len, fade));
+            }
+        }
+    }
+
+    /// Start a new line at the byte `at` of the text.
+    pub(crate) fn break_line(&mut self, at: usize) {
+        self.text.insert(at, '\n');
+        if let Some((fade_start, _)) = &mut self.later_fade {
+            *fade_start += usize::from(*fade_start >= at);
+        }
+    }
+
+    /// Take the text of `next`, which looks the same but for a fade, into
+    /// this run.
+    pub(crate) fn append(&mut self, next: &Self) {
+        if self.tags.fade.is_none() && self.later_fade.is_none() {
+            self.later_fade = next.tags.fade.map(|fade| (self.text.len(), fade));
+        }
+        self.text.push_str(&next.text);
+        self.end = next.end;
     }
 }
 
@@ -84,6 +113,7 @@ pub fn segment_text_with_tags(
                         end: pos,
                         tags: reader.tags.clone(),
                         ends_italics: false,
+                        later_fade: None,
                     });
                     reader.tags.karaoke = None;
                 }
@@ -99,6 +129,7 @@ pub fn segment_text_with_tags(
                 end,
                 tags: reader.tags.clone(),
                 ends_italics: false,
+                later_fade: None,
             });
             reader.tags.karaoke = None;
             pos = end;
@@ -119,6 +150,7 @@ pub fn segment_text_with_tags(
             end: text.len(),
             tags: last_tags.clone(),
             ends_italics: false,
+            later_fade: None,
         });
     }
 

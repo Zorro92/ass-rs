@@ -2,7 +2,7 @@
 //! does once an event is broken into lines.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::ToString, vec::Vec};
+use alloc::vec::Vec;
 
 use crate::pipeline::text_segmenter::TextSegment;
 
@@ -22,10 +22,9 @@ pub(super) fn trim_spaces(line: &mut Vec<TextSegment>) {
     let first = line.iter().position(is_visible).unwrap_or(last);
     line.drain(..first);
     if let Some(segment) = line.first_mut().filter(|segment| !segment.is_drawing()) {
-        let trimmed = segment.text.trim_start_matches(' ').to_string();
-        if trimmed.len() < segment.text.len() {
-            segment.text = trimmed;
-            segment.cut_from_start();
+        let spaces = segment.text.len() - segment.text.trim_start_matches(' ').len();
+        if spaces > 0 {
+            segment.cut_start(spaces);
         }
     }
     if let Some(segment) = line.last_mut().filter(|segment| !segment.is_drawing()) {

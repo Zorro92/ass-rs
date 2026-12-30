@@ -129,7 +129,7 @@ impl super::super::SoftwarePipeline {
             .rev()
         {
             let (run, end) = row.ends[start - 1];
-            runs[run].text.insert(end, '\n');
+            runs[run].break_line(end);
         }
         Ok(())
     }
