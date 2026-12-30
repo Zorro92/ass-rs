@@ -10,7 +10,7 @@ use std::rc::Rc;
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
 use crate::pipeline::outline::PlacedOutline;
-use crate::pipeline::shaping::{shape_text_cached, ShapeStyle, ShapedText};
+use crate::pipeline::shaping::{shape_text_cached, RunText, ShapeStyle, ShapedText};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::RenderError;
 
@@ -120,13 +120,11 @@ impl super::SoftwareBackend {
             language: data.language,
             spaced: data.spaced,
         };
-        shape_text_cached(
-            &data.text,
-            &data.font_family,
-            data.font_size,
-            style,
-            &self.fonts,
-        )
+        let text = RunText {
+            text: &data.text,
+            flow: data.flow.as_deref(),
+        };
+        shape_text_cached(text, &data.font_family, data.font_size, style, &self.fonts)
     }
 
     /// Where the run with its anchor at `anchor` goes, lined up by its first

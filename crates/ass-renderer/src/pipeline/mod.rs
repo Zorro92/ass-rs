@@ -208,6 +208,9 @@ pub struct TextData {
     pub kerning: bool,
     /// The two-letter code of the script's `Language` header, if it has one.
     pub language: Option<[u8; 2]>,
+    /// The place of the text in its event, when the direction of the text is
+    /// worked out over the whole event (`Encoding` -1).
+    pub flow: Option<Box<shaping::TextFlow>>,
     /// Whether the border covers the area under the fill. When `false`, the
     /// fill's coverage is cut out of the border so a translucent or fading fill
     /// shows what is behind the text rather than the border, as in libass.
@@ -247,6 +250,7 @@ impl TextData {
             spaced: false,
             kerning: false,
             language: None,
+            flow: None,
             border_under_fill: true,
             shadow_under_fill: true,
             drawing: Some(Box::new(shape)),

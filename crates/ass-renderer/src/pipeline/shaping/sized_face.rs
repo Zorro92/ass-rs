@@ -1,7 +1,7 @@
 //! A face scaled to an ASS font size, and shaping one run with it.
 
 #[cfg(feature = "nostd")]
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 use core::ops::Range;
 
@@ -17,16 +17,18 @@ use super::joiners::joiners_around;
 use super::legacy_layout::{legacy_units, GlyphUnits};
 use super::script_language::run_language;
 use super::vertical::{turns, vertical_advance};
-use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle};
+use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle, TextFlow};
 
 /// What the runs of a text are shaped with, whichever face they use.
-pub(super) struct RunFeatures {
+pub(super) struct RunFeatures<'a> {
     /// The font features to turn on or off.
     pub(super) features: Vec<Feature>,
     /// Whether the font is an `@` font, whose glyphs are turned.
     pub(super) vertical: bool,
     /// The language that the script's header names.
     pub(super) language: Option<[u8; 2]>,
+    /// What is around the text, if it counts.
+    pub(super) flow: Option<&'a TextFlow>,
 }
 
 /// A part of a text that is shaped as one.
@@ -158,10 +160,13 @@ impl<'a> SizedFace<'a> {
     /// shaped by rustybuzz in its direction and script.
     fn harfbuzz_run(&self, text: &str, piece: &TextPiece, with: &RunFeatures) -> Vec<GlyphUnits> {
         let mut buffer = UnicodeBuffer::new();
-        let [before, after] = joiners_around(text, &piece.range);
-        buffer.set_pre_context(before);
+        let [before, after] = match with.flow {
+            Some(flow) => flow.around(text, &piece.range),
+            None => joiners_around(text, &piece.range).map(String::from),
+        };
+        buffer.set_pre_context(&before);
         buffer.push_str(&text[piece.range.clone()]);
-        buffer.set_post_context(after);
+        buffer.set_post_context(&after);
         buffer.set_direction(piece.direction);
         if let Some(script) = piece.script {
             buffer.set_script(script);
@@ -205,6 +210,7 @@ mod tests {
             features: Vec::new(),
             vertical: false,
             language: None,
+            flow: None,
         };
         let piece = TextPiece {
             range: 7..7 + text.len(),

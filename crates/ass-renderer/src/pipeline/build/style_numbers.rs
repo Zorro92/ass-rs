@@ -45,6 +45,11 @@ impl OwnedStyle {
         parse_int_header(self.border_style.trim())
     }
 
+    /// The character set the style is for, of which only -1 has a meaning.
+    pub(super) fn encoding(&self) -> i32 {
+        parse_int_header(self.encoding.trim())
+    }
+
     /// The place on the numpad (1 to 9) that `Alignment` stands for. Larger
     /// numbers go on with its columns in the top row.
     pub(super) fn numpad_alignment(&self) -> u8 {

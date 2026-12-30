@@ -21,6 +21,7 @@ mod border;
 mod clip;
 mod colors;
 mod defaults;
+mod directions;
 mod effects;
 mod event_room;
 mod italic_end;
@@ -40,6 +41,7 @@ mod wrap;
 
 use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
+use directions::{cut_directions, order_line, AUTOMATIC};
 use event_room::event_room;
 use italic_end::mark_italic_ends;
 use karaoke::karaoke_effect;
@@ -94,6 +96,8 @@ impl super::SoftwarePipeline {
         let shadow_box = ShadowBox::of_event(&end.tags, end_style, &defaults, &scales);
         let position = script_position(event_tags, event, time);
         let is_pinned = event_tags.is_pinned();
+        let encoding = end.tags.formatting.encoding;
+        let is_flowing = encoding.unwrap_or_else(|| end_style.encoding()) == AUTOMATIC;
 
         let transition = self.event_transition(event, time, context);
         let event_wrap_style = segments[0]
@@ -114,6 +118,9 @@ impl super::SoftwarePipeline {
         segments.retain(|segment| !segment.text.is_empty());
 
         let mut segments = join_runs(segments, style, &reset_styles, &defaults);
+        if is_flowing {
+            segments = cut_directions(segments);
+        }
         mark_italic_ends(&mut segments, &defaults);
 
         // The room between the margins.
@@ -126,6 +133,9 @@ impl super::SoftwarePipeline {
 
         let mut logical_lines = split_into_logical_lines(segments);
         logical_lines.iter_mut().for_each(trim_spaces);
+        if is_flowing {
+            logical_lines.iter_mut().for_each(order_line);
+        }
 
         let mut measures: Vec<LineMeasure> = logical_lines
             .iter()
@@ -223,6 +233,7 @@ impl super::SoftwarePipeline {
                     language: defaults.language,
                     border_under_fill: colors.border_under_fill,
                     shadow_under_fill: colors.shadow_under_fill,
+                    flow: segment.flow.clone().map(Box::new),
                     drawing: drawing.map(Box::new),
                     boxes: None,
                 };

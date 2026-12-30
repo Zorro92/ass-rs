@@ -4,7 +4,7 @@
 
 use super::types::TextDefaults;
 use crate::pipeline::font_set::FontSet;
-use crate::pipeline::shaping::{shape_text_cached, GlyphSize, ShapeStyle, ShapedText};
+use crate::pipeline::shaping::{shape_text_cached, GlyphSize, RunText, ShapeStyle, ShapedText};
 use crate::pipeline::tag_processor::ProcessedTags;
 use crate::pipeline::text_segmenter::TextSegment;
 use crate::utils::{to_64ths, RenderError};
@@ -55,7 +55,11 @@ impl<'a> RunFont<'a> {
     }
 
     /// Shape `text` with this font.
-    pub(super) fn shape(&self, text: &str, fonts: &FontSet) -> Result<ShapedText, RenderError> {
+    pub(super) fn shape<'t>(
+        &self,
+        text: impl Into<RunText<'t>>,
+        fonts: &FontSet,
+    ) -> Result<ShapedText, RenderError> {
         shape_text_cached(text, self.family, self.size, self.style, fonts)
     }
 
@@ -66,7 +70,11 @@ impl<'a> RunFont<'a> {
         run: &TextSegment,
         fonts: &FontSet,
     ) -> Result<ShapedText, RenderError> {
-        let mut shaped = self.shape(&run.text, fonts)?;
+        let text = RunText {
+            text: &run.text,
+            flow: run.flow.as_ref(),
+        };
+        let mut shaped = self.shape(text, fonts)?;
         if run.ends_italics {
             shaped.make_room_for_last_letter(&run.text, self.spacing);
         }

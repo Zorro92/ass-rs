@@ -1,0 +1,132 @@
+//! `Encoding: -1` and `\fe-1` work out the reading direction over the whole
+//! text of an event, as libass does for text that was not written for `VSFilter`.
+#![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
+
+use ass_core::parser::Script;
+use ass_renderer::backends::BackendType;
+use ass_renderer::renderer::{RenderContext, Renderer};
+
+const W: usize = 640;
+
+/// Render `text` in 40 px Arial from the corner of the frame, in a style with this
+/// `encoding`. The style `Auto` has the encoding -1 and `Plain` the encoding 1.
+fn render(encoding: &str, text: &str) -> Vec<u8> {
+    let style = |name: &str, encoding: &str| {
+        format!("Style: {name},Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,{encoding}\n")
+    };
+    let styles = [
+        style("Default", encoding),
+        style("Auto", "-1"),
+        style("Plain", "1"),
+    ];
+    let script = format!(
+        "[Script Info]\nPlayResX: 640\nPlayResY: 360\nWrapStyle: 1\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n{}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n",
+        styles.concat()
+    );
+    let script = Script::parse(&script).expect("parse");
+    let mut renderer =
+        Renderer::new(BackendType::Software, RenderContext::new(640, 360)).expect("renderer");
+    let frame = renderer.render_frame(&script, 100).expect("render");
+    frame.data().to_vec()
+}
+
+fn auto(text: &str) -> Vec<u8> {
+    render("-1", text)
+}
+
+/// Whether the letters of both frames are at the same places, but for the eighth
+/// of a pixel that a run can be off with another letter first in its text.
+fn is_alike(a: &[u8], b: &[u8]) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 48)
+}
+
+/// The columns that pixels of the `colour` start and end in, in the rows given.
+fn columns(frame: &[u8], colour: [u8; 3], rows: core::ops::Range<usize>) -> (usize, usize) {
+    let pixels = frame.chunks_exact(4).enumerate();
+    let hits: Vec<usize> = pixels
+        .filter(|(at, pixel)| rows.contains(&(at / W)) && pixel[..3] == colour)
+        .map(|(at, _)| at % W)
+        .collect();
+    let first = *hits.iter().min().expect("pixels");
+    (first, *hits.iter().max().expect("pixels"))
+}
+
+const RED: [u8; 3] = [255, 0, 0];
+const GREEN: [u8; 3] = [0, 255, 0];
+const BLUE: [u8; 3] = [0, 0, 255];
+const ALL_ROWS: core::ops::Range<usize> = 0..360;
+
+#[test]
+fn a_hebrew_sentence_ends_on_the_left() {
+    let frame = auto("שלום עולם.");
+    assert!(is_alike(&frame, &render("1", ".שלום עולם")));
+    assert!(!is_alike(&frame, &render("1", "שלום עולם.")));
+}
+
+#[test]
+fn the_first_letter_decides() {
+    for text in ["Hello שלום.", "12:30.", "... world"] {
+        assert!(is_alike(&auto(text), &render("1", text)), "{text}");
+    }
+    assert!(is_alike(&auto("- שלום"), &render("1", "שלום -")));
+}
+
+#[test]
+fn every_paragraph_has_a_direction_of_its_own() {
+    let frame = auto(r"שלום!\NHello!");
+    assert!(is_alike(&frame, &render("1", r"!שלום\NHello!")));
+}
+
+#[test]
+fn style_runs_are_put_in_the_order_of_the_line() {
+    let frame = auto(r"{\c&H0000FF&}שלום {\c&H00FF00&}עולם {\c&HFF0000&}Hello");
+    let [red, green, blue] = [RED, GREEN, BLUE].map(|colour| columns(&frame, colour, ALL_ROWS));
+    assert!(
+        blue.1 < green.0 && green.1 < red.0,
+        "{blue:?} {green:?} {red:?}"
+    );
+    let plain = render("1", r"{\c&H0000FF&}שלום {\c&H00FF00&}עולם");
+    let [red, green] = [RED, GREEN].map(|colour| columns(&plain, colour, ALL_ROWS));
+    assert!(red.1 < green.0, "{red:?} {green:?}");
+}
+
+#[test]
+fn every_line_is_ordered_once_it_is_broken() {
+    let word = "שלום שלום שלום שלום שלום ";
+    let text = format!(r"{{\c&H0000FF&}}{word}{{\c&H00FF00&}}{word}{{\c&HFF0000&}}Hello");
+    let frame = auto(&text);
+    let first = [RED, GREEN].map(|colour| columns(&frame, colour, 0..40));
+    assert!(first[1].1 < first[0].0, "{first:?}");
+    let second = [GREEN, BLUE].map(|colour| columns(&frame, colour, 50..90));
+    assert!(second[1].1 < second[0].0, "{second:?}");
+}
+
+#[test]
+fn drawings_have_a_place_in_the_order() {
+    let square = r"{\p1\c&H0000FF&}m 0 0 l 30 0 30 30 0 30{\p0\c&H00FF00&}";
+    let frame = auto(&format!("שלום {square} עולם"));
+    let [drawing, last] = [RED, GREEN].map(|colour| columns(&frame, colour, ALL_ROWS));
+    assert!(last.1 < drawing.0, "{last:?} {drawing:?}");
+}
+
+#[test]
+fn the_last_encoding_of_the_event_counts() {
+    let auto_text = auto("שלום!");
+    let plain_text = render("1", "שלום!");
+    for (encoding, tags, is_auto) in [
+        ("1", r"{\fe-1}", true),
+        ("-1", r"{\fe1}", false),
+        ("1", r"{\fe-1\fe1}", false),
+        ("-1", r"{\fe1\fe}", true),
+        ("1", r"{\rAuto}", true),
+        ("-1", r"{\rPlain}", false),
+        ("-1", r"{\rPlain\fe-1}", true),
+        ("1", r"{\rAuto\fe1\fe}", true),
+        ("-1", r"{\t(\fe1)}", false),
+    ] {
+        for text in [format!("{tags}שלום!"), format!("שלום!{tags}")] {
+            let expected = if is_auto { &auto_text } else { &plain_text };
+            assert!(&render(encoding, &text) == expected, "{encoding} {text}");
+        }
+    }
+}

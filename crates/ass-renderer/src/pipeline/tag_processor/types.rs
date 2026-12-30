@@ -103,6 +103,7 @@ pub struct FormattingOverrides {
     pub margin_r: Option<f64>,
     pub margin_v: Option<f64>,
     pub wrap_style: Option<u8>, // \q
+    pub encoding: Option<i32>,  // \fe
 }
 
 #[derive(Debug, Clone)]

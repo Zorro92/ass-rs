@@ -7,6 +7,7 @@ use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::String, vec::Vec};
 
+use super::shaping::TextFlow;
 use super::tag_processor::{KaraokeData, ProcessedTags, TagContext, TagReader};
 
 /// A text segment with its own formatting
@@ -26,6 +27,9 @@ pub struct TextSegment {
     /// Where in `text` a fade starts and its alpha. As in libass, the text
     /// on the same line still looks like the start of the segment.
     pub later_fade: Option<(usize, i32)>,
+    /// The place of `text` in the event's text, when the direction is worked
+    /// out over all of it.
+    pub flow: Option<TextFlow>,
 }
 
 impl TextSegment {
@@ -47,6 +51,24 @@ impl TextSegment {
                 self.later_fade = Some((at - len, fade));
             }
         }
+    }
+
+    /// Cut the run in two at the byte `at` of its text and return the second
+    /// part, which goes on with what the first one is at on its last line.
+    pub(crate) fn split_off(&mut self, at: usize) -> Self {
+        let mut rest = self.clone();
+        let line_start = self.text[..at].rfind('\n').map_or(0, |end| end + 1);
+        if line_start > 0 {
+            rest.cut_start(line_start);
+        }
+        let len = at - line_start;
+        rest.text.drain(..len);
+        if let Some((fade_start, _)) = &mut rest.later_fade {
+            *fade_start = fade_start.saturating_sub(len);
+        }
+        self.text.truncate(at);
+        self.later_fade = self.later_fade.filter(|&(start, _)| start < at);
+        rest
     }
 
     /// Start a new line at the byte `at` of the text.
@@ -114,6 +136,7 @@ pub fn segment_text_with_tags(
                         tags: reader.tags.clone(),
                         ends_italics: false,
                         later_fade: None,
+                        flow: None,
                     });
                     reader.tags.karaoke = None;
                 }
@@ -130,6 +153,7 @@ pub fn segment_text_with_tags(
                 tags: reader.tags.clone(),
                 ends_italics: false,
                 later_fade: None,
+                flow: None,
             });
             reader.tags.karaoke = None;
             pos = end;
@@ -151,6 +175,7 @@ pub fn segment_text_with_tags(
             tags: last_tags.clone(),
             ends_italics: false,
             later_fade: None,
+            flow: None,
         });
     }
 
@@ -193,4 +218,62 @@ fn push_next_char(text: &str, soft_breaks: bool, out: &mut String) -> usize {
     };
     out.push(escaped);
     2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{segment_text_with_tags, TagContext, TextSegment};
+
+    fn run(text: &str, later_fade: Option<(usize, i32)>) -> TextSegment {
+        let segments = segment_text_with_tags(r"{\k50}a", &TagContext::default(), false);
+        TextSegment {
+            text: text.into(),
+            later_fade,
+            ..segments[0].clone()
+        }
+    }
+
+    /// The text of a part, how far it is faded, where a fade starts in it and
+    /// whether it belongs to the karaoke syllable of the run.
+    fn state(part: &TextSegment) -> (&str, Option<i32>, Option<(usize, i32)>, bool) {
+        let karaoke = part
+            .tags
+            .karaoke
+            .is_some_and(|karaoke| karaoke.duration_ms > 0);
+        (&part.text, part.tags.fade, part.later_fade, karaoke)
+    }
+
+    #[test]
+    fn a_run_goes_on_after_a_cut_in_its_line() {
+        let mut start = run("abcd", None);
+        let end = start.split_off(3);
+        assert_eq!(state(&start), ("abc", None, None, true));
+        assert_eq!(state(&end), ("d", None, None, true));
+    }
+
+    #[test]
+    fn a_later_fade_stays_where_it_is() {
+        let parts = |fade: usize| {
+            let mut start = run("abcd", Some((fade, 9)));
+            let end = start.split_off(2);
+            [start.later_fade, end.later_fade]
+        };
+        assert_eq!(parts(1), [Some((1, 9)), Some((0, 9))]);
+        assert_eq!(parts(2), [None, Some((0, 9))]);
+        assert_eq!(parts(3), [None, Some((1, 9))]);
+    }
+
+    #[test]
+    fn a_part_on_a_later_line_is_like_the_start_of_that_line() {
+        let parts = |fade: usize| {
+            let mut start = run("a\nbcd", Some((fade, 9)));
+            let end = start.split_off(3);
+            (start, end)
+        };
+        let (start, end) = parts(1);
+        assert_eq!(state(&start), ("a\nb", None, Some((1, 9)), true));
+        assert_eq!(state(&end), ("cd", Some(9), None, false));
+        let (_, end) = parts(4);
+        assert_eq!(state(&end), ("cd", None, Some((1, 9)), false));
+    }
 }

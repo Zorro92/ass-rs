@@ -32,6 +32,7 @@ impl TagReader<'_> {
                 let valid = style.and_then(Result::ok).filter(|&style| style <= 3);
                 tags.formatting.wrap_style = Some(valid.unwrap_or(context.wrap_style));
             }
+            "fe" => tags.formatting.encoding = tag.value().map(c_atoi),
             _ => {}
         }
     }

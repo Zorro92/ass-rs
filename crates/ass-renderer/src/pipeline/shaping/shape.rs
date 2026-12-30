@@ -15,10 +15,10 @@ use super::face_runs::face_runs;
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char};
 use super::ink::ink_extents;
-use super::script_runs::script_runs;
+use super::script_runs::{script_runs, script_runs_from};
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::vertical::is_vertical_family;
-use super::{GlyphSize, ShapeStyle, ShapedText};
+use super::{GlyphSize, RunText, ShapeStyle, ShapedText, TextFlow};
 
 /// Shape text into glyphs
 pub fn shape_text(
@@ -36,8 +36,8 @@ pub fn shape_text(
 /// Avoids re-shaping the same run within a frame — the pipeline shapes for layout
 /// and the backend re-shapes for rasterization — and across frames for content
 /// whose glyphs do not change (e.g. transform-animated or karaoke text).
-pub fn shape_text_cached(
-    text: &str,
+pub fn shape_text_cached<'t>(
+    text: impl Into<RunText<'t>>,
     font_family: &str,
     size: impl Into<GlyphSize>,
     style: ShapeStyle,
@@ -47,15 +47,16 @@ pub fn shape_text_cached(
     {
         use ahash::AHashMap;
         use std::cell::RefCell;
-        // (font set, text, font family, font size bits, style)
-        type ShapeCacheKey = (u64, String, String, [u64; 2], ShapeStyle);
+        // (font set, text, what is around it, font family, font size bits, style)
+        type ShapeCacheKey = (u64, String, Option<TextFlow>, String, [u64; 2], ShapeStyle);
         thread_local! {
             static CACHE: RefCell<AHashMap<ShapeCacheKey, ShapedText>> = RefCell::new(AHashMap::new());
         }
-        let size = size.into();
+        let (text, size) = (text.into(), size.into());
         let key = (
             fonts.id(),
-            text.to_string(),
+            text.text.to_string(),
+            text.flow.cloned(),
             font_family.to_string(),
             size.key(),
             style,
@@ -86,18 +87,21 @@ pub fn shape_text_cached(
 /// Each character is drawn from the first font that has it, as libass picks
 /// fonts: the requested family, then the default family, then a system
 /// fallback font. Runs of one face and script are shaped together, in bidi
-/// display order.
+/// display order. A piece of a text whose direction was worked out as a whole
+/// is in one direction, and letter spacing doesn't take its letters apart.
 /// A family starting with `@` lays its glyphs out for vertical text (see
 /// `vertical`).
-pub fn shape_text_with_style(
-    text: &str,
+pub fn shape_text_with_style<'t>(
+    text: impl Into<RunText<'t>>,
     font_family: &str,
     size: impl Into<GlyphSize>,
     style: ShapeStyle,
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
+    let RunText { text, flow } = text.into();
     let size = size.into();
     let ShapeStyle { weight, italic, .. } = style;
+    let is_apart = style.spaced && flow.is_none();
     let font_database = fonts.database();
     let primary = LoadedFace::load(
         font_database,
@@ -108,7 +112,7 @@ pub fn shape_text_with_style(
         let charmap = Charmap::of(&face);
         face_runs(
             text,
-            style.spaced,
+            is_apart,
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
             |id, ch| LoadedFace::load(font_database, id).is_ok_and(|face| face.has(ch)),
@@ -128,14 +132,22 @@ pub fn shape_text_with_style(
 
     let vertical = is_vertical_family(font_family);
     let with = RunFeatures {
-        features: style.features(vertical),
+        features: style.features(vertical, is_apart),
         vertical,
         language: style.language,
+        flow,
     };
-    let scripts = script_runs(text);
+    let scripts = match flow {
+        Some(flow) => script_runs_from(text, flow.script()),
+        None => script_runs(text),
+    };
     let mut glyphs = Vec::new();
     let mut cursor = (0.0, 0.0);
-    for (range, direction) in directional_runs(text, style.spaced) {
+    let directions = match flow {
+        Some(flow) => vec![(0..text.len(), flow.direction())],
+        None => directional_runs(text, is_apart),
+    };
+    for (range, direction) in directions {
         let mut pieces = Vec::new();
         for script in &scripts {
             let Some(range) = overlap(&range, &script.range) else {

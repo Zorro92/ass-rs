@@ -5,7 +5,7 @@ mod arabic_charset;
 mod arabic_forms;
 mod arabic_joining;
 mod arabic_pua;
-mod bidi;
+pub(crate) mod bidi;
 mod charmap;
 mod embolden;
 mod encodings;
@@ -34,6 +34,7 @@ mod source;
 mod synthetic_style;
 #[cfg(test)]
 mod test_font;
+mod text_flow;
 mod text_lines;
 mod vertical;
 
@@ -46,6 +47,8 @@ pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
 pub use shape_style::ShapeStyle;
 pub(crate) use shape_style::{BOLD, REGULAR};
 pub use synthetic_style::SyntheticStyle;
+pub(crate) use text_flow::EventText;
+pub use text_flow::{RunText, TextFlow};
 pub use text_lines::TextLines;
 
 #[cfg(feature = "nostd")]

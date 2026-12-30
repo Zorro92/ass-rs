@@ -43,8 +43,7 @@ pub(super) struct OwnedStyle {
     pub(super) margin_l: String,
     pub(super) margin_r: String,
     pub(super) margin_v: String,
-    #[allow(dead_code)] // Text encoding specification - stored for completeness
-    encoding: String,
+    pub(super) encoding: String,
 }
 
 impl OwnedStyle {

@@ -16,7 +16,8 @@ use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::{be_blur, blur};
 use crate::pipeline::drawing::DrawingShape;
 use crate::pipeline::outline::{OutlineKey, PlacedOutline};
-use crate::pipeline::{shaping::TextLines, TextData};
+use crate::pipeline::shaping::{TextFlow, TextLines};
+use crate::pipeline::TextData;
 
 use super::effects::RunEffects;
 use super::glyph_mask::GlyphShape;
@@ -39,6 +40,7 @@ pub(super) struct RunKey {
     spaced: bool,
     kerning: bool,
     language: Option<[u8; 2]>,
+    flow: Option<Box<TextFlow>>,
     weight: u16,
     italic: bool,
     lines: TextLines,
@@ -73,6 +75,7 @@ impl RunKey {
             spaced: data.spaced,
             kerning: data.kerning,
             language: data.language,
+            flow: data.flow.clone(),
             weight: run.weight,
             italic: run.italic,
             lines: data.lines(),

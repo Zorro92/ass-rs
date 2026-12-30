@@ -24,12 +24,36 @@ pub(super) struct ScriptRun {
 /// the start of the text to the one after them, as libass's
 /// `ass_shaper_determine_script` has it.
 pub(super) fn script_runs(text: &str) -> Vec<ScriptRun> {
-    let mut chars: Vec<(usize, Script)> = text
-        .char_indices()
-        .map(|(start, ch)| (start, ch.script()))
-        .collect();
+    runs_of(text, scripts_of(text))
+}
+
+/// Split `text`, a part of a longer one in which its first character has the
+/// script `first`, as [`script_runs`] does.
+pub(super) fn script_runs_from(text: &str, first: Script) -> Vec<ScriptRun> {
+    let mut chars = own_scripts(text);
+    if let Some((_, script)) = chars.first_mut() {
+        *script = first;
+    }
+    inherit(chars.iter_mut().map(|(_, script)| script));
+    runs_of(text, chars)
+}
+
+/// Where the characters of `text` start and the scripts they belong to.
+pub(super) fn scripts_of(text: &str) -> Vec<(usize, Script)> {
+    let mut chars = own_scripts(text);
     inherit(chars.iter_mut().map(|(_, script)| script));
     inherit(chars.iter_mut().rev().map(|(_, script)| script));
+    chars
+}
+
+/// Where the characters of `text` start and the scripts Unicode gives them.
+fn own_scripts(text: &str) -> Vec<(usize, Script)> {
+    let chars = text.char_indices();
+    chars.map(|(start, ch)| (start, ch.script())).collect()
+}
+
+/// The runs of `text`, whose characters start and belong as `chars` says.
+fn runs_of(text: &str, chars: Vec<(usize, Script)>) -> Vec<ScriptRun> {
     let mut end = text.len();
     let mut runs: Vec<ScriptRun> = chars
         .chunk_by(|a, b| a.1 == b.1)

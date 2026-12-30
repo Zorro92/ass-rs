@@ -65,7 +65,7 @@ impl Row {
             let (left, right) = match own.first() {
                 Some(glyph) => glyph_edges(glyph, lined),
                 None => font
-                    .shape(ch.encode_utf8(&mut [0; 4]), fonts)?
+                    .shape(&*ch.encode_utf8(&mut [0; 4]), fonts)?
                     .glyphs
                     .first()
                     .map_or((0.0, 0.0), |glyph| glyph_edges(glyph, lined)),

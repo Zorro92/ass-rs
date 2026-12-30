@@ -46,6 +46,7 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
                         tags: segment.tags.clone(),
                         ends_italics: false,
                         later_fade: None,
+                        flow: None,
                     });
                 }
                 logical_lines.push(core::mem::take(&mut current_line_segments));
