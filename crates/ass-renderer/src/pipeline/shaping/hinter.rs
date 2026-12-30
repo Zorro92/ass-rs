@@ -14,7 +14,8 @@
 
 #[cfg(feature = "hinting")]
 use {
-    super::{resized_font::with_em, shaping_fonts::StyledFont, still_style::still},
+    super::resized_font::{with_em, FontTables},
+    super::{shaping_fonts::StyledFont, still_style::still, style_scales::StyleScales},
     ahash::AHashMap,
     fontdb::ID as FontId,
     skrifa::{font::Font, DrawMemory, HintOptions, PathSink, ScalerFont},
@@ -59,12 +60,41 @@ impl Hinters {
         scale: HintedAdvances,
         glyph: GlyphId,
     ) -> Option<HintedGlyph> {
+        self.with(face, ttf, scale, |hinter| hinter.hinted(glyph))
+    }
+
+    /// Ask the hinter of `face`, made now if there is none yet.
+    #[cfg(feature = "hinting")]
+    fn with<T>(
+        &self,
+        face: &LoadedFace,
+        ttf: &Face<'_>,
+        scale: HintedAdvances,
+        ask: impl FnOnce(&mut Hinter) -> Option<T>,
+    ) -> Option<T> {
         let mut hinters = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        hinters
+        let hinter = hinters
             .entry(face.id)
-            .or_insert_with(|| Hinter::new(face, ttf, scale.factor()))
-            .as_mut()?
-            .hinted(glyph)
+            .or_insert_with(|| Hinter::new(face, ttf, scale.factor()));
+        ask(hinter.as_mut()?)
+    }
+
+    /// How many 65536ths of a 64th of a pixel the auto-hinter makes a font unit
+    /// of `glyph` high. The rest is as for [`Self::hinted`].
+    #[cfg(feature = "hinting")]
+    pub(super) fn height_scale(
+        &self,
+        face: &LoadedFace,
+        ttf: &Face<'_>,
+        scale: HintedAdvances,
+        glyph: GlyphId,
+    ) -> Option<i64> {
+        self.with(face, ttf, scale, |hinter| {
+            let scales = hinter.scales.get_or_insert_with(|| {
+                StyleScales::new(&hinter.tables, ttf.units_per_em(), scale.factor())
+            });
+            scales.as_ref()?.of(glyph)
+        })
     }
 
     /// Nothing, without the feature `hinting`.
@@ -78,14 +108,30 @@ impl Hinters {
     ) -> Option<HintedGlyph> {
         None
     }
+
+    /// Nothing, without the feature `hinting`.
+    #[cfg(not(feature = "hinting"))]
+    pub(super) fn height_scale(
+        &self,
+        _: &LoadedFace,
+        _: &Face<'_>,
+        _: HintedAdvances,
+        _: GlyphId,
+    ) -> Option<i64> {
+        None
+    }
 }
 
 /// The hinter for a face at one size.
 #[cfg(feature = "hinting")]
 struct Hinter {
     font: ScalerFont,
+    /// The tables of the font.
+    tables: FontTables,
     /// The glyphs hinted so far.
     glyphs: AHashMap<GlyphId, Option<HintedGlyph>>,
+    /// What the auto-hinter scales glyphs by, once it was needed.
+    scales: Option<Option<StyleScales>>,
 }
 
 #[cfg(feature = "hinting")]
@@ -103,14 +149,19 @@ impl Hinter {
             (HintOptions::interpreter(), EM_RANGE)
         };
         let em = SizedEm::closest(ttf.units_per_em().into(), factor, range);
-        let tables = with_em(face, ttf, u16::try_from(em.units).ok()?)?;
+        let mut tables = with_em(face, ttf, u16::try_from(em.units).ok()?)?;
         let (_, index) = face.file();
-        let font = StyledFont::new(Font::new(Arc::clone(&tables), 0)?, index);
-        let still = is_auto_hinted.then(|| still(&font, tables)).flatten();
-        let font = still.unwrap_or(font.rules);
+        let mut font = StyledFont::new(Font::new(Arc::clone(&tables), 0)?, index);
+        let still = is_auto_hinted.then(|| still(&font, Arc::clone(&tables)));
+        if let Some(still) = still.flatten() {
+            font.rules = Font::new(Arc::clone(&still), 0)?;
+            tables = still;
+        }
         Some(Self {
-            font: ScalerFont::hinted(font, em.height as f32 / 64.0, options),
+            font: ScalerFont::hinted(font.rules, em.height as f32 / 64.0, options),
+            tables,
             glyphs: AHashMap::new(),
+            scales: None,
         })
     }
 

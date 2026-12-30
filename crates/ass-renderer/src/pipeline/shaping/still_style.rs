@@ -11,16 +11,16 @@ use std::sync::Arc;
 use read_fonts::tables::glyf::outline::{Outline, Unscaled};
 use read_fonts::types::GlyphId;
 use read_fonts::TableProvider;
-use skrifa::font::{Blob, Font};
+use skrifa::font::Blob;
 use skrifa::Tag;
 
 use super::font_outline::load;
 use super::resized_font::FontTables;
 use super::shaping_fonts::StyledFont;
 
-/// `font`, which has these `tables`, as one without styles, or `None` if it is in
-/// no named style, is no TrueType font or has a broken glyph.
-pub(super) fn still(font: &StyledFont, tables: FontTables) -> Option<Font> {
+/// The tables of `font`, which has these ones, as a font without styles, or
+/// `None` if it is in no named style, is no TrueType font or has a broken glyph.
+pub(super) fn still(font: &StyledFont, tables: FontTables) -> Option<FontTables> {
     font.place.as_ref()?;
     font.rules.tables().glyf().ok()?;
     let count = u16::try_from(font.rules.num_glyphs()).ok()?;
@@ -42,11 +42,10 @@ pub(super) fn still(font: &StyledFont, tables: FontTables) -> Option<Font> {
         (Tag::new(b"loca"), Blob::from(glyphs.places)),
         (Tag::new(b"glyf"), Blob::from(glyphs.outlines)),
     ];
-    let tables: FontTables = Arc::new(move |tag| {
+    Some(Arc::new(move |tag| {
         let own = own.iter().find(|(other, _)| *other == tag);
         own.map_or_else(|| tables(tag), |(_, table)| Some(table.clone()))
-    });
-    Font::new(tables, 0)
+    }))
 }
 
 /// The word in the table `head` that says whether the places of glyphs are long
@@ -137,6 +136,7 @@ mod tests {
         };
         let styled = StyledFont::read(font, 1 << 16).expect("font");
         let still = still(&styled, tables).expect("still font");
+        let still = Font::new(still, 0).expect("font");
         [styled, StyledFont::new(still, 0)]
     }
 

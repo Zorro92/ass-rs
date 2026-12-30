@@ -82,6 +82,13 @@ impl HintedAdvances {
             .map_or_else(|| i64::from(own), |factor| (scale(own, factor) + 32) & !63)
     }
 
+    /// The same for a glyph that is `own` units high and that the auto-hinter
+    /// scales by `hinted` 65536ths of a 64th of a pixel for a unit, if it does.
+    pub(super) fn whole_height(self, own: i32, hinted: Option<i64>) -> i64 {
+        let advance = self.advance.and(hinted).or(self.advance);
+        Self { advance, ..self }.whole(own)
+    }
+
     /// The pixels that a glyph from `low` to `high` units lies in, as 64ths of a
     /// pixel at the shaping size.
     pub(super) fn covered(self, (low, high): (i16, i16)) -> [i64; 2] {
@@ -175,6 +182,16 @@ mod tests {
         assert_eq!(advances.whole(1479), 165 * 64);
         assert_eq!(advances.whole(1139), 127 * 64);
         assert_eq!(factors(1000, 1250, false).whole(600), 123 * 64);
+    }
+
+    #[test]
+    fn heights_are_scaled_before_they_are_rounded() {
+        let advances = factors(1000, 1000, false);
+        let larger = advances.exact * 1003 / 1000;
+        assert_eq!(advances.whole_height(1000, None), 256 * 64);
+        assert_eq!(advances.whole_height(1000, Some(larger)), 257 * 64);
+        let in_units = HintedAdvances::in_font_units();
+        assert_eq!(in_units.whole_height(1000, Some(larger)), 1000);
     }
 
     #[test]

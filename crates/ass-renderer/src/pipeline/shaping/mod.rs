@@ -46,6 +46,8 @@ mod source;
 #[cfg(feature = "hinting")]
 mod still_style;
 mod style_place;
+#[cfg(feature = "hinting")]
+mod style_scales;
 mod synthetic_style;
 #[cfg(test)]
 pub(crate) mod test_font;

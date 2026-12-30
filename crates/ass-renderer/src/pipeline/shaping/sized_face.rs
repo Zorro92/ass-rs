@@ -166,7 +166,8 @@ impl<'a> SizedFace<'a> {
     pub(super) fn advance(&self, glyph: GlyphId, turned: bool) -> i64 {
         if turned {
             let own = vertical_advance(&self.ttf, &self.font, glyph);
-            return self.advances.whole(own);
+            let scale = self.is_auto_hinted.then(|| self.height_scale(glyph));
+            return self.advances.whole_height(own, scale.flatten());
         }
         let hinted = self.is_auto_hinted.then(|| self.hinted(glyph)).flatten();
         hinted
@@ -178,6 +179,12 @@ impl<'a> SizedFace<'a> {
     fn hinted(&self, glyph: GlyphId) -> Option<HintedGlyph> {
         self.hinters?
             .hinted(self.face, &self.ttf, self.advances, glyph)
+    }
+
+    /// What the auto-hinter scales the height of `glyph` by.
+    fn height_scale(&self, glyph: GlyphId) -> Option<i64> {
+        self.hinters?
+            .height_scale(self.face, &self.ttf, self.advances, glyph)
     }
 
     /// The pixels that `glyph` lies in at the shaping size: the left, bottom,
@@ -390,6 +397,26 @@ mod tests {
         let size = GlyphSize::from(256.0);
         let face = SizedFace::new(&fonts, &loaded, size, ShapeStyle::default()).expect("size");
         assert_eq!(face.advance(GlyphId(1), false), 54 * 64);
+    }
+
+    /// The letters are 129.5 pixels high, which the auto-hinter makes 130. The
+    /// line of 256 pixels becomes 257 high along with them, as in FreeType.
+    #[cfg(feature = "hinting")]
+    #[test]
+    fn auto_hinted_letters_are_as_high_as_the_small_ones_make_them() {
+        let letters = "хпншезос中".chars().map(|ch| ch as u16);
+        let map: Vec<(u16, u16)> = letters.zip(1..).collect();
+        let mut boxes = [[20, 0, 120, 506]; 10];
+        boxes[0] = [0; 4];
+        let mut db = fontdb::Database::new();
+        db.load_font_data(build_with_boxes(10, &[(3, 1, &map)], NAMES, None, &boxes));
+        let id = db.faces().next().expect("face").id;
+        let fonts = FontSet::new(db);
+        let loaded = LoadedFace::load(&fonts, id).expect("load");
+        let size = GlyphSize::from(256.0);
+        let face = SizedFace::new(&fonts, &loaded, size, ShapeStyle::default()).expect("size");
+        let heights = [1, 8, 9].map(|glyph| face.advance(GlyphId(glyph), true));
+        assert_eq!(heights, [257 * 64, 257 * 64, 256 * 64]);
     }
 
     #[test]
