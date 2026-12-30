@@ -9,14 +9,16 @@ use fontdb::{Database as FontDatabase, ID};
 
 use super::instances::is_instance;
 
-/// Families tried first, in order: general sans fonts, then CJK, then symbol
-/// and emoji fonts with outlines.
+/// Families tried first, in order: general sans fonts, then Arabic, whose
+/// digits some symbol fonts have too, then CJK, then symbol and emoji fonts with
+/// outlines.
 const PREFERRED: &[&str] = &[
     "Noto Sans",
     "Segoe UI",
     "Arial",
     "Liberation Sans",
     "DejaVu Sans",
+    "Noto Sans Arabic",
     "Noto Sans CJK JP",
     "Noto Sans JP",
     "Yu Gothic",
@@ -81,7 +83,9 @@ mod tests {
     fn preferred_then_sans_then_the_rest() {
         let mut db = fontdb::Database::new();
         for name in [
+            "Symbola",
             "Zeta Serif",
+            "Noto Sans Arabic",
             "Beta",
             "Alpha Sans",
             "DejaVu Sans",
@@ -105,6 +109,8 @@ mod tests {
             [
                 "noto sans",
                 "DejaVu Sans",
+                "Noto Sans Arabic",
+                "Symbola",
                 "Alpha Sans",
                 "Beta",
                 "Zeta Serif"
