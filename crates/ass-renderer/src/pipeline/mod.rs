@@ -25,7 +25,7 @@ pub mod text_segmenter;
 pub mod validation;
 
 mod build;
-pub(crate) use build::is_transition_effect;
+pub(crate) use build::is_animated;
 pub use build::SoftwarePipeline;
 
 /// Pipeline trait for processing events
@@ -49,7 +49,8 @@ pub trait Pipeline: Send + Sync {
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError>;
 
-    /// Compute dirty regions for incremental rendering
+    /// The parts of the frame at `time` that differ from the one at
+    /// `previous_time`. The `events` are the ones that either of them shows.
     fn compute_dirty_regions(
         &self,
         events: &[&Event],

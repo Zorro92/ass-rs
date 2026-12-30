@@ -6,11 +6,11 @@ use alloc::{boxed::Box, format, vec::Vec};
 use std::{boxed::Box, vec::Vec};
 
 use crate::backends::coverage::{composite_bitmap, RenderBitmap};
-use crate::backends::{BackendFeature, BackendType, RenderBackend};
+use crate::backends::{BackendType, RenderBackend};
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline};
 use crate::renderer::RenderContext;
-use crate::utils::{DirtyRegion, RenderError};
+use crate::utils::RenderError;
 use tiny_skia::Pixmap;
 
 mod drawing_cache;
@@ -145,45 +145,6 @@ impl RenderBackend for SoftwareBackend {
     ) -> Result<Vec<RenderBitmap>, RenderError> {
         self.prepare(context)?;
         self.bitmaps(layers)
-    }
-
-    fn composite_layers_incremental(
-        &mut self,
-        layers: &[IntermediateLayer],
-        dirty_regions: &[DirtyRegion],
-        previous_frame: &[u8],
-        context: &RenderContext,
-    ) -> Result<Vec<u8>, RenderError> {
-        self.prepare(context)?;
-
-        // Seed from the previous frame, then redraw only the dirty regions.
-        if previous_frame.len() == self.pixmap.data().len() {
-            self.pixmap.data_mut().copy_from_slice(previous_frame);
-        } else {
-            self.pixmap.fill(tiny_skia::Color::TRANSPARENT);
-        }
-
-        // Only redraw dirty regions
-        for region in dirty_regions {
-            // TODO: Create clip mask for dirty region
-            // tiny_skia doesn't expose ClipMask publicly
-            let _ = region; // TODO: Apply clipping
-
-            // Composite layers within this region
-            let touched = |layer: &&IntermediateLayer| layer.intersects_region(region);
-            self.blend(layers.iter().filter(touched))?;
-        }
-
-        Ok(self.pixmap.data().to_vec())
-    }
-
-    fn supports_feature(&self, feature: BackendFeature) -> bool {
-        match feature {
-            BackendFeature::IncrementalRendering => true,
-            BackendFeature::HardwareAcceleration => false,
-            BackendFeature::ComputeShaders => false,
-            BackendFeature::AsyncRendering => false,
-        }
     }
 
     #[cfg(feature = "backend-metrics")]

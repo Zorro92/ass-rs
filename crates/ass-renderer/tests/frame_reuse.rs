@@ -73,6 +73,17 @@ fn a_moving_effect_is_redrawn() {
     }
 }
 
+/// There can be spaces before the name of a tag.
+#[test]
+fn a_moving_text_is_redrawn() {
+    for tag in ["\\move(0,0,640,0)", "\\ move(0,0,640,0)"] {
+        let script = SCRIPT.replace("Subtitle", &format!("{{{tag}}}Subtitle"));
+        let mut renderer = new_renderer((640, 360));
+        let first = render(&mut renderer, &script, 200);
+        assert!(first != render(&mut renderer, &script, 300), "{tag}");
+    }
+}
+
 #[test]
 fn a_new_frame_size_is_redrawn() {
     let mut renderer = new_renderer((640, 360));

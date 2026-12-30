@@ -9,6 +9,7 @@ use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::GlyphRenderer;
 use ahash::AHashMap;
 
+mod animated;
 mod drawing;
 mod margins;
 mod position;
@@ -19,9 +20,9 @@ mod style;
 mod style_numbers;
 mod text;
 mod transition;
+pub(crate) use animated::is_animated;
 use stacking::Stacking;
 use style::OwnedStyle;
-pub(crate) use transition::is_transition_effect;
 
 /// Software rendering pipeline with proper style inheritance
 pub struct SoftwarePipeline {

@@ -172,7 +172,9 @@ impl Renderer {
         self.backend.render_layers_to_bitmaps(&layers, &context)
     }
 
-    /// Render frame incrementally (dirty regions only)
+    /// Render the frame at `time` from `previous_frame`, which was drawn of the
+    /// same script with the same settings. It shares the pixels of that frame if
+    /// nothing has changed since.
     pub fn render_frame_incremental(
         &mut self,
         script: &Script,
@@ -180,14 +182,22 @@ impl Renderer {
         previous_frame: &Frame,
     ) -> Result<Frame, RenderError> {
         let time = time.into();
-        let active = self.event_selector.select_active(script, time)?;
-        let events = active.events;
-        let dirty_regions =
-            self.pipeline
-                .compute_dirty_regions(&events, time, previous_frame.time())?;
+        let size = (self.context.width(), self.context.height());
+        if (previous_frame.width(), previous_frame.height()) != size {
+            return self.render_frame(script, time);
+        }
+        self.update_playback_resolution(script);
+
+        let previous_time = previous_frame.time();
+        let before = self.event_selector.select_active(script, previous_time)?;
+        let events = self.event_selector.select_active(script, time)?.events;
+        let shown = [before.events.as_slice(), events.as_slice()].concat();
+        let dirty_regions = self
+            .pipeline
+            .compute_dirty_regions(&shown, time, previous_time)?;
 
         if dirty_regions.is_empty() {
-            return Ok(previous_frame.clone());
+            return Ok(previous_frame.with_timestamp(time));
         }
 
         let context = self.script_context(script);

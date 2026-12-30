@@ -85,7 +85,7 @@ impl Transition {
 }
 
 /// Whether an event's `effect` moves it with time.
-pub(crate) fn is_transition_effect(effect: &str) -> bool {
+pub(super) fn is_transition_effect(effect: &str) -> bool {
     Transition::parse(effect, 0.0, (1.0, 1.0)).is_some()
 }
 

@@ -9,6 +9,7 @@ use std::{string::ToString, vec::Vec};
 use ass_core::analysis::ScriptAnalysis;
 use ass_core::parser::{Event, Script};
 
+use super::animated::is_animated;
 use super::text::EventLayout;
 use super::transition::Transition;
 use super::OwnedStyle;
@@ -207,17 +208,12 @@ impl Pipeline for super::SoftwarePipeline {
         time: FrameTime,
         previous_time: FrameTime,
     ) -> Result<Vec<DirtyRegion>, RenderError> {
-        let mut regions = Vec::new();
-
-        for event in events {
+        let is_changed = |event: &&Event| {
             let times = EventTimes::of(event);
-            if times.contain(previous_time) != times.contain(time) {
-                // Event visibility changed, mark entire screen as dirty for now
-                regions.push(DirtyRegion::full_screen());
-                break;
-            }
-        }
-
-        Ok(regions)
+            let is_moving = time != previous_time && is_animated(event);
+            times.contain(previous_time) != times.contain(time) || is_moving
+        };
+        let region = events.iter().any(is_changed);
+        Ok(region.then(DirtyRegion::full_screen).into_iter().collect())
     }
 }

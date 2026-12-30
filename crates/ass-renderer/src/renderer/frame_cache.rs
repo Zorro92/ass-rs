@@ -6,7 +6,7 @@ use ahash::RandomState;
 use ass_core::parser::{Event, Script, Section};
 
 use super::{Frame, RenderContext};
-use crate::pipeline::is_transition_effect;
+use crate::pipeline::is_animated;
 use crate::utils::FrameTime;
 
 /// The last frame drawn, if the events on it stand still: the common case of
@@ -59,14 +59,4 @@ impl FrameCache {
     pub(super) fn store(&mut self, key: Option<u64>, frame: &Frame) {
         self.last = key.map(|key| (key, frame.clone()));
     }
-}
-
-/// Whether an event looks different from one moment to the next: it has a
-/// `\t`, `\move`, `\fad`, `\fade` or karaoke tag, or a `Banner` or `Scroll`
-/// effect.
-fn is_animated(event: &Event) -> bool {
-    ["\\t", "\\move", "\\fad", "\\k", "\\K"]
-        .iter()
-        .any(|tag| event.text.contains(tag))
-        || is_transition_effect(event.effect)
 }
