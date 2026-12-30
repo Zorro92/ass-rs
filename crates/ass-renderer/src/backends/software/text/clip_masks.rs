@@ -6,19 +6,16 @@ use std::sync::Arc;
 
 use crate::backends::coverage::clip::ShapeMask;
 use crate::pipeline::drawing::ClipShape;
+use crate::pipeline::outline::UNITS;
 use crate::utils::LimitedCache;
 
-use super::glyph_map::{GlyphMap, STEPS};
+use super::glyph_map::GlyphMap;
 use super::glyph_mask::{GlyphShape, Outlines};
 use super::matrix::Matrix;
 use super::step_map::StepMap;
 
 /// The memory that the masks may take: one can be as large as the frame.
 const MAX_BYTES: usize = 64 << 20;
-
-/// No drawing clips anything whose middle is this many steps from the corner
-/// of the frame.
-const MAX_PLACE: f64 = 1_000_000.0;
 
 /// An outline's number, the steps to its edges and to its middle, and the size
 /// of the frame it is rasterized for.
@@ -46,13 +43,10 @@ pub(super) fn clip_mask(
     };
     let outlines = Outlines::Glyph(Arc::clone(outline));
     let extent = outlines.extent()?;
-    let map = GlyphMap::new(&Matrix::scale(shape.scale, (0.0, 0.0)), extent)?;
-    let steps = map.steps()?;
-    let along = |middle: f64| {
-        let place = middle * STEPS;
-        (place.abs() < MAX_PLACE).then(|| place.round_ties_even() as i32)
-    };
-    let place = (along(map.centre().0)?, along(map.centre().1)?);
+    let (across, down) = (shape.scale.0 * UNITS, shape.scale.1 * UNITS);
+    let matrix = Matrix([[across, 0.0, 0.0], [0.0, down, 0.0], [0.0, 0.0, 1.0]]);
+    let map = GlyphMap::new(&matrix, extent)?;
+    let (steps, place) = (map.steps()?, map.place((0.0, 0.0))?);
     let key = (outline.id(), steps, place, frame);
     if let Some(mask) = kept.0.get(&key) {
         return Some(mask);

@@ -19,6 +19,7 @@ pub mod font_loader;
 pub mod font_set;
 pub mod outline;
 pub mod platform_fonts;
+mod run_view;
 pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;
@@ -28,6 +29,7 @@ pub mod validation;
 mod build;
 pub(crate) use build::is_animated;
 pub use build::SoftwarePipeline;
+pub use run_view::{RunView, Shear};
 
 /// Pipeline trait for processing events
 pub trait Pipeline: Send + Sync {
@@ -190,13 +192,16 @@ pub struct TextData {
     pub x: f64,
     /// Y position, where the run is drawn and cut to its clips and the frame
     pub y: f64,
+    /// The place of the run's baseline and what the run is seen from, which
+    /// text is drawn by
+    pub view: RunView,
     /// How many pixels what is left of it is then moved down, or up if
     /// negative, to keep clear of other events
     pub shift: i32,
     /// The width of a pixel of the frame over its height, by which the run is
-    /// stretched sideways once it is turned. The run's place, its size and all
-    /// of its effects are in square pixels before that, except the offset of
-    /// the shadow, the blur and the clips, which are in the frame's.
+    /// stretched sideways once it is turned. The run's place and its size are
+    /// in square pixels before that. The border, the offset of the shadow, the
+    /// blur and the clips are in the frame's.
     pub pixel_aspect: f64,
     /// Text effects
     pub effects: SmallVec<[TextEffect; 3]>,
@@ -244,6 +249,7 @@ impl TextData {
             color,
             x,
             y,
+            view: RunView::default(),
             shift: 0,
             pixel_aspect: 1.0,
             effects: SmallVec::new(),
@@ -295,8 +301,8 @@ pub enum TextEffect {
     Underline,
     /// Strikethrough
     Strikethrough,
-    /// Outline with color and per-axis width (`\bord`/`\xbord`/`\ybord`). For the
-    /// common symmetric case `width_x == width_y`.
+    /// Outline with color and per-axis width (`\bord`/`\xbord`/`\ybord`) in
+    /// pixels of the frame. For the common symmetric case `width_x == width_y`.
     Outline {
         color: [u8; 4],
         width_x: f64,
@@ -317,24 +323,18 @@ pub enum TextEffect {
     /// Karaoke effect. The left part of the run, as wide as `progress` (0 to 1)
     /// of it, has the layer's `color` and the rest `secondary`: the sung and
     /// the unsung colour, or the other way round for text that reads from
-    /// the right.
+    /// the right. The `progress` is infinite before and after the run is sung,
+    /// when all of it has the same colour.
     Karaoke {
-        progress: f32,
+        progress: f64,
         style: u8,
         secondary: [u8; 4],
     },
-    /// 3D rotation (in degrees). `origin`, when set, is the rotation centre
-    /// (`\org`), in square pixels like the run's place; otherwise the text's
-    /// own centre is used. `camera` is the distance that the run is seen from.
-    Rotation {
-        x: f64,
-        y: f64,
-        z: f64,
-        origin: Option<(f64, f64)>,
-        camera: f64,
-    },
-    /// `\fax` and `\fay` for glyphs that have their `\fscx` and `\fscy`
-    Shear { x: f64, y: f64 },
+    /// 3D rotation (in degrees) about the point that the run's [`RunView`]
+    /// says.
+    Rotation { x: f64, y: f64, z: f64 },
+    /// `\fax` and `\fay`
+    Shear(Shear),
     /// Clip region
     Clip {
         x1: f32,

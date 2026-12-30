@@ -50,7 +50,8 @@ impl BoxedRun<'_> {
     /// least, so that they leave no gaps.
     fn box_shape(&self) -> DrawingShape {
         let (scale_x, scale_y) = self.font_scale;
-        let grow_x = (self.border.width.0 * scale_x).max(1.0);
+        let across = self.border.width.0 / self.text.pixel_aspect;
+        let grow_x = (across * scale_x).max(1.0);
         let grow_y = (self.border.width.1 * scale_y).max(1.0);
         let boxes = self.cells().into_iter().map(|cell| {
             let height = f64::from(cell.ascent + cell.descent) * scale_y;
@@ -59,7 +60,7 @@ impl BoxedRun<'_> {
                 ascent: cell.ascent,
                 corner: (-grow_x, -grow_y - f64::from(cell.ascent)),
                 size: (
-                    f64::from(cell.width).mul_add(scale_x, 2.0 * grow_x),
+                    f64::from(cell.width) * scale_x + 2.0 * grow_x,
                     height + 2.0 * grow_y,
                 ),
             }
@@ -84,12 +85,12 @@ impl BoxedRun<'_> {
             }]);
         }
         let spacing = self.text.spacing;
-        let fay = self.text.effects.iter().find_map(|effect| match effect {
-            TextEffect::Shear { y, .. } => Some(*y),
+        let climb = self.text.effects.iter().find_map(|effect| match effect {
+            TextEffect::Shear(shear) => Some(shear.climb()),
             _ => None,
         });
         self.shaped
-            .pens(spacing, fay.unwrap_or(0.0))
+            .pens(spacing, climb.unwrap_or(0.0), self.text.view.pen.1)
             .map(|(glyph, pen)| Cell {
                 pen,
                 width: glyph.x_advance + spacing,

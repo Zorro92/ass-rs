@@ -9,10 +9,9 @@ use std::sync::Arc;
 
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
-use crate::pipeline::outline::PlacedOutline;
 use crate::pipeline::shaping::{shape_text_cached, RunText, ShapeStyle, ShapedText};
 use crate::pipeline::{DrawPass, TextData};
-use crate::utils::RenderError;
+use crate::utils::{to_64ths, RenderError};
 
 mod clip_masks;
 mod effects;
@@ -22,15 +21,19 @@ mod matrix;
 mod passes;
 mod placement;
 mod run_masks;
+mod run_projection;
 mod step_map;
+mod sweep;
 mod window;
 
 use clip_masks::{clip_mask, ClipMasks};
 use effects::{Colour, RunEffects};
 use glyph_mask::GlyphMasks;
 pub(super) use passes::EventPasses;
-use placement::{FirstGlyph, Placement};
+use placement::{Placement, RunGlyph};
 use run_masks::{RunCache, RunKey, RunMasks};
+use run_projection::RunProjection;
+use sweep::sweep_column;
 use window::Window;
 
 /// The masks kept between frames.
@@ -67,18 +70,17 @@ impl super::SoftwareBackend {
         }
         let run = RunEffects::of(data);
         let shaped = self.shaped_run(data, &run)?;
-        let baseline = data.y + f64::from(shaped.baseline);
-        let anchor = (data.x, baseline);
-        let Some(placement) = self.placement(data, &run, &shaped, anchor)? else {
+        let glyphs = self.run_glyphs(data, &run, &shaped)?;
+        let projection = RunProjection::new(&data.view, data.pixel_aspect, &run);
+        let width = run.border.filter(|_| run.is_bordered());
+        let width = width.map(|(_, across, down)| (across, down));
+        let kept = &mut self.text_masks.glyphs;
+        let Some(placement) = Placement::new(&glyphs, &projection, width, kept) else {
             return Ok(());
         };
-        let masks = self.run_masks(data, &run, &shaped, &placement)?;
+        let masks = self.run_masks(&run, &placement);
 
         let pixel = placement.pixel;
-        let sweep_width = || {
-            let width = shaped.spaced_width(data.spacing) - data.spacing;
-            f64::from(width) * data.pixel_aspect
-        };
         if let Some((colour, x, y)) = run.shadow {
             let shadow = masks.shadow((x, y), data.shadow_under_fill);
             let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));
@@ -92,19 +94,10 @@ impl super::SoftwareBackend {
         if let Some(mask) = &masks.fill {
             let fill = |colour| coloured(mask, pixel, colour);
             let (sung, unsung) = match run.karaoke {
-                Some((progress, unsung)) if progress <= 0.0 => (None, Some(fill(unsung))),
-                Some((progress, unsung)) if progress < 1.0 => {
-                    let left = match masks.left.get() {
-                        Some(left) => *left,
-                        None => {
-                            let glyphs = self.run_glyphs(data, &run, &shaped)?;
-                            let left = glyphs.iter().map(|glyph| placement.left(glyph));
-                            let left = left.fold(0.0, f64::min);
-                            *masks.left.get_or_init(|| left)
-                        }
-                    };
-                    let start = placement.sweep_start(left);
-                    let column = (start + f64::from(progress) * sweep_width()).round() as i32;
+                Some((f64::NEG_INFINITY, unsung)) => (None, Some(fill(unsung))),
+                Some((progress, unsung)) if progress.is_finite() => {
+                    let sung = to_64ths(shaped.sung_width(data.spacing) * progress);
+                    let column = sweep_column(&glyphs, &projection, sung);
                     let sung = split_bitmap(fill(data.color), column).0;
                     (sung, split_bitmap(fill(unsung), column).1)
                 }
@@ -136,99 +129,58 @@ impl super::SoftwareBackend {
         shape_text_cached(text, &data.font_family, data.font_size, style, &self.fonts)
     }
 
-    /// Where the run with its anchor at `anchor` goes, lined up by its first
-    /// glyph, which can be a space if it has a box, or by its drawing. `None`
-    /// when nothing is drawn of it.
-    fn placement(
-        &mut self,
-        data: &TextData,
-        run: &RunEffects,
-        shaped: &ShapedText,
-        anchor: (f64, f64),
-    ) -> Result<Option<Placement>, RenderError> {
-        let boxed = data.boxes.is_some();
-        let aspect = data.pixel_aspect;
-        if let Some(shape) = &data.drawing {
-            let drawing = match shape.outlines().first() {
-                Some(outline) => Some(FirstGlyph::new(outline.place, Some(&outline.outline))),
-                None => boxed.then(FirstGlyph::default),
-            };
-            return Placement::new(run, shaped, anchor, aspect, drawing.map(Ok));
-        }
-        let pens = shaped.pens(data.spacing, run.shear.1);
-        let fonts = &self.fonts;
-        let glyph_renderer = &mut self.glyph_renderer;
-        let glyphs = glyph_renderer.in_text_order(pens, fonts, data.lines(), boxed);
-        let glyphs = glyphs.map(|glyph| {
-            let (place, outline) = glyph?;
-            Ok(FirstGlyph::new(place, outline.as_deref()))
-        });
-        Placement::new(run, shaped, anchor, aspect, glyphs)
-    }
-
-    /// The run's masks, from the cache or made now.
-    fn run_masks(
-        &mut self,
-        data: &TextData,
-        run: &RunEffects,
-        shaped: &ShapedText,
-        placement: &Placement,
-    ) -> Result<Arc<RunMasks>, RenderError> {
-        let key = RunKey::new(self.fonts.id(), data, run, placement);
-        let frame = (self.pixmap.width(), self.pixmap.height());
-        let window = Window::new(run, placement.pixel, frame);
-        if let Some(masks) = self.text_masks.runs.get(&key, &window) {
-            return Ok(masks);
-        }
-        let masks = if let Some(sharp_key) = key.sharp() {
-            let sharp = match self.text_masks.runs.get(&sharp_key, &window) {
-                Some(sharp) => sharp,
-                None => {
-                    let sharp = self.sharp_masks(data, run, shaped, placement, &window)?;
-                    let sharp = Arc::new(sharp);
-                    self.text_masks.runs.store(sharp_key, &sharp);
-                    sharp
-                }
-            };
-            sharp.softened(run)
-        } else {
-            self.sharp_masks(data, run, shaped, placement, &window)?
-        };
-        let masks = Arc::new(masks);
-        self.text_masks.runs.store(key, &masks);
-        Ok(masks)
-    }
-
-    /// The masks of the run without its `\blur` and `\be`, rasterized now.
-    fn sharp_masks(
-        &mut self,
-        data: &TextData,
-        run: &RunEffects,
-        shaped: &ShapedText,
-        placement: &Placement,
-        window: &Window,
-    ) -> Result<RunMasks, RenderError> {
-        let glyphs = self.run_glyphs(data, run, shaped)?;
-        let boxes = data.boxes.as_ref().map(|boxes| boxes.outlines());
-        let kept = &mut self.text_masks.glyphs;
-        Ok(RunMasks::new(&glyphs, boxes, run, placement, window, kept))
-    }
-
-    /// The outlines of the run's glyphs, or of its drawing.
+    /// The run's glyphs in the order of the text, or its drawing, with the boxes
+    /// behind them.
     fn run_glyphs(
         &mut self,
         data: &TextData,
         run: &RunEffects,
         shaped: &ShapedText,
-    ) -> Result<Vec<PlacedOutline>, RenderError> {
-        match &data.drawing {
-            Some(shape) => Ok(shape.outlines().to_vec()),
-            None => self.glyph_renderer.outlines(
-                shaped.pens(data.spacing, run.shear.1),
-                &self.fonts,
-                data.lines(),
-            ),
+    ) -> Result<Vec<RunGlyph>, RenderError> {
+        let boxes = data.boxes.iter().flat_map(|boxes| boxes.outlines());
+        let mut boxes = boxes.cloned();
+        let mut with_box = |glyph| RunGlyph {
+            glyph,
+            backdrop: boxes.next(),
+        };
+        if let Some(shape) = &data.drawing {
+            return Ok(shape.outlines().iter().cloned().map(with_box).collect());
         }
+        let line = data.view.pen.1;
+        let pens = shaped.pens(data.spacing, run.shear.climb(), line);
+        let mut glyphs = Vec::with_capacity(shaped.glyphs.len());
+        for (glyph, pen) in pens {
+            let renderer = &mut self.glyph_renderer;
+            let outline = renderer.placed(glyph, pen, &self.fonts, data.lines())?;
+            glyphs.push((glyph.cluster, with_box(outline)));
+        }
+        glyphs.sort_by_key(|(cluster, _)| *cluster);
+        Ok(glyphs.into_iter().map(|(_, glyph)| glyph).collect())
+    }
+
+    /// The masks of a run's shapes, from the cache or made now.
+    fn run_masks(&mut self, run: &RunEffects, placement: &Placement) -> Arc<RunMasks> {
+        let frame = (self.pixmap.width(), self.pixmap.height());
+        let window = Window::new(run, placement.pixel, frame);
+        let TextMasks { glyphs, runs, .. } = &mut self.text_masks;
+        let key = RunKey::new(run, placement);
+        if let Some(masks) = runs.get(&key, &window) {
+            return masks;
+        }
+        let mut sharp = || RunMasks::new(&placement.shapes, run, &window, glyphs);
+        let masks = if let Some(sharp_key) = key.sharp() {
+            let sharp = runs.get(&sharp_key, &window).unwrap_or_else(|| {
+                let sharp = Arc::new(sharp());
+                runs.store(sharp_key, &sharp);
+                sharp
+            });
+            sharp.softened(run)
+        } else {
+            sharp()
+        };
+        let masks = Arc::new(masks);
+        runs.store(key, &masks);
+        masks
     }
 
     /// What the run's clips keep of its `bitmaps`, moved clear of other events.

@@ -91,8 +91,8 @@ impl Outlines {
 const POINT_BYTES: usize = 9;
 
 /// Everything a mask depends on.
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct MaskKey {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct MaskKey {
     outline: u64,
     border: Option<BorderSteps>,
     map: StepMap,
@@ -126,23 +126,29 @@ impl GlyphShape {
 
     /// The pixels that the shape may cover.
     pub(super) fn area(&self) -> PixelArea {
-        let (left, top, right, bottom) = self.map.projection(self.extent).area();
+        let area = self.map.projection(self.extent, self.part).area();
+        let (left, top, right, bottom) = area;
         let (x, y) = self.pixel;
-        (x + left, y + top, x + right + 1, y + bottom + 1)
+        (x + left, y + top, x + right, y + bottom)
     }
 
-    /// The mask of the shape, from the `kept` ones or rasterized now.
-    pub(super) fn mask(&self, kept: &mut GlyphMasks) -> Option<Positioned> {
+    /// Everything the mask of the shape depends on, but for its pixel.
+    pub(super) fn key(&self) -> MaskKey {
         let (outline, border) = match &self.outlines {
             Outlines::Glyph(outline) => (outline.id(), None),
             Outlines::Border((outline, steps), _) => (*outline, Some(*steps)),
         };
-        let key = MaskKey {
+        MaskKey {
             outline,
             border,
             map: self.map,
             part: self.part,
-        };
+        }
+    }
+
+    /// The mask of the shape, from the `kept` ones or rasterized now.
+    pub(super) fn mask(&self, kept: &mut GlyphMasks) -> Option<Positioned> {
+        let key = self.key();
         let mask = kept.masks.get(&key).unwrap_or_else(|| {
             let mask = Arc::new(self.rasterized(None));
             let pixels = mask
@@ -167,9 +173,9 @@ impl GlyphShape {
 
     /// The outlines on the screen from the pixel of the middle.
     pub(super) fn drawn(&self) -> impl Iterator<Item = Path> + '_ {
-        let projection = self.map.projection(self.extent);
+        let projection = self.map.projection(self.extent, self.part);
         let sides = self.outlines.paths();
-        sides.filter_map(move |side| projection.outline(side, self.part))
+        sides.filter_map(move |side| projection.outline(side))
     }
 
     /// The mask from the pixel of the middle, or the part of it in the area

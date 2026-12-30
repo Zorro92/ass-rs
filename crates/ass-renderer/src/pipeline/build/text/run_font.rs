@@ -17,6 +17,9 @@ pub(super) struct RunFont<'a> {
     style: ShapeStyle,
     /// Letter spacing in frame pixels, scaled by `\fscx`.
     pub(super) spacing: f32,
+    /// `\fscx` and `\fscy` as fractions, the way libass gets them back from the
+    /// size of the glyphs.
+    pub(super) scale: (f64, f64),
 }
 
 impl<'a> RunFont<'a> {
@@ -35,6 +38,14 @@ impl<'a> RunFont<'a> {
         let size = size * screen_scale.1;
         let spacing = tags.font.spacing.unwrap_or(defaults.spacing);
         let spacing = spacing * screen_scale.0;
+        let of_glyphs = |percent: f64| {
+            let scale = percent / 100.0;
+            if size == 0.0 {
+                scale
+            } else {
+                scale * size * (1.0 / size)
+            }
+        };
         Self {
             family: tags.font.name.as_deref().unwrap_or(defaults.font_name),
             size: GlyphSize::scaled(size, (scale_x, scale_y)),
@@ -46,6 +57,7 @@ impl<'a> RunFont<'a> {
                 spaced: spacing != 0.0,
             },
             spacing: to_64ths(spacing * (scale_x / 100.0)) as f32,
+            scale: (of_glyphs(scale_x), of_glyphs(scale_y)),
         }
     }
 

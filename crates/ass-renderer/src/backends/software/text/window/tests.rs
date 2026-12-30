@@ -7,11 +7,11 @@ use tiny_skia::{PathBuilder, Point};
 use super::{RunEffects, Window};
 use crate::backends::coverage::ops::Positioned;
 use crate::backends::software::text::glyph_mask::GlyphMasks;
-use crate::backends::software::text::placement::{FirstGlyph, Placement};
+use crate::backends::software::text::placement::{Placement, RunGlyph};
 use crate::backends::software::text::run_masks::RunMasks;
+use crate::backends::software::text::run_projection::RunProjection;
 use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
-use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::TextEffect;
+use crate::pipeline::{RunView, TextEffect};
 
 const FRAME: (u32, u32) = (90, 60);
 
@@ -44,7 +44,7 @@ fn wheel() -> PlacedOutline {
     builder.push_circle(middle, middle, 30.0 * 64.0);
     let outline = SourceOutline::new(&builder.finish().expect("wheel")).expect("outline");
     PlacedOutline {
-        outline: Arc::new(outline),
+        outline: Some(Arc::new(outline)),
         place: GlyphPlace {
             scale: (1.0 / 64.0, 1.0 / 64.0),
             offset: (0.0, 0.0),
@@ -56,32 +56,23 @@ fn wheel() -> PlacedOutline {
 
 /// The masks of the wheel at `(x, y)` in a `frame`-sized picture, and the pixel
 /// they are placed from.
-fn masks((x, y): (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
+fn masks(origin: (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
     let run = effects();
-    let shaped = ShapedText {
-        glyphs: Vec::new(),
-        width: 800.0,
-        height: 800.0,
-        baseline: 0.0,
-        font_size: 800.0,
-        ascent: 0.0,
-        descent: 800.0,
-        ink_min: 0.0,
-        ink_max: 800.0,
+    let wheel = [RunGlyph {
+        glyph: wheel(),
+        backdrop: None,
+    }];
+    let view = RunView {
+        origin,
+        camera: 300.0,
+        ..RunView::default()
     };
-    let wheel = wheel();
-    let first = FirstGlyph::new(wheel.place, Some(&wheel.outline));
-    let placement = Placement::new(&run, &shaped, (x, y), 1.0, [Ok(first)]);
-    let placement = placement.expect("outlines").expect("a glyph that is drawn");
+    let projection = RunProjection::new(&view, 1.0, &run);
+    let mut kept = GlyphMasks::default();
+    let placement = Placement::new(&wheel, &projection, Some((9.0, 9.0)), &mut kept);
+    let placement = placement.expect("a glyph that is drawn");
     let window = Window::new(&run, placement.pixel, frame);
-    let masks = RunMasks::new(
-        &[wheel],
-        None,
-        &run,
-        &placement,
-        &window,
-        &mut GlyphMasks::default(),
-    );
+    let masks = RunMasks::new(&placement.shapes, &run, &window, &mut kept);
     (masks, placement.pixel)
 }
 

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::backends::coverage::clip::ClipRect;
 use crate::pipeline::drawing::ClipShape;
 use crate::pipeline::shaping::REGULAR;
-use crate::pipeline::{TextData, TextEffect};
+use crate::pipeline::{Shear, TextData, TextEffect};
 
 /// The widest blur that is drawn, in screen pixels. libass's `\blur100` only
 /// passes it when the picture is ten times larger than the script's, and needs
@@ -14,17 +14,6 @@ const MAX_BLUR: f64 = 1024.0;
 
 /// A straight RGBA colour.
 pub(super) type Colour = [u8; 4];
-
-/// `\frx`, `\fry` and `\frz` in degrees, the point the run turns about, and the
-/// distance of the camera.
-#[derive(Clone, Copy)]
-pub(super) struct Rotation {
-    pub(super) x: f64,
-    pub(super) y: f64,
-    pub(super) z: f64,
-    pub(super) origin: Option<(f64, f64)>,
-    pub(super) camera: f64,
-}
 
 /// The effects of one [`TextData`], each at most once.
 pub(super) struct RunEffects {
@@ -36,15 +25,15 @@ pub(super) struct RunEffects {
     pub(super) edge_blur: u32,
     /// Whether boxes take the place of the border.
     pub(super) boxed: bool,
-    /// Border colour and its width along each axis.
+    /// Border colour and its width along each axis in pixels of the frame.
     pub(super) border: Option<(Colour, f64, f64)>,
     /// Shadow colour and offset.
     pub(super) shadow: Option<(Colour, f64, f64)>,
     /// How much of the syllable is sung, and the colour of the rest.
-    pub(super) karaoke: Option<(f32, Colour)>,
-    pub(super) rotation: Option<Rotation>,
-    /// `\fax` and `\fay`.
-    pub(super) shear: (f64, f64),
+    pub(super) karaoke: Option<(f64, Colour)>,
+    /// `\frx`, `\fry` and `\frz` in degrees.
+    pub(super) rotation: [f64; 3],
+    pub(super) shear: Shear,
     pub(super) clip: Option<ClipRect>,
     pub(super) clip_shape: Option<Arc<ClipShape>>,
     /// How many pixels the run is moved down once it is clipped.
@@ -71,8 +60,8 @@ impl RunEffects {
             border: None,
             shadow: None,
             karaoke: None,
-            rotation: None,
-            shear: (0.0, 0.0),
+            rotation: [0.0; 3],
+            shear: Shear::default(),
             clip: None,
             clip_shape: None,
             shift: 0,
@@ -81,6 +70,11 @@ impl RunEffects {
             run.set(effect);
         }
         run
+    }
+
+    /// Whether the glyphs have a border around them, not boxes behind them.
+    pub(super) fn is_bordered(&self) -> bool {
+        self.border.is_some() && !self.boxed
     }
 
     fn set(&mut self, effect: &TextEffect) {
@@ -109,22 +103,8 @@ impl RunEffects {
                 secondary,
                 ..
             } => self.karaoke = Some((progress, secondary)),
-            TextEffect::Rotation {
-                x,
-                y,
-                z,
-                origin,
-                camera,
-            } => {
-                self.rotation = Some(Rotation {
-                    x,
-                    y,
-                    z,
-                    origin,
-                    camera,
-                });
-            }
-            TextEffect::Shear { x, y } => self.shear = (x, y),
+            TextEffect::Rotation { x, y, z } => self.rotation = [x, y, z],
+            TextEffect::Shear(shear) => self.shear = shear,
             TextEffect::Clip {
                 x1,
                 y1,

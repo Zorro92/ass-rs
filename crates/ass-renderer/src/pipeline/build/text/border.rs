@@ -9,8 +9,7 @@ use crate::pipeline::tag_processor::ProcessedTags;
 pub(super) struct RunBorder {
     pub(super) outline_color: [u8; 4],
     pub(super) shadow_color: [u8; 4],
-    /// Border width (`\bord`, `\xbord`, `\ybord`) per axis in square pixels,
-    /// as the border is stretched with the text.
+    /// Border width (`\bord`, `\xbord`, `\ybord`) per axis in frame pixels.
     pub(super) width: (f64, f64),
     /// Shadow offset (`\shad`, `\xshad`, `\yshad`) per axis in frame pixels.
     pub(super) shadow: (f64, f64),
@@ -35,11 +34,10 @@ impl RunBorder {
     ) -> Self {
         let scale = ctx.scales.border;
         let shadow = script_shadow(tags, defaults);
-        let width = border_width(tags, defaults, &ctx.scales);
         Self {
             outline_color,
             shadow_color,
-            width: (width.0 / ctx.scales.aspect, width.1),
+            width: border_width(tags, defaults, &ctx.scales),
             shadow: (shadow.0 * scale.0, shadow.1 * scale.1),
             boxed: style.border_style() == 3,
         }

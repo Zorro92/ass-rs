@@ -12,15 +12,11 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
 use crate::backends::{be_blur, blur};
-use crate::pipeline::drawing::DrawingShape;
-use crate::pipeline::outline::{OutlineKey, PlacedOutline};
-use crate::pipeline::shaping::{GlyphSizeKey, TextFlow, TextLines};
-use crate::pipeline::TextData;
 use crate::utils::LimitedCache;
 
 use super::effects::RunEffects;
 use super::glyph_mask::{GlyphMasks, GlyphShape};
-use super::placement::{Placement, PlacementKey};
+use super::placement::{GlyphShapes, Placement, ShapesKey};
 use super::window::Window;
 
 /// The memory that the masks may take, as in libass: a run whose shape is
@@ -30,60 +26,22 @@ const MAX_BYTES: usize = 64 << 20;
 /// Everything a run's masks depend on.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct RunKey {
-    /// The font set that `font` is a family of.
-    fonts: u64,
-    text: String,
-    font: String,
-    size: GlyphSizeKey,
-    spacing: u32,
-    spaced: bool,
-    kerning: bool,
-    language: Option<[u8; 2]>,
-    flow: Option<Box<TextFlow>>,
-    weight: u16,
-    italic: bool,
-    lines: TextLines,
+    glyphs: Vec<ShapesKey>,
     /// The steps of the blur across and down.
     blur: (u32, u32),
     edge_blur: u32,
-    border: Option<(u64, u64)>,
-    placement: PlacementKey,
-    /// What is drawn in place of the text.
-    drawing: Option<Vec<OutlineKey>>,
-    /// The boxes in place of the border.
-    boxes: Option<Vec<OutlineKey>>,
+    is_bordered: bool,
+    is_boxed: bool,
 }
 
 impl RunKey {
-    pub(super) fn new(
-        fonts: u64,
-        data: &TextData,
-        run: &RunEffects,
-        placement: &Placement,
-    ) -> Self {
-        let keys = |shape: &DrawingShape| {
-            let outlines = shape.outlines().iter();
-            outlines.map(PlacedOutline::key).collect()
-        };
+    pub(super) fn new(run: &RunEffects, placement: &Placement) -> Self {
         Self {
-            fonts,
-            text: data.text.clone(),
-            font: data.font_family.clone(),
-            size: data.font_size.key(),
-            spacing: data.spacing.to_bits(),
-            spaced: data.spaced,
-            kerning: data.kerning,
-            language: data.language,
-            flow: data.flow.clone(),
-            weight: run.weight,
-            italic: run.italic,
-            lines: data.lines(),
+            glyphs: placement.shapes.iter().map(GlyphShapes::key).collect(),
             blur: (blur::blur_step(run.blur.0), blur::blur_step(run.blur.1)),
             edge_blur: run.edge_blur,
-            border: run.border.map(|(_, x, y)| (x.to_bits(), y.to_bits())),
-            placement: placement.key(),
-            drawing: data.drawing.as_deref().map(keys),
-            boxes: data.boxes.as_deref().map(keys),
+            is_bordered: run.is_bordered(),
+            is_boxed: run.boxed,
         }
     }
 
@@ -99,9 +57,7 @@ impl RunKey {
 
     /// The memory that the key takes, in bytes.
     fn size(&self) -> usize {
-        let shapes = [&self.drawing, &self.boxes].into_iter().flatten();
-        let shapes: usize = shapes.map(|keys| size_of_val(keys.as_slice())).sum();
-        size_of::<Self>() + self.text.len() + self.font.len() + shapes
+        size_of::<Self>() + size_of_val(self.glyphs.as_slice())
     }
 }
 
@@ -129,44 +85,28 @@ pub(super) struct RunMasks {
     cut_border: OnceLock<Option<Positioned>>,
     /// The last shadow that was moved by part of a pixel.
     shadow: Mutex<Option<MovedShadow>>,
-    /// How far from the middle of the first glyph the glyphs start, once a
-    /// karaoke sweep needs it.
-    pub(super) left: OnceLock<f64>,
     /// The part that was rasterized of a run too large for whole masks.
     pub(super) cut: Option<PixelArea>,
 }
 
 impl RunMasks {
-    /// Rasterize the sharp masks of `glyphs`, with `boxes` in place of their
-    /// border if there are any, or what shows of them in the `window` if they
-    /// are large. Glyphs come from the `kept` ones if they can.
+    /// Rasterize the sharp masks of the shapes of a run, or what shows of them
+    /// in the `window` if they are large. Glyphs come from the `kept` ones if
+    /// they can.
     pub(super) fn new(
-        glyphs: &[PlacedOutline],
-        boxes: Option<&[PlacedOutline]>,
+        shapes: &[GlyphShapes],
         run: &RunEffects,
-        placement: &Placement,
         window: &Window,
         kept: &mut GlyphMasks,
     ) -> Self {
-        let width = run.border.map(|(_, across, down)| (across, down));
-        let is_boxed = boxes.is_some();
-        let width = width.filter(|_| !is_boxed);
-        let mut shapes = |glyphs: &[PlacedOutline]| -> Vec<_> {
-            let shapes = glyphs.iter();
-            let shapes = shapes.map(|glyph| placement.shapes(glyph, width, kept));
-            shapes.flatten().collect()
-        };
-        let boxes = boxes.map(&mut shapes).unwrap_or_default();
-        let shapes = shapes(glyphs);
-        let fills = shapes.iter().map(|shapes| &shapes.fill);
+        let fills = shapes.iter().filter_map(|shapes| shapes.fill.as_ref());
         let borders = shapes.iter().filter_map(|shapes| shapes.border.as_ref());
-        let borders = borders.chain(boxes.iter().map(|shapes| &shapes.fill));
         let cut = window.cut(fills.clone().chain(borders.clone()));
         Self {
             fill: composed(fills, cut, kept),
             border: composed(borders, cut, kept),
-            is_bordered: width.is_some(),
-            is_boxed,
+            is_bordered: run.is_bordered(),
+            is_boxed: run.boxed,
             cut,
             ..Self::default()
         }
@@ -189,7 +129,6 @@ impl RunMasks {
             border: soften(&self.border),
             is_bordered: self.is_bordered,
             is_boxed: self.is_boxed,
-            left: self.left.clone(),
             cut: self.cut,
             ..Self::default()
         }

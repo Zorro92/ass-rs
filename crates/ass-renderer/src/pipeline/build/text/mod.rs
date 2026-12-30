@@ -49,7 +49,7 @@ use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
 use position::{align_lines, baselines, EventBox, EventPlace};
 use reset_style::segment_style;
-use rotation_origin::set_rotation_centre;
+use rotation_origin::EventCentre;
 use run_font::RunFont;
 use shadow_box::{drop_shadow, ShadowBox};
 use style_runs::join_runs;
@@ -171,10 +171,10 @@ impl super::SoftwarePipeline {
             clip_shape,
         };
 
+        let centre = EventCentre::new(origin, &event_box, event_alignment, org, &scales);
         let first_baseline = to_64ths(origin.1);
         let steps = baselines(&measures);
         for ((line_segments, measure), step) in logical_lines.into_iter().zip(measures).zip(steps) {
-            let baseline = first_baseline + step;
             if measure.is_blank {
                 continue;
             }
@@ -214,6 +214,14 @@ impl super::SoftwarePipeline {
                     karaoke_effect(run, now_ms, rotation_z, &mut colors)
                 });
 
+                let border = RunBorder::resolve(
+                    &tags,
+                    segment_style,
+                    &defaults,
+                    &run_ctx,
+                    (colors.outline, colors.shadow),
+                );
+
                 // Create text layer
                 let mut layer = TextData {
                     event: 0,
@@ -223,7 +231,8 @@ impl super::SoftwarePipeline {
                     font_size,
                     color: colors.fill,
                     x: origin.0 + run_x,
-                    y: baseline - f64::from(shaped.baseline),
+                    y: first_baseline + step - f64::from(shaped.baseline),
+                    view: centre.run_view((run_x, step), &border, &scales),
                     shift: 0,
                     pixel_aspect: scales.aspect,
                     effects: SmallVec::new(),
@@ -240,20 +249,16 @@ impl super::SoftwarePipeline {
 
                 // Add effects (formatting, outline/shadow/blur, rotation, shear,
                 // scale, clip).
-                let border = RunBorder::resolve(
-                    &tags,
-                    segment_style,
-                    &defaults,
-                    &run_ctx,
-                    (colors.outline, colors.shadow),
-                );
                 self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
                 if border.boxed {
                     let run = BoxedRun {
                         text: &layer,
                         shaped: &shaped,
                         border: &border,
-                        font_scale: (font_scale_x, font_scale_y),
+                        font_scale: match layer.drawing {
+                            Some(_) => (font_scale_x, font_scale_y),
+                            None => font.scale,
+                        },
                     };
                     layer.boxes = run.boxes().map(Box::new);
                     // Boxes and their shadows show through the text.
@@ -267,14 +272,6 @@ impl super::SoftwarePipeline {
             }
         }
 
-        let centre = match org {
-            Some((x, y)) => (scales.column(x), scales.row(y)),
-            None => {
-                let (x, y) = event_box.point(event_alignment);
-                (origin.0 + x, origin.1 + y)
-            }
-        };
-        set_rotation_centre(&mut all_layers, centre, origin);
         if let Some(shadow_box) = shadow_box {
             all_layers.iter_mut().for_each(drop_shadow);
             let layer = room.and_then(|room| shadow_box.layer(&room, context));

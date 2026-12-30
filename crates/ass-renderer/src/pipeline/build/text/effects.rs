@@ -5,11 +5,7 @@ use super::border::RunBorder;
 use super::clip::clip_effect;
 use super::types::{RunCtx, TextDefaults};
 use crate::pipeline::shaping::REGULAR;
-use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
-
-/// The distance between the camera of `\frx` and `\fry` and the text, in
-/// pixels of the video (libass's 20000 64ths).
-const CAMERA_DISTANCE: f64 = 20000.0 / 64.0;
+use crate::pipeline::{tag_processor::ProcessedTags, Shear, TextData, TextEffect};
 
 impl super::super::SoftwarePipeline {
     /// Push the per-run effects (formatting, outline/shadow/blur, rotation,
@@ -55,30 +51,29 @@ impl super::super::SoftwarePipeline {
         let rotation_y = tags.font.rotation_y.unwrap_or(0.0);
         let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
         if rotation_x != 0.0 || rotation_y != 0.0 || rotation_z != 0.0 {
-            // As in VSFilter and libass, a run with a shadow turns about a
-            // point that lies the shadow's offset up and to the left of the
-            // event's centre. That centre is known once the event is laid out
-            // (see `set_rotation_centre`).
-            let (shadow_x, shadow_y) = border.shadow;
             layer.effects.push(TextEffect::Rotation {
                 x: rotation_x,
                 y: rotation_y,
                 z: rotation_z,
-                origin: Some((-shadow_x / ctx.scales.aspect, -shadow_y)),
-                camera: CAMERA_DISTANCE * ctx.scales.layout.1,
             });
         }
 
-        // The outlines have their \fscx and \fscy before they are sheared.
         let shear_x = tags.shear_x.unwrap_or(0.0);
         let shear_y = tags.shear_y.unwrap_or(0.0);
         if shear_x != 0.0 || shear_y != 0.0 {
-            let scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
-            let scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
-            layer.effects.push(TextEffect::Shear {
-                x: shear_x * scale_x / scale_y,
-                y: shear_y * scale_y / scale_x,
-            });
+            // Text has `\fscx` and `\fscy` in the size of its font.
+            let scale = match layer.drawing {
+                None => (layer.font_size.across, layer.font_size.down),
+                Some(_) => (
+                    tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0,
+                    tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0,
+                ),
+            };
+            layer.effects.push(TextEffect::Shear(Shear {
+                x: shear_x,
+                y: shear_y,
+                scale,
+            }));
         }
 
         if let Some(clip) = clip_effect(ctx) {

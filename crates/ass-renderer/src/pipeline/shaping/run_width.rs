@@ -15,6 +15,19 @@ impl ShapedText {
         self.width + spacing * clusters as f32
     }
 
+    /// The width that a karaoke sweep goes over with `spacing` after every
+    /// character but the last one. Of that one, libass only counts the first
+    /// glyph.
+    pub(crate) fn sung_width(&self, spacing: f32) -> f64 {
+        let letters = self.glyphs.chunk_by(|a, b| a.cluster == b.cluster);
+        let last = letters.max_by_key(|letter| letter[0].cluster);
+        let others = last.map_or(0.0, |letter| {
+            let glyphs = letter[1..].iter().map(|glyph| glyph.x_advance);
+            glyphs.sum::<f32>() + spacing
+        });
+        f64::from(self.spaced_width(spacing)) - f64::from(others)
+    }
+
     /// The leftmost start and the rightmost end of a letter with `spacing`
     /// after each, from the start of the run. For libass, a letter starts where
     /// its first glyph is drawn: a mark in right-to-left text.
@@ -70,22 +83,27 @@ impl ShapedText {
 
     /// The glyphs with the places of their origins, from the start of the run
     /// on the baseline, once `spacing` is put between the characters and the
-    /// run is sheared by `\fay`.
+    /// baseline climbs by this much for every pixel to the right. That
+    /// baseline lies `line` pixels below the first one of the event.
     ///
     /// As in libass (`apply_baseline_shear`), the baseline climbs with the
-    /// advances of the glyphs, not with the letter spacing, by whole 64ths of a
-    /// pixel.
+    /// advances of the glyphs, not with the letter spacing. What it has climbed
+    /// is cut to a whole 64th of a pixel, and so is every place, counted from
+    /// the first baseline of the event.
     pub(crate) fn pens(
         &self,
         spacing: f32,
-        fay: f64,
+        climb: f64,
+        line: f64,
     ) -> impl Iterator<Item = (&ShapedGlyph, Point)> {
-        let cut = |pixels: f64| (pixels * 64.0).trunc() / 64.0;
+        let steps = |pixels: f32| f64::from(pixels) * 64.0;
+        let line = line * 64.0;
         self.spaced_glyphs(spacing)
-            .scan(0.0, move |climb, (glyph, x)| {
-                let y = glyph.y_position + cut(*climb + fay * f64::from(glyph.x_offset)) as f32;
-                *climb = cut(*climb + fay * f64::from(glyph.x_advance));
-                Some((glyph, Point::from_xy(x, y)))
+            .scan(0.0, move |climbed: &mut f64, (glyph, x)| {
+                let way = *climbed + climb * steps(glyph.x_offset);
+                let y = (line + steps(glyph.y_position) + way).trunc() - line;
+                *climbed = (*climbed + climb * steps(glyph.x_advance)).trunc();
+                Some((glyph, Point::from_xy(x, (y / 64.0) as f32)))
             })
     }
 }
@@ -100,7 +118,7 @@ mod tests {
     fn a_sheared_baseline_does_not_climb_with_the_spacing() {
         let shaped = shape_text("HHH", "Arial", 40.0, &FontSet::system()).expect("shape");
         let climb = |spacing| -> Vec<f32> {
-            let pens = shaped.pens(spacing, 0.5);
+            let pens = shaped.pens(spacing, 0.5, 0.0);
             pens.map(|(_, pen)| pen.y).collect()
         };
         let advance = shaped.glyphs[0].x_advance;
@@ -109,6 +127,28 @@ mod tests {
         assert!((steps[2] - advance).abs() <= 2.0 / 64.0);
         assert!(steps.iter().all(|step| (step * 64.0).fract() == 0.0));
         assert_eq!(climb(10.0), steps);
+    }
+
+    /// Places are cut towards the first baseline of the event, so above it
+    /// they are cut the other way.
+    #[test]
+    fn places_are_cut_from_the_first_baseline() {
+        let shaped = shape_text("HH", "Arial", 40.0, &FontSet::system()).expect("shape");
+        let advance = f64::from(shaped.glyphs[0].x_advance) * 64.0;
+        let climb = -10.5 / advance;
+        let second = |line: f64| {
+            let (_, pen) = shaped.pens(0.0, climb, line).nth(1).expect("a letter");
+            pen.y * 64.0
+        };
+        assert_eq!([second(0.0), second(30.0)], [-10.0, -10.0], "after a cut");
+
+        let mut moved = shaped.clone();
+        moved.glyphs[0].x_offset = shaped.glyphs[0].x_advance;
+        let first = |line: f64| {
+            let (_, pen) = moved.pens(0.0, climb, line).next().expect("a letter");
+            pen.y * 64.0
+        };
+        assert_eq!([first(0.0), first(30.0)], [-10.0, -11.0]);
     }
 
     /// The mark is centred on its letter, and its glyph comes first.

@@ -70,11 +70,11 @@ pub(super) fn karaoke_effect(
     let elapsed = now_ms - i64::from(run.skip_ms);
     let duration = if style.sweeps() { run.duration_ms } else { 0 };
     let progress = if elapsed < 0 {
-        0.0
+        f64::NEG_INFINITY
     } else if elapsed >= i64::from(duration) {
-        1.0
+        f64::INFINITY
     } else {
-        let sung = elapsed as f32 / duration as f32;
+        let sung = elapsed as f64 / f64::from(duration);
         let turned = rotation_z % 360.0;
         if turned > 90.0 && turned < 270.0 {
             core::mem::swap(&mut colors.fill, &mut colors.unsung);
@@ -83,7 +83,7 @@ pub(super) fn karaoke_effect(
             sung
         }
     };
-    if style == KaraokeStyle::Outline && progress == 0.0 {
+    if style == KaraokeStyle::Outline && elapsed < 0 {
         colors.outline[3] = 0;
     }
     Some(TextEffect::Karaoke {
