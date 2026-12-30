@@ -45,7 +45,7 @@ use italic_end::mark_italic_ends;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
-use position::{align_lines, EventBox, EventPlace};
+use position::{align_lines, baselines, EventBox, EventPlace};
 use reset_style::segment_style;
 use rotation_origin::set_rotation_centre;
 use run_font::RunFont;
@@ -159,11 +159,10 @@ impl super::SoftwarePipeline {
             clip_shape,
         };
 
-        let mut line_top = event_box.top;
-        for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
-            let below_first = to_64ths(line_top + f64::from(measure.ascent));
-            let baseline = to_64ths(origin.1) + below_first;
-            line_top += measure.height();
+        let first_baseline = to_64ths(origin.1);
+        let steps = baselines(&measures);
+        for ((line_segments, measure), step) in logical_lines.into_iter().zip(measures).zip(steps) {
+            let baseline = first_baseline + step;
             if measure.is_blank {
                 continue;
             }

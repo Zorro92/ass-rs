@@ -3,6 +3,12 @@
 //! place, at the margins, or where its transition effect has it. As in libass,
 //! the lines keep whole 64ths of a pixel between them.
 
+#[cfg(feature = "nostd")]
+use alloc::vec::Vec;
+use core::iter::once;
+#[cfg(not(feature = "nostd"))]
+use std::vec::Vec;
+
 use super::super::{margins::Margins, scale::Scales, transition::Transition};
 use super::line_measure::LineMeasure;
 use crate::utils::to_64ths;
@@ -67,6 +73,22 @@ pub(super) fn align_lines(lines: &mut [LineMeasure], room: f64, alignment: u8) {
             _ => rest / 2.0,
         });
     }
+}
+
+/// How far below the first of the `lines` the baseline of each one is. What a
+/// line has below its baseline and what the next one has above it are rounded
+/// to 64ths of a pixel each: those of an empty line can end in a half.
+pub(super) fn baselines(lines: &[LineMeasure]) -> Vec<f64> {
+    let steps = lines
+        .windows(2)
+        .map(|pair| to_64ths(pair[0].descent.into()) + to_64ths(pair[1].ascent.into()));
+    once(0.0)
+        .chain(steps)
+        .scan(0.0, |baseline, step| {
+            *baseline += step;
+            Some(*baseline)
+        })
+        .collect()
 }
 
 /// What puts an event at its place on the screen.
@@ -142,7 +164,7 @@ impl EventPlace<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{align_lines, EventBox, LineMeasure};
+    use super::{align_lines, baselines, EventBox, LineMeasure};
 
     /// A line that is `width` 64ths of a pixel wide.
     fn line(width: u8, is_blank: bool) -> LineMeasure {
@@ -173,6 +195,22 @@ mod tests {
     #[test]
     fn halves_of_a_64th_go_to_the_even_one() {
         assert_eq!(starts([99, 97, 95], 200.0, 2), [50.0, 52.0, 52.0]);
+    }
+
+    #[test]
+    fn what_is_above_and_below_a_baseline_is_rounded_by_itself() {
+        let line = |ascent: f32, descent: f32| LineMeasure {
+            ascent: ascent / 64.0,
+            descent: descent / 64.0,
+            ..LineMeasure::default()
+        };
+        let empty = line(100.5, 20.5);
+        let text = line(201.0, 41.0);
+        let steps = |lines: &[LineMeasure]| -> Vec<f64> {
+            baselines(lines).iter().map(|step| step * 64.0).collect()
+        };
+        assert_eq!(steps(&[empty, text, text]), [0.0, 221.0, 463.0]);
+        assert_eq!(steps(&[text, empty, text]), [0.0, 141.0, 362.0]);
     }
 
     #[test]
