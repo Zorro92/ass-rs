@@ -89,10 +89,11 @@ pub(super) fn read_style<'a>(line: &'a str, format: &[&str], span: Span) -> Styl
 }
 
 /// Split `*Parent,` off a style `line` that builds on another style: a line with
-/// more fields than the `field_count` of the format. In any other line a star
+/// one more field than the `field_count` of the format. In any other line a star
 /// belongs to the style's own name, as in the `*Default` of old scripts.
 fn split_parent(line: &str, field_count: usize) -> (&str, Option<&str>) {
-    let has_parent = line.trim_start().starts_with('*') && line.split(',').count() > field_count;
+    let has_parent =
+        line.trim_start().starts_with('*') && line.split(',').count() == field_count + 1;
     match line.split_once(',') {
         Some((parent, own_fields)) if has_parent => {
             let parent = parent.trim_start().trim_start_matches('*').trim();

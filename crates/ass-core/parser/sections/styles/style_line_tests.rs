@@ -180,3 +180,13 @@ fn test_parse_style_line_keeps_spaces_after_the_name() {
         ("Sign  ", "Arial", "24")
     );
 }
+
+/// Of a line with still more fields those at its end are left out.
+#[test]
+fn test_parse_style_line_starred_name_before_too_many_fields() {
+    let format = ["Name", "Fontname", "Fontsize"];
+    let line = "*Default,Arial,24,&H00FFFFFF,0,0";
+    let style = StylesParser::parse_style_line(line, &format, 1).unwrap();
+    assert_eq!((style.name, style.parent), ("*Default", None));
+    assert_eq!((style.fontname, style.fontsize), ("Arial", "24"));
+}
