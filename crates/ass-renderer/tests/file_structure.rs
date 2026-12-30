@@ -88,3 +88,22 @@ fn lines_after_an_unknown_section_header_count() {
     ];
     assert!(is_plain(&parts, &[FIRST, SECOND]));
 }
+
+#[test]
+fn lines_can_end_with_a_carriage_return() {
+    let parts = [INFO, STYLES, EVENTS, FIRST, SECOND];
+    for end in ["\r", "\r\n", "\r\r\n"] {
+        let script = parts.concat().replace('\n', end);
+        assert!(is_plain(&[&script], &[FIRST, SECOND]), "{end:?}");
+    }
+}
+
+/// Files that were joined have them in the middle.
+#[test]
+fn byte_order_marks_before_lines_mean_nothing() {
+    let mark = "\u{feff}";
+    let parts = [
+        mark, mark, INFO, mark, STYLES, mark, EVENTS, FIRST, mark, SECOND,
+    ];
+    assert!(is_plain(&parts, &[FIRST, SECOND]));
+}

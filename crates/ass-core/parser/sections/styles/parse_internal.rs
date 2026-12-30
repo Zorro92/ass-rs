@@ -80,7 +80,7 @@ impl<'a> StylesParser<'a> {
         };
 
         // Calculate span for this style line
-        let full_line = self.current_line();
+        let full_line = self.tracker.current_line();
         let span = line_start.span_for(full_line.len());
 
         Some(Style {

@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use crate::parser::{
     ast::{SectionType, Span},
-    position_tracker::PositionTracker,
+    position_tracker::{first_line, PositionTracker},
 };
 
 /// Generic parser for binary data sections (`[Fonts\]` and `[Graphics]`)
@@ -67,7 +67,7 @@ impl<'a, T> BinaryDataParser<'a, T> {
     /// Parse single entry (key: + data lines)
     fn parse_entry(&mut self) -> Option<T> {
         let entry_start = self.tracker.checkpoint();
-        let line = self.current_line();
+        let line = self.tracker.current_line();
 
         if let Some(filename) = self.entry_name(line) {
             self.tracker.skip_line();
@@ -91,7 +91,7 @@ impl<'a, T> BinaryDataParser<'a, T> {
         let mut data_lines = Vec::new();
 
         while !self.tracker.is_at_end() && !self.at_next_section() {
-            let data_line = self.current_line();
+            let data_line = self.tracker.current_line();
             let trimmed = data_line.trim();
 
             if trimmed.is_empty() || self.entry_name(data_line).is_some() {
@@ -130,16 +130,9 @@ impl<'a, T> BinaryDataParser<'a, T> {
         let Some(header) = remaining.strip_prefix('[') else {
             return false;
         };
-        let header = header.lines().next().unwrap_or_default();
+        let header = first_line(header);
         let name = header.split_once(']').map(|(name, _)| name);
         !is_encoded(header) || name.and_then(SectionType::from_header_name).is_some()
-    }
-
-    /// Get current line from source
-    fn current_line(&self) -> &'a str {
-        let remaining = self.tracker.remaining();
-        let end = remaining.find('\n').unwrap_or(remaining.len());
-        &remaining[..end]
     }
 
     /// Skip whitespace and comment lines

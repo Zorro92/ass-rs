@@ -78,7 +78,8 @@ impl HeaderScan {
     fn of(script: &Script<'_>) -> Self {
         let mut scan = Self::default();
         let mut in_info = false;
-        for line in parts_without_files(script).into_iter().flat_map(str::lines) {
+        let parts = parts_without_files(script).into_iter();
+        for line in parts.flat_map(|part| part.split(['\n', '\r'])) {
             let line = line.trim_start_matches(['\u{feff}', ' ', '\t']);
             let header = |name: &str| {
                 line.get(..name.len())
@@ -197,6 +198,12 @@ mod tests {
         ] {
             assert!(parts.contains(kept), "{kept} in {parts}");
         }
+    }
+
+    #[test]
+    fn lines_can_end_with_a_carriage_return() {
+        let source = "[Script Info]\rTitle: a\r[V4+ Styles]\r[Events]\r";
+        assert!(HeaderScan::of(&parse(source)).is_ass);
     }
 
     #[test]

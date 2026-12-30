@@ -10,6 +10,7 @@ use crate::{
         ast::{Section, SectionType},
         binary_data::{FontsParser, GraphicsParser},
         errors::{IssueCategory, IssueSeverity, ParseError, ParseIssue},
+        position_tracker::first_line,
         sections::{EventsParser, ScriptInfoParser, StylesParser},
     },
     utils::CoreError,
@@ -36,7 +37,7 @@ impl<'a> Parser<'a> {
     /// Parse a single section (e.g., [Script Info])
     pub(super) fn parse_section(&mut self) -> Result<Section<'a>> {
         let remaining = &self.source[self.position..];
-        let header_line = remaining.lines().next().unwrap_or_default();
+        let header_line = first_line(remaining);
         let Some(header) = header_line.strip_prefix('[') else {
             return Err(CoreError::from(ParseError::ExpectedSectionHeader {
                 line: self.line,

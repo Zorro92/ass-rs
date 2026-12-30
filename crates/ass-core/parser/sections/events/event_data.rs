@@ -92,7 +92,7 @@ impl<'a> EventsParser<'a> {
         // Calculate span for this event line
         // We need to get the original line length from parse_event_line
         // For now, use the current line method to get the full line
-        let full_line = self.current_line();
+        let full_line = self.tracker.current_line();
         let span = line_start.span_for(full_line.len());
 
         Some(Event {

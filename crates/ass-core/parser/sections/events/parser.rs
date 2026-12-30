@@ -73,7 +73,7 @@ impl<'a> EventsParser<'a> {
             }
 
             let line_start = self.tracker.checkpoint();
-            let line = self.current_line().trim_start();
+            let line = self.tracker.current_line().trim_start();
 
             if line.is_empty() {
                 self.tracker.skip_line();
@@ -104,13 +104,6 @@ impl<'a> EventsParser<'a> {
             let fields: Vec<&'a str> = format_data.split(',').map(str::trim).collect();
             self.format = Some(fields);
         }
-    }
-
-    /// Get current line from source
-    pub(super) fn current_line(&self) -> &'a str {
-        let remaining = self.tracker.remaining();
-        let end = remaining.find('\n').unwrap_or(remaining.len());
-        &remaining[..end]
     }
 
     /// Check if at start of next section

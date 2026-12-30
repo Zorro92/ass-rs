@@ -3,6 +3,7 @@
 //! Holds the cursor state (byte offset, line, column) over a source string and
 //! exposes span-construction helpers used throughout the parser.
 
+use super::{after_first_line, first_line};
 use crate::parser::ast::Span;
 
 /// Tracks current position in source text with line/column information
@@ -68,13 +69,17 @@ impl<'a> PositionTracker<'a> {
         let end = (self.offset + bytes).min(self.source.len());
 
         while self.offset < end {
-            if self.source.as_bytes().get(self.offset) == Some(&b'\n') {
-                self.offset += 1;
+            let is_line_end = match self.source.as_bytes()[self.offset..] {
+                [b'\r', next, ..] => next != b'\n',
+                [byte, ..] => matches!(byte, b'\n' | b'\r'),
+                [] => false,
+            };
+            self.offset += 1;
+            if is_line_end {
                 self.line += 1;
                 self.column = 1;
                 self.line_start = self.offset;
             } else {
-                self.offset += 1;
                 self.column += 1;
             }
         }
@@ -88,23 +93,34 @@ impl<'a> PositionTracker<'a> {
     }
 
     /// Skip whitespace and update position
+    ///
+    /// Byte order marks count as whitespace: files that were joined have them
+    /// in the middle.
     pub fn skip_whitespace(&mut self) {
-        while let Some(&ch) = self.source.as_bytes().get(self.offset) {
-            if ch == b' ' || ch == b'\t' || ch == b'\r' {
-                self.advance(1);
-            } else {
-                break;
+        loop {
+            match self.source.as_bytes()[self.offset..] {
+                [b' ' | b'\t' | b'\r', ..] => self.advance(1),
+                [0xEF, 0xBB, 0xBF, ..] => self.advance(3),
+                _ => break,
             }
         }
     }
 
+    /// Get the rest of the current line, without its end
+    #[must_use]
+    pub fn current_line(&self) -> &'a str {
+        first_line(self.remaining())
+    }
+
     /// Skip to end of current line
     pub fn skip_line(&mut self) {
-        while let Some(&ch) = self.source.as_bytes().get(self.offset) {
-            self.advance(1);
-            if ch == b'\n' {
-                break;
-            }
+        if let Some(rest) = after_first_line(self.remaining()) {
+            self.offset = self.source.len() - rest.len();
+            self.line += 1;
+            self.column = 1;
+            self.line_start = self.offset;
+        } else {
+            self.advance_to(self.source.len());
         }
     }
 

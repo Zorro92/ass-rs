@@ -139,3 +139,24 @@ fn tracker_windows_line_endings() {
     assert_eq!(tracker.line(), 2);
     assert_eq!(tracker.column(), 1);
 }
+
+#[test]
+fn tracker_counts_lines_of_all_kinds() {
+    let source = "a\rb\r\nc\n\rd";
+    let mut skipping = PositionTracker::new(source);
+    for (offset, line) in [(2, 2), (5, 3), (7, 4), (8, 5), (9, 5), (9, 5)] {
+        skipping.skip_line();
+        assert_eq!((skipping.offset(), skipping.line()), (offset, line));
+        let mut advancing = PositionTracker::new(source);
+        advancing.advance_to(offset);
+        assert_eq!(advancing.line(), line);
+        assert_eq!(advancing.column(), skipping.column());
+    }
+}
+
+#[test]
+fn tracker_skips_byte_order_marks_as_whitespace() {
+    let mut tracker = PositionTracker::new(" \u{feff}\t\u{feff}x\u{feff}\r\n");
+    tracker.skip_whitespace();
+    assert_eq!(tracker.current_line(), "x\u{feff}");
+}
