@@ -11,15 +11,17 @@ use crate::pipeline::{
     text_segmenter::TextSegment,
 };
 
+use super::trim::has_visible_text;
 use super::types::TextDefaults;
 
 /// Split the event's tagged segments into logical lines on explicit `\N`
 /// newlines, preserving per-segment tags.
 ///
-/// As in libass, a newline that ends an empty line (after another newline,
-/// or at the start) makes a line of its own: one segment with no text and
-/// the tags of that newline, which give it half its font's height. A
-/// newline at the very end adds nothing.
+/// As in libass, a newline that ends a line with nothing to see on it counts
+/// towards that line's height: it adds a segment with no text and the tags of
+/// the newline. That segment is the whole line after another newline or at the
+/// start, which gives it half its font's height. A newline at the very end adds
+/// no line.
 pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<TextSegment>> {
     let mut logical_lines: Vec<Vec<TextSegment>> = Vec::new();
     let mut current_line_segments: Vec<TextSegment> = Vec::new();
@@ -41,7 +43,7 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
             let start = next_line;
             next_line += part.len() + 1;
             if i > 0 {
-                if current_line_segments.is_empty() {
+                if !has_visible_text(&current_line_segments) {
                     current_line_segments.push(TextSegment {
                         text: String::new(),
                         start: segment.start,

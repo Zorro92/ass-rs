@@ -106,3 +106,16 @@ fn an_empty_line_takes_the_size_of_the_newline_ending_it() {
         two.1 - one.1
     );
 }
+
+#[test]
+fn a_line_of_spaces_is_as_tall_as_the_newline_ending_it() {
+    let same = ink_rows(&render(r"{\an7\pos(100,50)}I\N \N{\fs40}I"));
+    let taller = ink_rows(&render(r"{\an7\pos(100,50)}I\N {\fs80}\N{\fs40}I"));
+    assert!(
+        (39..=41).contains(&(taller.1 - same.1)),
+        "the newline of size 80 added {} px, expected 40",
+        taller.1 - same.1
+    );
+    let smaller = ink_rows(&render(r"{\an7\pos(100,50)}I\N {\fs20}\N{\fs40}I"));
+    assert_eq!(smaller, same);
+}
