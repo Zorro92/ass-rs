@@ -285,6 +285,15 @@ impl TextData {
             strikeout: effects.any(|effect| matches!(effect, TextEffect::Strikethrough)),
         }
     }
+
+    /// How far the baseline climbs for every pixel to the right.
+    pub(crate) fn climb(&self) -> f64 {
+        let climb = self.effects.iter().find_map(|effect| match effect {
+            TextEffect::Shear(shear) => Some(shear.climb()),
+            _ => None,
+        });
+        climb.unwrap_or(0.0)
+    }
 }
 
 impl TextData {

@@ -7,7 +7,7 @@ use alloc::{boxed::Box, string::String, vec::Vec};
 use core::mem;
 
 use crate::pipeline::shaping::bidi::{ends_paragraph, visual_order};
-use crate::pipeline::shaping::EventText;
+use crate::pipeline::shaping::{EventText, ShapedText};
 use crate::pipeline::text_segmenter::{FlowPiece, TextSegment};
 use crate::pipeline::TextData;
 
@@ -67,6 +67,26 @@ pub(super) fn order_line(line: &mut Vec<TextSegment>) {
         let mut pieces: Vec<Option<TextSegment>> = paragraph.into_iter().map(Some).collect();
         let order = visual_order(&levels).into_iter();
         line.extend(order.filter_map(|at| pieces[at].take()));
+    }
+}
+
+/// How far the baseline of a style run has climbed over the pieces of it that
+/// follow each other on a line.
+#[derive(Default)]
+pub(super) struct Climb {
+    run: Option<usize>,
+    pixels: f64,
+}
+
+impl Climb {
+    /// Move the `layer` of the next `piece` to where the last one ends. Every
+    /// run starts on the baseline of the line.
+    pub(super) fn lift(&mut self, piece: &FlowPiece, layer: &mut TextData, shaped: &ShapedText) {
+        if self.run.replace(piece.run) != Some(piece.run) {
+            self.pixels = 0.0;
+        }
+        layer.view.pen.1 += self.pixels;
+        self.pixels = shaped.climbed(self.pixels, layer.climb());
     }
 }
 

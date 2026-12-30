@@ -170,3 +170,17 @@ fn a_run_is_drawn_as_one() {
     assert_eq!(drawn(&format!("{tags}שלום Hello{{\\i1}} Hi שלום")).len(), 6);
     assert_eq!(drawn(&format!(r"{tags}שלום Hello\NHello שלום")).len(), 6);
 }
+
+/// The baseline goes on where the piece of a run to the left ends.
+#[test]
+fn a_sheared_run_climbs_over_all_directions() {
+    let rows = |text: &str| {
+        let frame = auto(text);
+        let is_drawn = |row: &&[u8]| row.iter().any(|&value| value > 0);
+        frame.chunks_exact(4 * W).filter(is_drawn).count()
+    };
+    let (one, both) = (rows(r"{\fay0.5}Hello"), rows(r"{\fay0.5}Hello שלום"));
+    assert!(both > one + 25, "{one} {both}");
+    let restarted = rows(r"{\fay0.5}Hello{\fay0.499} שלום");
+    assert!(restarted < both - 25, "{restarted} {both}");
+}

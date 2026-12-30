@@ -77,10 +77,16 @@ impl super::SoftwareBackend {
         let (mut width, mut sung_width) = (0.0, 0.0);
         for piece in pieces {
             let shaped = self.shaped_run(piece, &run)?;
-            let start = (piece.view.pen.0 - data.view.pen.0) as f32;
-            for mut glyph in self.run_glyphs(piece, &run, &shaped)? {
-                glyph.move_right(start);
-                glyphs.push(glyph);
+            let mut placed = self.run_glyphs(piece, &run, &shaped)?;
+            let [start, end] = [&data.view, &piece.view].map(|view| view.pen);
+            let way = ((end.0 - start.0) as f32, (end.1 - start.1) as f32);
+            if way != (0.0, 0.0) {
+                placed.iter_mut().for_each(|glyph| glyph.move_by(way));
+            }
+            if glyphs.is_empty() {
+                glyphs = placed;
+            } else {
+                glyphs.append(&mut placed);
             }
             sung_width = width + shaped.sung_width(data.spacing);
             width += f64::from(shaped.spaced_width(data.spacing));

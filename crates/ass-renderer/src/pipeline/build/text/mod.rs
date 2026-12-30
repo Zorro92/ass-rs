@@ -42,7 +42,7 @@ mod wrap;
 
 use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
-use directions::{cut_directions, in_text_order, order_line, AUTOMATIC};
+use directions::{cut_directions, in_text_order, order_line, Climb, AUTOMATIC};
 use event_room::event_room;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
@@ -178,6 +178,7 @@ impl super::SoftwarePipeline {
                 continue;
             }
             let mut pen_x = measure.start;
+            let mut climb = Climb::default();
             let mut line_layers = Vec::with_capacity(line_segments.len());
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
@@ -255,6 +256,9 @@ impl super::SoftwarePipeline {
                 // Add effects (formatting, outline/shadow/blur, rotation, shear,
                 // scale, clip).
                 self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
+                if let Some(piece) = &segment.piece {
+                    climb.lift(piece, &mut layer, &shaped);
+                }
                 if border.boxed {
                     let run = BoxedRun {
                         text: &layer,

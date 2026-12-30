@@ -13,7 +13,7 @@ use tiny_skia::Point;
 use super::border::RunBorder;
 use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::{TextData, TextEffect};
+use crate::pipeline::TextData;
 
 /// A run to put boxes behind.
 pub(super) struct BoxedRun<'a> {
@@ -87,12 +87,8 @@ impl BoxedRun<'_> {
             return drawing.outlines().iter().map(cell).collect();
         }
         let spacing = self.text.spacing;
-        let climb = self.text.effects.iter().find_map(|effect| match effect {
-            TextEffect::Shear(shear) => Some(shear.climb()),
-            _ => None,
-        });
         self.shaped
-            .pens(spacing, climb.unwrap_or(0.0), self.text.view.pen.1)
+            .pens(spacing, self.text.climb(), self.text.view.pen.1)
             .map(|(glyph, pen)| Cell {
                 pen,
                 width: glyph.x_advance + spacing,

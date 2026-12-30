@@ -38,11 +38,12 @@ pub(super) struct RunGlyph {
 }
 
 impl RunGlyph {
-    /// Move the glyph `way` pixels along the baseline.
-    pub(super) fn move_right(&mut self, way: f32) {
+    /// Move the glyph this many pixels to the right and down.
+    pub(super) fn move_by(&mut self, (right, down): (f32, f32)) {
         let outlines = [Some(&mut self.glyph), self.backdrop.as_mut()];
         for outline in outlines.into_iter().flatten() {
-            outline.place.pen.x += way;
+            outline.place.pen.x += right;
+            outline.place.pen.y += down;
         }
     }
 }
