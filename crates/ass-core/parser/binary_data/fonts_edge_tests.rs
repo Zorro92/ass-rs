@@ -139,3 +139,15 @@ fn fonts_parser_multiple_entries_with_edge_cases() {
         panic!("Expected Fonts section");
     }
 }
+
+/// All characters of the header are ones that data can have, too.
+#[test]
+fn a_header_in_upper_case_ends_the_data() {
+    let content = "fontname: a.ttf\n1W&U\n[W&U]\n[EVENTS]\nDialogue: x\n";
+    let (section, position, _) = FontsParser::parse(content, 0, 1);
+    let Section::Fonts(fonts) = section else {
+        panic!("fonts");
+    };
+    assert_eq!(fonts[0].data_lines, ["1W&U", "[W&U]"]);
+    assert!(content[position..].starts_with("[EVENTS]"));
+}

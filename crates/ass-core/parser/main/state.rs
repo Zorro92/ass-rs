@@ -5,7 +5,10 @@
 //! construction entry points.
 
 use crate::{
-    parser::{ast::Section, errors::ParseIssue},
+    parser::{
+        ast::{Section, SectionType},
+        errors::ParseIssue,
+    },
     ScriptVersion,
 };
 use alloc::vec::Vec;
@@ -31,6 +34,8 @@ pub(in crate::parser) struct Parser<'a> {
     pub(super) styles_format: Option<Vec<&'a str>>,
     /// Format fields for `[Events\]` section
     pub(super) events_format: Option<Vec<&'a str>>,
+    /// The section that lines after an unknown header belong to
+    pub(super) resumable: Option<SectionType>,
     /// Extension registry for custom tag handlers and section processors
     #[cfg(feature = "plugins")]
     pub(super) registry: Option<&'a ExtensionRegistry>,
@@ -48,6 +53,7 @@ impl<'a> Parser<'a> {
             issues: Vec::new(),
             styles_format: None,
             events_format: None,
+            resumable: None,
             #[cfg(feature = "plugins")]
             registry: None,
         }
@@ -68,6 +74,7 @@ impl<'a> Parser<'a> {
             issues: Vec::new(),
             styles_format: None,
             events_format: None,
+            resumable: None,
             registry,
         }
     }

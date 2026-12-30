@@ -62,3 +62,29 @@ fn the_wrap_style_is_the_number_at_its_start() {
     assert!(script("2 (none)") == none);
     assert!(script("258") == smart);
 }
+
+#[test]
+fn section_names_can_be_in_any_case() {
+    let lower = |part: &str| {
+        let (header, rest) = part.split_once('\n').expect("header");
+        format!("{}\n{rest}", header.to_lowercase())
+    };
+    let parts = [INFO, STYLES, EVENTS].map(lower);
+    assert!(is_plain(
+        &[&parts[0], &parts[1], &parts[2], FIRST],
+        &[FIRST]
+    ));
+    let upper = [INFO, STYLES, "[EVENTS] all\n", FIRST];
+    assert!(is_plain(&upper, &[FIRST]));
+}
+
+#[test]
+fn lines_after_an_unknown_section_header_count() {
+    let garbage = "[Aegisub Project Garbage]\nScroll Position: 3\nActive Line: 2\n\n";
+    let title = "[Script Info]\nTitle: a\n";
+    let settings = INFO.replace("[Script Info]\n", "");
+    let parts = [
+        title, garbage, &settings, STYLES, garbage, EVENTS, FIRST, garbage, SECOND,
+    ];
+    assert!(is_plain(&parts, &[FIRST, SECOND]));
+}

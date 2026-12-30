@@ -5,7 +5,10 @@
 
 use alloc::vec::Vec;
 
-use crate::parser::{ast::Span, position_tracker::PositionTracker};
+use crate::parser::{
+    ast::{SectionType, Span},
+    position_tracker::PositionTracker,
+};
 
 /// Generic parser for binary data sections (`[Fonts\]` and `[Graphics]`)
 pub(super) struct BinaryDataParser<'a, T> {
@@ -124,7 +127,12 @@ impl<'a, T> BinaryDataParser<'a, T> {
     /// Check if at start of next section
     fn at_next_section(&self) -> bool {
         let remaining = self.tracker.remaining().trim_start();
-        remaining.starts_with('[') && !is_encoded(remaining.lines().next().unwrap_or_default())
+        let Some(header) = remaining.strip_prefix('[') else {
+            return false;
+        };
+        let header = header.lines().next().unwrap_or_default();
+        let name = header.split_once(']').map(|(name, _)| name);
+        !is_encoded(header) || name.and_then(SectionType::from_header_name).is_some()
     }
 
     /// Get current line from source
@@ -161,8 +169,8 @@ impl<'a, T> BinaryDataParser<'a, T> {
 }
 
 /// Whether every character of a line is one of the encoding's, from `!` to
-/// `` ` ``. A comment has a space and a section header a lower-case letter,
-/// which are not, so data can start with the characters that start these.
+/// `` ` ``. A comment has a space and most section headers have a lower-case
+/// letter, which are not, so data can start with the characters that start these.
 fn is_encoded(line: &str) -> bool {
     line.trim_end().bytes().all(|b| matches!(b, b'!'..=b'`'))
 }
