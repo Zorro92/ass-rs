@@ -28,6 +28,11 @@ const PLAIN: Style<'_> = Style {
 };
 
 fn render(style: Style<'_>, text: &str) -> Vec<u8> {
+    render_at((320, 180), style, text)
+}
+
+/// The frame of `text` in a script of this `width` and `height`.
+fn render_at((width, height): (u32, u32), style: Style<'_>, text: &str) -> Vec<u8> {
     let Style {
         size,
         colours: [fill, outline],
@@ -36,7 +41,7 @@ fn render(style: Style<'_>, text: &str) -> Vec<u8> {
         alignment,
     } = style;
     let script = format!(
-        "[Script Info]\nPlayResX: 320\nPlayResY: 180\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,{size},{fill},&H000000FF,{outline},&H00000000,0,0,0,0,{shape},{border},{alignment},10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
+        "[Script Info]\nPlayResX: {width}\nPlayResY: {height}\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,{size},{fill},&H000000FF,{outline},&H00000000,0,0,0,0,{shape},{border},{alignment},10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
     );
     let script = Script::parse(&script).expect("parse");
     let context = RenderContext::new(320, 180);
@@ -88,6 +93,29 @@ fn a_size_below_zero_is_as_large_as_above() {
         ..boxed
     };
     assert_same(below, boxed, "a box");
+}
+
+/// The font says how large that is, whatever the script's resolution is.
+#[test]
+fn a_size_of_zero_is_drawn_small() {
+    let one = Style {
+        border: "1,0,0",
+        ..sized("0")
+    };
+    let letter = |resolution, style, text| {
+        render_at(resolution, style, &format!("{{\\an7\\pos(0,0)}}{text}g"))
+    };
+    let zero = letter((320, 180), one, "");
+    assert!(!is_blank(&zero), "nothing drawn");
+    assert!(zero == letter((640, 360), one, ""));
+    for tags in [r"{\fs+5}", r"{\fs0}", r"{\t(\fs+9)}"] {
+        assert!(zero == letter((320, 180), one, tags), "{tags}");
+    }
+    let wide = letter((320, 180), one, r"{\fscx200}");
+    assert!(zero != wide);
+    let plain = letter((320, 180), PLAIN, "");
+    assert!(plain != letter((320, 180), PLAIN, r"{\fs20}"));
+    assert!(zero != plain);
 }
 
 #[test]

@@ -69,18 +69,24 @@ impl FontMetrics {
         self.ascender - self.descender
     }
 
+    /// What a font size is the height of, in font units: the ascender minus the
+    /// descender, or the em if that is nothing.
+    pub(super) fn sized_height(&self) -> f32 {
+        let height = self.real_height();
+        if height > 0.0 {
+            height
+        } else {
+            self.units_per_em
+        }
+    }
+
     /// Em size in pixels for an ASS font size.
     ///
     /// ASS font sizes, as in VSFilter and libass, give the height of the
     /// ascender-to-descender box rather than the em, so fonts whose
     /// ascent plus descent differs from their em are scaled to fit.
     pub fn em_size(&self, font_size: f32) -> f32 {
-        let height = self.real_height();
-        if height > 0.0 {
-            font_size * self.units_per_em / height
-        } else {
-            font_size
-        }
+        font_size * self.units_per_em / self.sized_height()
     }
 
     /// Calculate line height at given font size.

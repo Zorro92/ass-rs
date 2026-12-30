@@ -79,7 +79,7 @@ pub enum IntermediateLayer {
     /// Vector graphics layer
     Vector(VectorData),
     /// Text layer
-    Text(TextData),
+    Text(Box<TextData>),
 }
 
 impl IntermediateLayer {

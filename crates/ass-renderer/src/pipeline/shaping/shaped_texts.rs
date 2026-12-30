@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::utils::{LimitedCache, RenderError};
 
-use super::{ShapeStyle, ShapedGlyph, ShapedText, TextFlow};
+use super::{GlyphSizeKey, ShapeStyle, ShapedGlyph, ShapedText, TextFlow};
 
 /// The memory that the texts may take.
 const MAX_BYTES: usize = 16 << 20;
@@ -16,7 +16,7 @@ pub(super) struct ShapeKey {
     /// What is around the text.
     pub(super) flow: Option<TextFlow>,
     pub(super) family: String,
-    pub(super) size: [u64; 2],
+    pub(super) size: GlyphSizeKey,
     pub(super) style: ShapeStyle,
 }
 
@@ -70,7 +70,7 @@ mod tests {
                 text: "one".to_string(),
                 flow: None,
                 family: "Arial".to_string(),
-                size: [0, 0],
+                size: ([0, 0], false),
                 style: ShapeStyle::default(),
             };
             let shape = || {
@@ -102,7 +102,7 @@ mod tests {
             text: String::new(),
             flow: None,
             family: String::new(),
-            size: [0, 0],
+            size: ([0, 0], false),
             style: ShapeStyle::default(),
         };
         let fail = || Err(RenderError::InvalidDimensions);

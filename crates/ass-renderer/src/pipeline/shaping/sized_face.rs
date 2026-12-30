@@ -77,6 +77,11 @@ impl<'a> SizedFace<'a> {
         let ttf = face.ttf()?;
         let metrics = FontMetrics::from_face(&ttf);
         let advances = HintedAdvances::of(&ttf, &metrics);
+        let size = size.for_height(metrics.sized_height());
+        let height = |units: f32| {
+            let is_measured = !size.is_of_font();
+            is_measured.then(|| size.y(advances.exact(units as i32)))
+        };
         Ok(Self {
             id: face.id,
             face,
@@ -88,8 +93,8 @@ impl<'a> SizedFace<'a> {
             synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),
             ttf,
             em_size: metrics.em_size(size.down as f32),
-            ascent: size.y(advances.exact(metrics.ascender as i32)),
-            descent: size.y(advances.exact(metrics.descender as i32)),
+            ascent: height(metrics.ascender).unwrap_or_default(),
+            descent: height(metrics.descender).unwrap_or_default(),
         })
     }
 
@@ -132,7 +137,11 @@ impl<'a> SizedFace<'a> {
                 let own = self.ttf.glyph_hor_advance(id).map_or(0, i32::from);
                 (self.auto_hinted_advance(id), own, x_advance)
             };
-            let advance = advances.hinted(auto_hinted, own, shaped);
+            let advance = if size.is_of_font() {
+                advances.exact(shaped)
+            } else {
+                advances.hinted(auto_hinted, own, shaped)
+            };
             if letter.0 != cluster {
                 letter = (cluster, 0);
             }
@@ -207,7 +216,7 @@ impl<'a> SizedFace<'a> {
 mod tests {
     use super::super::faces::LoadedFace;
     use super::super::test_font::{build, build_with_boxes, build_with_forms, Name};
-    use super::super::{ShapeStyle, ShapedGlyph};
+    use super::super::{GlyphSize, ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace, TextPiece};
     use crate::pipeline::font_set::FontSet;
     use rustybuzz::Direction;
@@ -216,7 +225,12 @@ mod tests {
     const NAMES: &[Name<'_>] = &[(1, 0, 1, b"Legacy"), (1, 0, 6, b"Legacy")];
 
     /// `text` shaped at `size` from `font`, whose em is 1000 units.
-    fn shape(font: Vec<u8>, text: &str, direction: Direction, size: f32) -> Vec<ShapedGlyph> {
+    fn shape(
+        font: Vec<u8>,
+        text: &str,
+        direction: Direction,
+        size: impl Into<GlyphSize>,
+    ) -> Vec<ShapedGlyph> {
         let mut db = fontdb::Database::new();
         db.load_font_data(font);
         let id = db.faces().next().expect("face").id;
@@ -263,6 +277,19 @@ mod tests {
                 (0, 11, 184.0, 26.0)
             ]
         );
+    }
+
+    /// One unit of the font is then a 64th of a pixel, widths are not rounded
+    /// and lines have no height.
+    #[test]
+    fn a_size_of_zero_draws_fonts_in_their_own_units() {
+        let font = build(4, &[(3, 1, &[(0x41, 2), (0x42, 3)])], NAMES);
+        let size = GlyphSize::scaled(0.0, (200.0, 50.0));
+        let glyphs = shape(font, "AB", Direction::LeftToRight, size);
+        let advances: Vec<_> = glyphs.iter().map(|g| g.x_advance).collect();
+        assert_eq!(advances, [300.0 * 2.0 / 64.0, 400.0 * 2.0 / 64.0]);
+        assert_eq!((glyphs[0].ascent, glyphs[0].descent), (0.0, 0.0));
+        assert_eq!(glyphs[0].font_size, 0.5 * 1000.0 / 64.0);
     }
 
     #[test]

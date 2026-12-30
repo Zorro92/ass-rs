@@ -14,7 +14,7 @@ use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
 use crate::backends::{be_blur, blur};
 use crate::pipeline::drawing::DrawingShape;
 use crate::pipeline::outline::{OutlineKey, PlacedOutline};
-use crate::pipeline::shaping::{TextFlow, TextLines};
+use crate::pipeline::shaping::{GlyphSizeKey, TextFlow, TextLines};
 use crate::pipeline::TextData;
 use crate::utils::LimitedCache;
 
@@ -34,7 +34,7 @@ pub(super) struct RunKey {
     fonts: u64,
     text: String,
     font: String,
-    size: [u64; 2],
+    size: GlyphSizeKey,
     spacing: u32,
     spaced: bool,
     kerning: bool,

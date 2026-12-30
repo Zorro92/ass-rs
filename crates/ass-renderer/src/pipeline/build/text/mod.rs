@@ -263,7 +263,7 @@ impl super::SoftwarePipeline {
 
                 layer.effects.extend(karaoke);
 
-                all_layers.push(IntermediateLayer::Text(layer));
+                all_layers.push(IntermediateLayer::Text(Box::new(layer)));
             }
         }
 
@@ -278,7 +278,10 @@ impl super::SoftwarePipeline {
         if let Some(shadow_box) = shadow_box {
             all_layers.iter_mut().for_each(drop_shadow);
             let layer = room.and_then(|room| shadow_box.layer(&room, context));
-            all_layers.splice(0..0, layer.map(IntermediateLayer::Text));
+            all_layers.splice(
+                0..0,
+                layer.map(|layer| IntermediateLayer::Text(Box::new(layer))),
+            );
         }
         Ok(EventLayout {
             layers: all_layers,

@@ -76,11 +76,7 @@ impl HintedAdvances {
 /// the shaping size, as a factor in 1/65536: its ascent and descent together
 /// are as high as the size.
 fn unrounded_factor(metrics: &FontMetrics) -> i64 {
-    let height = match metrics.real_height() as i64 {
-        height if height > 0 => height,
-        _ => metrics.units_per_em as i64,
-    };
-    divide((SHAPING_SIZE * 64) << 16, height)
+    divide((SHAPING_SIZE * 64) << 16, metrics.sized_height() as i64)
 }
 
 /// Whether the header of `face` asks for an em of whole pixels. The programs
