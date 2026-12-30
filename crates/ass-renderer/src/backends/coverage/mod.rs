@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use tiny_skia::{Path, PathSegment};
 
-use crate::backends::raster::Rasterizer;
+use crate::backends::raster::{has_mask, Grid, Rasterizer};
 
 mod blend;
 pub(crate) mod clip;
@@ -103,11 +103,10 @@ impl CoverageTile {
         Self::rasterize_pair(path, None, None)
     }
 
-    /// The pixels that a tile of `path` has, or one of a border whose other
-    /// side is the `second` one. libass blurs a mask in steps from its corner.
+    /// The pixels of libass's whole mask of `path`, or of a border whose other
+    /// side is the `second` one. `None` for one that it does not make.
     pub(crate) fn area(path: &Path, second: Option<&Path>) -> Option<PixelArea> {
-        let second = second.map(outline);
-        Some(outline(path).grid(second.as_ref())?.area())
+        Some(grid(&outline(path), second.map(outline).as_ref())?.tiles())
     }
 
     /// Rasterize what either `path` or the `second` one covers, or the part of
@@ -125,7 +124,7 @@ impl CoverageTile {
     ) -> Option<ops::Positioned> {
         let first = outline(path);
         let second = second.map(outline);
-        let grid = first.grid(second.as_ref())?;
+        let grid = grid(&first, second.as_ref())?;
         let within_cut = |area: PixelArea| {
             let cut = cut.unwrap_or(area);
             let (left, top) = (area.0.max(cut.0), area.1.max(cut.1));
@@ -152,6 +151,20 @@ impl CoverageTile {
         ops::trim(&mut tile.0, size);
         Some(tile)
     }
+}
+
+/// The grid that two sides of a shape are drawn on, or `None` for nothing and
+/// for a shape that is too large to be drawn.
+fn grid(first: &Rasterizer, second: Option<&Rasterizer>) -> Option<Grid> {
+    first
+        .grid(second)
+        .filter(|grid| has_mask(size(grid.tiles())))
+}
+
+/// The width and height of an area.
+pub(crate) fn size((left, top, right, bottom): PixelArea) -> (i64, i64) {
+    let length = |start: i32, end: i32| i64::from(end) - i64::from(start);
+    (length(left, right), length(top, bottom))
 }
 
 /// Close each contour in screen coordinates before clipping to a window.

@@ -177,12 +177,14 @@ impl GlyphShape {
         sides.filter_map(move |side| projection.outline(side))
     }
 
-    /// The first pixel of the mask across and down.
-    pub(super) fn corner(&self) -> Option<(i32, i32)> {
+    /// The pixels of libass's whole mask, or `None` for one that it does not
+    /// make.
+    pub(super) fn whole(&self) -> Option<PixelArea> {
         let mut outlines = self.drawn();
         let first = outlines.next()?;
-        let (left, top, ..) = CoverageTile::area(&first, outlines.next().as_ref())?;
-        Some((self.pixel.0 + left, self.pixel.1 + top))
+        let area = CoverageTile::area(&first, outlines.next().as_ref())?;
+        let ((left, top, right, bottom), (x, y)) = (area, self.pixel);
+        Some((x + left, y + top, x + right, y + bottom))
     }
 
     /// The mask from the pixel of the middle, or the part of it in the area

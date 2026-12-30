@@ -20,6 +20,20 @@ use super::segment::Segment;
 use super::tree::Region;
 use crate::backends::coverage::PixelArea;
 
+/// The most bytes of a mask, with the room to place its first row.
+const MAX_BYTES: i64 = i32::MAX as i64 - ROW_STEP;
+
+/// The rows of masks are a multiple of this many bytes long, as in libass with
+/// AVX2.
+const ROW_STEP: i64 = 32;
+
+/// Whether libass makes a mask of this width and height in pixels
+/// (`ass_alloc_bitmap`). Nothing is drawn of larger ones.
+pub(crate) fn has_mask((width, height): (i64, i64)) -> bool {
+    let row = (width + ROW_STEP - 1) & -ROW_STEP;
+    row <= MAX_BYTES / height.max(1)
+}
+
 /// The pixels around some lines, and the tiles that they are drawn in.
 #[derive(Clone, Copy)]
 pub(crate) struct Grid {

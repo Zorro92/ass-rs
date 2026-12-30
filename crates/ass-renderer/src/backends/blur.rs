@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 use super::be_blur;
-use super::cascade_blur::{gaussian_blur, gaussian_blur_in_place, Reach};
+use super::cascade_blur::{self, gaussian_blur, gaussian_blur_in_place, Reach};
 use super::coverage::ops::{pad, Positioned};
 use super::coverage::CoverageTile;
 
@@ -62,6 +62,12 @@ fn step_variance(step: u32) -> f64 {
 pub(crate) fn blur_reach(radius: (f64, f64)) -> Option<(Reach, Reach)> {
     let (x, y) = (blur_step(radius.0), blur_step(radius.1));
     ((x, y) != (0, 0)).then(|| (Reach::of(step_variance(x)), Reach::of(step_variance(y))))
+}
+
+/// Whether libass gives a mask of this width and height such a `\blur` at all.
+pub(crate) fn can_blur(size: (i64, i64), radius: (f64, f64)) -> bool {
+    let variance = |radius| step_variance(blur_step(radius));
+    cascade_blur::can_blur(size, variance(radius.0), variance(radius.1))
 }
 
 /// `tile` softened by a `\blur` with the `radius` in screen pixels across and

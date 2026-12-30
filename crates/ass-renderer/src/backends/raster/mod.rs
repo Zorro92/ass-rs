@@ -8,7 +8,7 @@ mod tree;
 
 use super::coverage::PixelArea;
 use curves::{point, Point};
-pub(crate) use grid::Grid;
+pub(crate) use grid::{has_mask, Grid};
 use segment::Segment;
 use tree::Output;
 

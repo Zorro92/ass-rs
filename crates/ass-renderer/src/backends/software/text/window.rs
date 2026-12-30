@@ -6,8 +6,9 @@
 //! takes. libass rasterizes all of it, or nothing when memory runs out.
 
 use crate::backends::blur::blur_reach;
-use crate::backends::coverage::PixelArea;
+use crate::backends::coverage::{size, PixelArea};
 
+use super::composed::around;
 use super::effects::RunEffects;
 use super::glyph_mask::GlyphShape;
 
@@ -62,14 +63,8 @@ impl Window {
         &self,
         shapes: impl Iterator<Item = &'a GlyphShape>,
     ) -> Option<PixelArea> {
-        let around = |a: PixelArea, b: PixelArea| {
-            let (left, top) = (a.0.min(b.0), a.1.min(b.1));
-            (left, top, a.2.max(b.2), a.3.max(b.3))
-        };
-        let (left, top, right, bottom) = shapes.map(GlyphShape::area).reduce(around)?;
-        let pixels = |from: i32, to: i32| i64::from(to) - i64::from(from);
-        let all = pixels(left, right).saturating_mul(pixels(top, bottom));
-        (all > self.whole).then_some(self.area)
+        let (width, height) = size(shapes.map(GlyphShape::area).reduce(around)?);
+        (width.saturating_mul(height) > self.whole).then_some(self.area)
     }
 }
 

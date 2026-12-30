@@ -88,6 +88,25 @@ impl Reach {
     }
 }
 
+/// The most pixels that a picture may have once it is blurred.
+const MAX_PIXELS: i64 = i32::MAX as i64 / 4;
+
+/// The rows of blurred pictures are a multiple of this many pixels long, as in
+/// libass with AVX2.
+const ROW_STEP: i64 = 16;
+
+/// Whether libass blurs a picture of this width and height at all. It leaves
+/// larger ones as they are.
+pub(crate) fn can_blur((width, height): (i64, i64), r2x: f64, r2y: f64) -> bool {
+    let grown = |length: i64, r2: f64| {
+        let method = find_best_method(r2);
+        let room = ((2 * method.radius as i64 + 9) << method.level) - 5;
+        ((length + room) & (-1 << method.level)) - 4
+    };
+    let row = (grown(width, r2x) + ROW_STEP - 1) & -ROW_STEP;
+    row * grown(height, r2y) <= MAX_PIXELS
+}
+
 /// How far the picture grows on each side.
 fn spread(method: &Method) -> i32 {
     i32::try_from(((method.radius + 4) << method.level) - 4).unwrap_or(i32::MAX)

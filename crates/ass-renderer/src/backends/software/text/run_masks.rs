@@ -10,8 +10,10 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use crate::backends::be_blur;
 use crate::backends::blur;
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
+use crate::backends::raster::has_mask;
 use crate::utils::LimitedCache;
 
 use super::composed::composed;
@@ -91,6 +93,8 @@ pub(super) struct RunMasks {
     /// Whether libass's mask of what casts the shadow is wider and taller than
     /// this one.
     has_room: (bool, bool),
+    /// The width and height of the whole masks of the fill and the border.
+    sizes: [(i64, i64); 2],
 }
 
 impl RunMasks {
@@ -107,37 +111,51 @@ impl RunMasks {
         let borders = shapes.iter().filter_map(|shapes| shapes.border.as_ref());
         let cut = window.cut(fills.clone().chain(borders.clone()));
         let steps = blur::blur_reach(run.blur).map(|(x, y)| (x.period, y.period));
-        let (fill, fill_room) = composed(fills, cut, steps, kept).unzip();
-        let (border, border_room) = composed(borders, cut, steps, kept).unzip();
+        let fill = composed(fills, cut, steps, kept);
+        let border = composed(borders, cut, steps, kept);
+        let last = border.as_ref().or(fill.as_ref());
         Self {
-            fill,
-            border,
+            has_room: last.map(|mask| mask.has_room).unwrap_or_default(),
+            sizes: [&fill, &border].map(|mask| mask.as_ref().map_or((0, 0), |mask| mask.size)),
+            fill: fill.map(|fill| fill.mask),
+            border: border.map(|border| border.mask),
             is_bordered: run.is_bordered(),
             is_boxed: run.boxed,
             cut,
-            has_room: border_room.or(fill_room).unwrap_or_default(),
             ..Self::default()
         }
     }
 
     /// These sharp masks softened by the run's `\blur` and `\be`: the border,
     /// or the fill without one, or both the fill and the boxes behind it.
+    ///
+    /// As in libass, masks that are too large for a `\blur` have none, and
+    /// nothing is drawn of ones that are too large once they have the room for a
+    /// `\be`.
     pub(super) fn softened(&self, run: &RunEffects) -> Self {
-        let soften = |mask: &Option<Positioned>| {
-            Some(blur::blur_tile(mask.clone()?, run.blur, run.edge_blur))
+        let room = 2 * i64::from(be_blur::padding(run.edge_blur));
+        let [fill_size, border_size] = self
+            .sizes
+            .map(|(width, height)| (width + room, height + room));
+        let soften = |mask: &Option<Positioned>, size| {
+            let mask = mask.clone().filter(|_| has_mask(size))?;
+            let is_blurred = blur::can_blur(size, run.blur);
+            let radius = if is_blurred { run.blur } else { (0.0, 0.0) };
+            Some(blur::blur_tile(mask, radius, run.edge_blur))
         };
         let fill = if self.is_bordered {
-            self.fill.clone()
+            self.fill.clone().filter(|_| has_mask(fill_size))
         } else {
-            soften(&self.fill)
+            soften(&self.fill, fill_size)
         };
         Self {
             fill,
-            border: soften(&self.border),
+            border: soften(&self.border, border_size),
             is_bordered: self.is_bordered,
             is_boxed: self.is_boxed,
             cut: self.cut,
             has_room: self.has_room,
+            sizes: self.sizes,
             ..Self::default()
         }
     }
