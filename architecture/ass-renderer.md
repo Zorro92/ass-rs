@@ -43,7 +43,7 @@ For WASM, we've prioritized fallbacks (WebGPU → WebGL → software) for reliab
 - **Modularity and Reusability**: No `src/`; traits (`RenderBackend`) ensure isolation—`backends/` subdirs (`hardware/`, `web/`) keep platform cruft contained, exportable (e.g., `pub use backends::web::webgpu::init_adapter;` for browser UIs).
 - **Extensibility**: Registry for runtime backends/effects (e.g., `register_webgl_fallback()`). Plugins enable custom shaders without core changes—superior to libass's hardcoded paths.
 - **Criticisms Addressed**: Libass's FT2 blurs fixed via precise shaders/`tiny-skia`; no C unsafety (ownership prevents overflows). Web/hardware add deps/complexity—gate them to keep lean.
-- **Compliance**: Full spec (bidir text via `rustybuzz`, `\org` rotations), web lints (e.g., texture size warns).
+- **Compliance**: Full spec (bidir text via `harfrust`, `\org` rotations), web lints (e.g., texture size warns).
 - **Thread-Safety**: `Send+Sync`; web uses `wasm-bindgen` futures for async.
 
 ## Dependencies and Feature Flags
@@ -51,7 +51,8 @@ For WASM, we've prioritized fallbacks (WebGPU → WebGL → software) for reliab
 ### External Dependencies
 
 - `ass-core = { path = "../ass-core" }`
-- `rustybuzz = "0.11"`
+- `harfrust = "0.16.2"`
+- `skrifa = "0.50"` (hinted glyph sizes, optional `hinting`)
 - `tiny-skia = "0.11"`
 - `fontdb = "0.16"`
 - `ttf-parser = "0.20"`
@@ -121,7 +122,7 @@ graph TD
     B --> C[RenderContext<br>fonts, res, backend: Arc<dyn RenderBackend>]
     C --> C1[BackendProber<br>auto-detect WebGPU/Vulkan/fallbacks]
     C1 --> D[Pipeline<br>rayon/web-async]
-    D --> E[Shaping<br>rustybuzz glyphs]
+    D --> E[Shaping<br>harfrust glyphs]
     D --> F[Drawing<br>tiny-skia paths; web/hardware: verts vec<f32>]
     D --> G[Effects<br>SmallVec chain, simd/cpu; shaders web/hardware]
     D --> H[Compositing<br>pixmap/cpu; texture blend/XOR web/hardware]

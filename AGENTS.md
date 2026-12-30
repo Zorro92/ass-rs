@@ -21,7 +21,7 @@ same instructions.
 - Fuzzing: `cargo +nightly fuzz run tokenizer`
 
 > **IMPORTANT — do not use `--all-features` on this workspace.** `ass-renderer`
-> is std-only (it links `fontdb`, `tiny-skia`, `rustybuzz`, `rayon`), so its
+> is std-only (it links `fontdb`, `tiny-skia`, `harfrust`, `rayon`), so its
 > `nostd` feature is mutually exclusive with `software-backend`/`web-backend`.
 > `--all-features` turns both on at once and fails to compile — this is by
 > design, not a regression. Use the scoped feature matrix below (it mirrors
