@@ -13,7 +13,10 @@ use std::{string::ToString, vec::Vec};
 
 use super::super::OwnedStyle;
 use super::types::TextDefaults;
-use crate::pipeline::{tag_processor::ProcessedTags, text_segmenter::TextSegment};
+use crate::pipeline::{
+    tag_processor::{AlignmentTag, ProcessedTags},
+    text_segmenter::TextSegment,
+};
 
 impl super::super::SoftwarePipeline {
     /// Fill the unset overrides of every segment that follows a `\rName` tag
@@ -26,17 +29,30 @@ impl super::super::SoftwarePipeline {
                 continue;
             };
             if !found.iter().any(|style| style.name == name) {
-                match self.styles_map.get(name) {
+                match self.styles.named(name) {
                     Some(style) => found.push(style.clone()),
                     None => continue,
                 }
             }
             if let Some(style) = found.iter().find(|style| style.name == name) {
-                let defaults = self.resolve_text_defaults(Some(style));
+                let defaults = self.resolve_text_defaults(style);
                 fill_unset(&mut segment.tags, &defaults);
             }
         }
         found
+    }
+
+    /// The numpad alignment of the event with `tags`, whose own style gives
+    /// the `defaults`.
+    pub(super) fn event_alignment(&self, tags: &ProcessedTags, defaults: &TextDefaults) -> u8 {
+        match &tags.formatting.alignment {
+            Some(AlignmentTag::Numpad(numpad)) => *numpad,
+            Some(AlignmentTag::OfStyle(Some(name))) => self
+                .styles
+                .named(name)
+                .map_or(defaults.alignment, OwnedStyle::numpad_alignment),
+            Some(AlignmentTag::OfStyle(None)) | None => defaults.alignment,
+        }
     }
 }
 
@@ -45,11 +61,11 @@ impl super::super::SoftwarePipeline {
 pub(super) fn segment_style<'a>(
     segment: &TextSegment,
     reset_styles: &'a [OwnedStyle],
-    style: Option<&'a OwnedStyle>,
-) -> Option<&'a OwnedStyle> {
+    style: &'a OwnedStyle,
+) -> &'a OwnedStyle {
     let name = segment.tags.reset.as_deref();
     name.and_then(|name| reset_styles.iter().find(|style| style.name == name))
-        .or(style)
+        .unwrap_or(style)
 }
 
 /// Set every per-character override of `tags` that is still unset to its value

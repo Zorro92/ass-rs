@@ -84,7 +84,7 @@ fn graphics_parser_empty_lines_between_data() {
     if let Section::Graphics(graphics) = section {
         assert_eq!(graphics.len(), 1);
         assert_eq!(graphics[0].filename, "logo.png");
-        // Parser stops at first empty line
+        // Lower-case letters are not in the encoding
         assert_eq!(graphics[0].data_lines.len(), 1);
         assert_eq!(graphics[0].data_lines[0], "img_data1");
     } else {

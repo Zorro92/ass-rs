@@ -7,6 +7,7 @@ use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::String, vec::Vec};
 
+use super::shaping::TextFlow;
 use super::tag_processor::{KaraokeData, ProcessedTags, TagContext, TagReader};
 
 /// A text segment with its own formatting
@@ -23,6 +24,12 @@ pub struct TextSegment {
     /// Whether upright text follows the last letter, which is italic, so that
     /// the letter needs room for its slant.
     pub ends_italics: bool,
+    /// Where in `text` a fade starts and its alpha. As in libass, the text
+    /// on the same line still looks like the start of the segment.
+    pub later_fade: Option<(usize, i32)>,
+    /// The place of `text` in the event's text, when the direction is worked
+    /// out over all of it.
+    pub flow: Option<TextFlow>,
 }
 
 impl TextSegment {
@@ -31,11 +38,55 @@ impl TextSegment {
         self.tags.drawing_mode.is_some_and(|level| level > 0)
     }
 
-    /// Mark the segment as the rest of a run that a line break or a dropped
-    /// space cut off from its start: as in libass, it is a run of its own,
-    /// which the karaoke syllable of the start does not include.
-    pub(crate) fn cut_from_start(&mut self) {
+    /// Drop the first `len` bytes of the text. As in libass, the rest is a run
+    /// of its own, which the karaoke syllable of the start does not include
+    /// and a fade does that started in the part dropped.
+    pub(crate) fn cut_start(&mut self, len: usize) {
+        self.text.drain(..len);
         self.tags.karaoke = self.tags.karaoke.map(KaraokeData::followed);
+        if let Some((at, fade)) = self.later_fade.take() {
+            if at <= len {
+                self.tags.fade = Some(fade);
+            } else {
+                self.later_fade = Some((at - len, fade));
+            }
+        }
+    }
+
+    /// Cut the run in two at the byte `at` of its text and return the second
+    /// part, which goes on with what the first one is at on its last line.
+    pub(crate) fn split_off(&mut self, at: usize) -> Self {
+        let mut rest = self.clone();
+        let line_start = self.text[..at].rfind('\n').map_or(0, |end| end + 1);
+        if line_start > 0 {
+            rest.cut_start(line_start);
+        }
+        let len = at - line_start;
+        rest.text.drain(..len);
+        if let Some((fade_start, _)) = &mut rest.later_fade {
+            *fade_start = fade_start.saturating_sub(len);
+        }
+        self.text.truncate(at);
+        self.later_fade = self.later_fade.filter(|&(start, _)| start < at);
+        rest
+    }
+
+    /// Start a new line at the byte `at` of the text.
+    pub(crate) fn break_line(&mut self, at: usize) {
+        self.text.insert(at, '\n');
+        if let Some((fade_start, _)) = &mut self.later_fade {
+            *fade_start += usize::from(*fade_start >= at);
+        }
+    }
+
+    /// Take the text of `next`, which looks the same but for a fade, into
+    /// this run.
+    pub(crate) fn append(&mut self, next: &Self) {
+        if self.tags.fade.is_none() && self.later_fade.is_none() {
+            self.later_fade = next.tags.fade.map(|fade| (self.text.len(), fade));
+        }
+        self.text.push_str(&next.text);
+        self.end = next.end;
     }
 }
 
@@ -43,7 +94,11 @@ impl TextSegment {
 /// which are read against `context`.
 ///
 /// A block runs from a `{` to the next `}`; a `{` with no `}` after it is
-/// text. Blocks without a backslash are comments and split nothing.
+/// text. Blocks without a backslash are comments and split nothing but
+/// drawings.
+///
+/// In `\p` mode the text up to the next `{` is one drawing, in which a
+/// backslash has no meaning.
 ///
 /// A `banner` event starts with wrap style 2 instead of the script's. `\q`
 /// changes the style for the `\n` escapes after it. The style in force at the
@@ -69,6 +124,7 @@ pub fn segment_text_with_tags(
 
     while pos < text.len() {
         let rest = &text[pos..];
+        let is_drawing = reader.tags.drawing_mode.is_some_and(|level| level > 0);
         if let Some(block) = override_block(rest) {
             let block_end = pos + block.len() + "{}".len();
             if block.contains('\\') {
@@ -79,6 +135,8 @@ pub fn segment_text_with_tags(
                         end: pos,
                         tags: reader.tags.clone(),
                         ends_italics: false,
+                        later_fade: None,
+                        flow: None,
                     });
                     reader.tags.karaoke = None;
                 }
@@ -86,6 +144,19 @@ pub fn segment_text_with_tags(
                 segment_start = block_end;
             }
             pos = block_end;
+        } else if is_drawing {
+            let end = pos + drawing_len(rest);
+            segments.push(TextSegment {
+                text: text[pos..end].into(),
+                start: pos,
+                end,
+                tags: reader.tags.clone(),
+                ends_italics: false,
+                later_fade: None,
+                flow: None,
+            });
+            reader.tags.karaoke = None;
+            pos = end;
         } else {
             let soft_breaks = reader.tags.formatting.wrap_style == Some(2);
             pos += push_next_char(rest, soft_breaks, &mut current_text);
@@ -93,13 +164,18 @@ pub fn segment_text_with_tags(
     }
 
     let last_tags = reader.tags;
-    if !current_text.is_empty() || segments.is_empty() || segment_start == text.len() {
+    let ends_in_segment = segments
+        .last()
+        .is_some_and(|segment| segment.end == text.len());
+    if !ends_in_segment {
         segments.push(TextSegment {
             text: current_text,
             start: segment_start,
             end: text.len(),
             tags: last_tags.clone(),
             ends_italics: false,
+            later_fade: None,
+            flow: None,
         });
     }
 
@@ -114,6 +190,13 @@ fn override_block(text: &str) -> Option<&str> {
     text.strip_prefix('{')?
         .split_once('}')
         .map(|(block, _)| block)
+}
+
+/// The length of the drawing that `text` starts with. A `{` at its start opens
+/// no block and is part of it.
+fn drawing_len(text: &str) -> usize {
+    let next_brace = text.char_indices().skip(1).find(|&(_, c)| c == '{');
+    next_brace.map_or(text.len(), |(at, _)| at)
 }
 
 /// Read the first character of `text`, or the escape it starts with, into
@@ -135,4 +218,62 @@ fn push_next_char(text: &str, soft_breaks: bool, out: &mut String) -> usize {
     };
     out.push(escaped);
     2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{segment_text_with_tags, TagContext, TextSegment};
+
+    fn run(text: &str, later_fade: Option<(usize, i32)>) -> TextSegment {
+        let segments = segment_text_with_tags(r"{\k50}a", &TagContext::default(), false);
+        TextSegment {
+            text: text.into(),
+            later_fade,
+            ..segments[0].clone()
+        }
+    }
+
+    /// The text of a part, how far it is faded, where a fade starts in it and
+    /// whether it belongs to the karaoke syllable of the run.
+    fn state(part: &TextSegment) -> (&str, Option<i32>, Option<(usize, i32)>, bool) {
+        let karaoke = part
+            .tags
+            .karaoke
+            .is_some_and(|karaoke| karaoke.duration_ms > 0);
+        (&part.text, part.tags.fade, part.later_fade, karaoke)
+    }
+
+    #[test]
+    fn a_run_goes_on_after_a_cut_in_its_line() {
+        let mut start = run("abcd", None);
+        let end = start.split_off(3);
+        assert_eq!(state(&start), ("abc", None, None, true));
+        assert_eq!(state(&end), ("d", None, None, true));
+    }
+
+    #[test]
+    fn a_later_fade_stays_where_it_is() {
+        let parts = |fade: usize| {
+            let mut start = run("abcd", Some((fade, 9)));
+            let end = start.split_off(2);
+            [start.later_fade, end.later_fade]
+        };
+        assert_eq!(parts(1), [Some((1, 9)), Some((0, 9))]);
+        assert_eq!(parts(2), [None, Some((0, 9))]);
+        assert_eq!(parts(3), [None, Some((1, 9))]);
+    }
+
+    #[test]
+    fn a_part_on_a_later_line_is_like_the_start_of_that_line() {
+        let parts = |fade: usize| {
+            let mut start = run("a\nbcd", Some((fade, 9)));
+            let end = start.split_off(3);
+            (start, end)
+        };
+        let (start, end) = parts(1);
+        assert_eq!(state(&start), ("a\nb", None, Some((1, 9)), true));
+        assert_eq!(state(&end), ("cd", Some(9), None, false));
+        let (_, end) = parts(4);
+        assert_eq!(state(&end), ("cd", None, Some((1, 9)), false));
+    }
 }

@@ -1,218 +1,189 @@
-//! Making the strokes of an outline heavier.
+//! Making the strokes of an outline heavier the way FreeType does. How it
+//! moves the points was learned by comparing the glyphs of two dozen fonts
+//! before and after.
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
-use tiny_skia::{Path, PathBuilder, PathSegment, Point};
+use super::glyph_outline::{GlyphOutline, OutlinePoint};
 
-/// How much further than its edges a corner may move: the usual miter limit.
-/// Sharper corners move less.
-const MITER_LIMIT: f32 = 4.0;
+/// The cosine between the edges at a corner from which on it is so sharp that
+/// it does not move away from them.
+const SHARPEST: f64 = -0.9375;
 
-/// `outline` (closed contours, y pointing down) with its edges moved outwards
-/// by half of `strength`, and all of it moved to the right and up by as much.
-/// So it grows by `strength` in both directions, and its left and bottom
-/// edges stay.
-pub(super) fn embolden(outline: &Path, strength: f32) -> Option<Path> {
-    let contours = contours(outline);
-    let area: f32 = contours.iter().map(Contour::area).sum();
-    let half = strength / 2.0;
-    let mut builder = PathBuilder::new();
-    for contour in &contours {
-        let moved = |i: usize| {
-            let corner = contour.points[i];
-            let shift = contour.corner_shift(i);
-            let reach = half * area.signum();
-            Point::from_xy(
-                shift.x.mul_add(reach, corner.x) + half,
-                shift.y.mul_add(reach, corner.y) - half,
-            )
-        };
-        contour.build(moved, &mut builder);
-    }
-    builder.finish()
-}
-
-/// A closed contour: its points with the control points of its curves among
-/// them, and how many of them each segment adds.
-#[derive(Default)]
-struct Contour {
-    points: Vec<Point>,
-    segments: Vec<usize>,
-}
-
-fn contours(outline: &Path) -> Vec<Contour> {
-    let mut contours: Vec<Contour> = Vec::new();
-    for segment in outline.segments() {
-        let points = match segment {
-            PathSegment::MoveTo(start) => {
-                contours.push(Contour {
-                    points: [start].into(),
-                    segments: Vec::new(),
-                });
-                continue;
+impl GlyphOutline {
+    /// Move the edges outwards by half of `strength`, and all of the outline
+    /// to the right and up by as much. So it grows by `strength` in both
+    /// directions, and its left and bottom edges stay. Half of `strength` is
+    /// rounded down to whole units.
+    pub(super) fn embolden(&mut self, strength: i32) {
+        let half = strength / 2;
+        let area = self.area();
+        if area == 0 {
+            return;
+        }
+        let reach = f64::from(half) * area.signum() as f64;
+        for contour in &mut self.contours {
+            let shifts: Vec<_> = (0..contour.len())
+                .map(|at| corner_shift(contour, at, reach))
+                .collect();
+            for (point, shift) in contour.iter_mut().zip(shifts) {
+                if let Some((x, y)) = shift {
+                    point.x += x + half;
+                    point.y += y + half;
+                }
             }
-            PathSegment::LineTo(end) => [Some(end), None, None],
-            PathSegment::QuadTo(control, end) => [Some(control), Some(end), None],
-            PathSegment::CubicTo(first, second, end) => [Some(first), Some(second), Some(end)],
-            PathSegment::Close => continue,
-        };
-        if let Some(contour) = contours.last_mut() {
-            let before = contour.points.len();
-            contour.points.extend(points.into_iter().flatten());
-            contour.segments.push(contour.points.len() - before);
         }
     }
-    contours
-}
 
-impl Contour {
-    /// Twice the area within the points, negative if they run anticlockwise.
+    /// Twice the area within the points, positive if they run anticlockwise.
     /// The holes of a glyph run the other way than what they are in.
-    fn area(&self) -> f32 {
-        let next = self.points.iter().cycle().skip(1);
-        let edges = self.points.iter().zip(next);
-        edges.map(|(a, b)| a.x * b.y - b.x * a.y).sum()
-    }
-
-    /// How far point `i` moves when the edges of a clockwise contour move
-    /// outwards by one.
-    fn corner_shift(&self, i: usize) -> Point {
-        let (before, after) = self.points.split_at(i);
-        let corner = after[0];
-        let direction = |from: Point, to: Point| {
-            let mut direction = to - from;
-            direction.normalize().then_some(direction)
+    fn area(&self) -> i64 {
+        let cross = |a: &OutlinePoint, b: &OutlinePoint| {
+            i64::from(a.x) * i64::from(b.y) - i64::from(b.x) * i64::from(a.y)
         };
-        let mut next = after.iter().chain(before);
-        let mut last = before.iter().rev().chain(after.iter().rev());
-        let (Some(from), Some(to)) = (
-            last.find_map(|point| direction(*point, corner)),
-            next.find_map(|point| direction(corner, *point)),
-        ) else {
-            return Point::zero();
+        let contour_area = |contour: &Vec<OutlinePoint>| -> i64 {
+            let next = contour.iter().cycle().skip(1);
+            contour.iter().zip(next).map(|(a, b)| cross(a, b)).sum()
         };
-        let sharpness = (1.0 + from.dot(to)).max(2.0 / (MITER_LIMIT * MITER_LIMIT));
-        Point::from_xy((from.y + to.y) / sharpness, -(from.x + to.x) / sharpness)
+        self.contours.iter().map(contour_area).sum()
     }
+}
 
-    /// Add the contour with its points at `moved`.
-    fn build(&self, moved: impl Fn(usize) -> Point, builder: &mut PathBuilder) {
-        let start = moved(0);
-        builder.move_to(start.x, start.y);
-        let mut at = 1;
-        for &count in &self.segments {
-            let end = moved(at + count - 1);
-            match count {
-                1 => builder.line_to(end.x, end.y),
-                2 => {
-                    let control = moved(at);
-                    builder.quad_to(control.x, control.y, end.x, end.y);
-                }
-                _ => {
-                    let (first, second) = (moved(at), moved(at + 1));
-                    builder.cubic_to(first.x, first.y, second.x, second.y, end.x, end.y);
-                }
-            }
-            at += count;
-        }
-        builder.close();
+/// How far point `at` moves when the edges of an anticlockwise `contour` move
+/// outwards by `reach`, or those of a clockwise one by `-reach`. `None` when
+/// all the points are at one place.
+fn corner_shift(contour: &[OutlinePoint], at: usize, reach: f64) -> Option<(i32, i32)> {
+    let count = contour.len();
+    let corner = contour[at];
+    let from = (1..count).find_map(|back| Edge::new(contour[(at + count - back) % count], corner));
+    let to = (1..count).find_map(|on| Edge::new(corner, contour[(at + on) % count]));
+    let (from, to) = (from?, to?);
+    let cosine = from.x.mul_add(to.x, from.y * to.y);
+    if cosine <= SHARPEST {
+        return Some((0, 0));
+    }
+    let mut length = reach / (1.0 + cosine);
+    let inwards = (from.y.mul_add(to.x, -(from.x * to.y))) * reach.signum();
+    if inwards > 0.0 {
+        let limit = from.length.min(to.length) / inwards;
+        length = length.clamp(-limit, limit);
+    }
+    let whole = |shift: f64| (shift + 0.5).floor() as i32;
+    Some((
+        whole((from.y + to.y) * length),
+        whole(-(from.x + to.x) * length),
+    ))
+}
+
+/// The direction and the length of the way between two points.
+struct Edge {
+    x: f64,
+    y: f64,
+    length: f64,
+}
+
+impl Edge {
+    /// `None` when the points are at the same place.
+    fn new(from: OutlinePoint, to: OutlinePoint) -> Option<Self> {
+        let (x, y) = (f64::from(to.x - from.x), f64::from(to.y - from.y));
+        let length = x.hypot(y);
+        (length > 0.0).then(|| Self {
+            x: x / length,
+            y: y / length,
+            length,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::embolden;
-    use tiny_skia::{Path, PathBuilder, PathSegment, Point};
+    use super::super::glyph_outline::{GlyphOutline, Kind, OutlinePoint};
 
-    /// A path of polygons.
-    fn polygons(polygons: &[&[(f32, f32)]]) -> Path {
-        let mut builder = PathBuilder::new();
-        for points in polygons {
-            builder.move_to(points[0].0, points[0].1);
-            for point in &points[1..] {
-                builder.line_to(point.0, point.1);
-            }
-            builder.close();
+    type Polygon<'a> = &'a [(i32, i32)];
+
+    fn polygons(polygons: &[Polygon<'_>]) -> GlyphOutline {
+        let point = |&(x, y): &(i32, i32)| OutlinePoint {
+            x,
+            y,
+            kind: Kind::On,
+        };
+        let contours = polygons.iter().map(|points| points.iter().map(point));
+        GlyphOutline {
+            contours: contours.map(Iterator::collect).collect(),
         }
-        builder.finish().expect("path")
     }
 
-    fn assert_points(path: &Path, expected: &[(f32, f32)]) {
-        let near = |(a, b): (&Point, &(f32, f32))| (a.x - b.0).abs() + (a.y - b.1).abs() < 1e-3;
-        let points = path.points();
-        assert_eq!(points.len(), expected.len(), "{points:?}");
-        assert!(points.iter().zip(expected).all(near), "{points:?}");
+    fn assert_emboldened(before: &[Polygon<'_>], strength: i32, expected: &[Polygon<'_>]) {
+        let mut outline = polygons(before);
+        outline.embolden(strength);
+        assert_eq!(outline, polygons(expected));
     }
 
-    const OUTER: [(f32, f32); 4] = [(0.0, 0.0), (20.0, 0.0), (20.0, -20.0), (0.0, -20.0)];
-    const HOLE: [(f32, f32); 4] = [(5.0, -5.0), (5.0, -15.0), (15.0, -15.0), (15.0, -5.0)];
+    const OUTER: [(i32, i32); 4] = [(0, 0), (20, 0), (20, 20), (0, 20)];
+    const HOLE: [(i32, i32); 4] = [(5, 5), (5, 15), (15, 15), (15, 5)];
 
-    fn reversed<const N: usize>(mut points: [(f32, f32); N]) -> [(f32, f32); N] {
+    fn reversed<const N: usize>(mut points: [(i32, i32); N]) -> [(i32, i32); N] {
         points.reverse();
         points
     }
 
     #[test]
     fn edges_move_out_and_holes_shrink() {
-        let outer = [(0.0, 0.0), (22.0, 0.0), (22.0, -22.0), (0.0, -22.0)];
-        let hole = [(7.0, -7.0), (7.0, -15.0), (15.0, -15.0), (15.0, -7.0)];
-        let bold = embolden(&polygons(&[&OUTER, &HOLE]), 2.0).expect("path");
-        assert_points(&bold, &[outer, hole].concat());
-        let other_way = polygons(&[&reversed(OUTER), &reversed(HOLE)]);
-        let bold = embolden(&other_way, 2.0).expect("path");
-        assert_points(&bold, &[reversed(outer), reversed(hole)].concat());
+        let outer = [(0, 0), (22, 0), (22, 22), (0, 22)];
+        let hole = [(7, 7), (7, 15), (15, 15), (15, 7)];
+        assert_emboldened(&[&OUTER, &HOLE], 2, &[&outer, &hole]);
+        assert_emboldened(
+            &[&reversed(OUTER), &reversed(HOLE)],
+            2,
+            &[&reversed(outer), &reversed(hole)],
+        );
     }
 
-    /// A point given twice, as at the end of a contour, is one corner.
+    #[test]
+    fn half_of_the_strength_is_rounded_down() {
+        assert_emboldened(&[&OUTER], 3, &[&[(0, 0), (22, 0), (22, 22), (0, 22)]]);
+        assert_emboldened(&[&OUTER], 1, &[&OUTER]);
+    }
+
+    /// A point given twice is one corner.
     #[test]
     fn repeated_points_move_together() {
         let points = [OUTER[0], OUTER[1], OUTER[1], OUTER[2], OUTER[3], OUTER[0]];
-        let bold = embolden(&polygons(&[&points]), 2.0).expect("path");
-        let (a, b) = ((0.0, 0.0), (22.0, 0.0));
-        assert_points(&bold, &[a, b, b, (22.0, -22.0), (0.0, -22.0), a]);
+        let expected = [(0, 0), (22, 0), (22, 0), (22, 22), (0, 22), (0, 0)];
+        assert_emboldened(&[&points], 2, &[&expected]);
     }
 
     #[test]
-    fn curves_stay_curves() {
-        let mut builder = PathBuilder::new();
-        builder.move_to(0.0, 0.0);
-        builder.quad_to(10.0, 0.0, 10.0, -10.0);
-        builder.cubic_to(10.0, -20.0, 0.0, -20.0, 0.0, -10.0);
-        builder.close();
-        let bold = embolden(&builder.finish().expect("path"), 2.0).expect("path");
-        let kinds: Vec<_> = bold
-            .segments()
-            .map(|segment| match segment {
-                PathSegment::MoveTo(_) => 'm',
-                PathSegment::LineTo(_) => 'l',
-                PathSegment::QuadTo(..) => 'q',
-                PathSegment::CubicTo(..) => 'c',
-                PathSegment::Close => 'z',
-            })
-            .collect();
-        assert_eq!(kinds, ['m', 'q', 'c', 'z']);
-        let expected = [
-            (0.0, 0.0),
-            (12.0, 0.0),
-            (12.0, -11.0),
-            (12.0, -22.0),
-            (0.0, -22.0),
-            (0.0, -11.0),
-        ];
-        assert_points(&bold, &expected);
+    fn a_contour_at_one_place_stays() {
+        let dot = [(9, 9), (9, 9)];
+        let outer = [(0, 0), (22, 0), (22, 22), (0, 22)];
+        assert_emboldened(&[&OUTER, &dot], 2, &[&outer, &dot]);
     }
 
-    /// The tip of a thin spike stays near, and lines that go back on
-    /// themselves have no outside.
     #[test]
-    fn sharp_corners_are_limited() {
-        let spike = polygons(&[&[(0.0, 0.0), (100.0, -0.5), (0.0, -1.0)]]);
-        let bold = embolden(&spike, 2.0).expect("path");
-        let tip = bold.points()[1];
-        assert!((101.0..=105.0).contains(&tip.x), "{tip:?}");
-        let line = polygons(&[&[(0.0, 0.0), (10.0, 0.0), (0.0, 0.0)]]);
-        let bold = embolden(&line, 2.0).expect("path");
-        assert!(bold.points().iter().all(|point| point.x.is_finite()));
+    fn an_outline_without_an_area_stays() {
+        let line = [(0, 0), (100, 0), (200, 0)];
+        assert_emboldened(&[&line], 20, &[&line]);
+    }
+
+    /// The tip of a thin spike only moves with the whole outline.
+    #[test]
+    fn sharp_corners_do_not_move_away() {
+        let mut spike = polygons(&[&[(0, 0), (1000, 3), (0, 6)]]);
+        spike.embolden(20);
+        let expected = polygons(&[&[(0, 0), (1010, 13), (0, 26)]]);
+        assert_eq!(spike, expected);
+    }
+
+    /// The notch of an L whose edges are shorter than the shift: the corner
+    /// moves by the length of the shorter one at most.
+    #[test]
+    fn inner_corners_stay_within_their_edges() {
+        let steps = [(0, 0), (100, 0), (100, 50), (96, 50), (96, 100), (0, 100)];
+        let mut outline = polygons(&[&steps]);
+        outline.embolden(20);
+        let notch = outline.contours[0][3];
+        assert_eq!((notch.x, notch.y), (96 + 4 + 10, 50 + 4 + 10));
     }
 }

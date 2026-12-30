@@ -28,6 +28,10 @@ pub struct ShapeStyle {
     /// The run has letter spacing (`\fsp`). libass then shapes every
     /// character on its own, without kerning or ligatures.
     pub spaced: bool,
+    /// The language of the text, as its two-letter ISO 639-1 code: the script's
+    /// `Language` header. Without one it is the usual language of each writing
+    /// system.
+    pub language: Option<[u8; 2]>,
 }
 
 impl Default for ShapeStyle {
@@ -37,6 +41,7 @@ impl Default for ShapeStyle {
             italic: false,
             kerning: false,
             spaced: false,
+            language: None,
         }
     }
 }
@@ -49,11 +54,12 @@ const ALL_CLUSTERS: RangeTo<usize> = ..(u32::MAX as usize - 1);
 
 impl ShapeStyle {
     /// The font features to shape with, including the vertical forms of an
-    /// `@` font when `vertical`.
-    pub(super) fn features(self, vertical: bool) -> Vec<Feature> {
+    /// `@` font when `vertical`. Characters that are shaped `apart` have no
+    /// kerning.
+    pub(super) fn features(self, vertical: bool, apart: bool) -> Vec<Feature> {
         let feature = |tag, on| Feature::new(Tag::from_bytes(tag), u32::from(on), ..);
         let mut features = Vec::with_capacity(5);
-        if !self.kerning || self.spaced {
+        if !self.kerning || apart {
             features.push(Feature::new(Tag::from_bytes(b"kern"), 0, ALL_CLUSTERS));
         }
         if self.spaced {
@@ -73,7 +79,7 @@ mod tests {
     /// Tags and values of the features `style` shapes with.
     fn features(style: ShapeStyle, vertical: bool) -> Vec<(String, u32)> {
         style
-            .features(vertical)
+            .features(vertical, style.spaced)
             .iter()
             .map(|feature| (feature.tag.to_string(), feature.value))
             .collect()

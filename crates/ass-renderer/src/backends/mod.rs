@@ -30,6 +30,9 @@ pub mod raster;
 #[cfg(feature = "software-backend")]
 pub mod software;
 
+#[cfg(feature = "software-backend")]
+mod stroker;
+
 #[cfg(feature = "gpu")]
 pub mod gpu;
 

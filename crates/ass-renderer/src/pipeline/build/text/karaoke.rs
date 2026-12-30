@@ -63,7 +63,7 @@ fn same_effect(a: KaraokeStyle, b: KaraokeStyle) -> bool {
 pub(super) fn karaoke_effect(
     run: KaraokeData,
     now_ms: i64,
-    rotation_z: f32,
+    rotation_z: f64,
     colors: &mut RunColors,
 ) -> Option<TextEffect> {
     let style = run.style?;

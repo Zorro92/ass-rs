@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use tiny_skia::Pixmap;
 
-use super::cascade_blur::gaussian_blur_in_place;
-use super::coverage::ops::{pad, Positioned};
+use super::cascade_blur::{gaussian_blur, gaussian_blur_in_place};
+use super::coverage::{ops::Positioned, CoverageTile};
 
 /// The standard deviation of a `\blur` with `radius` in screen pixels
 /// (libass's `blur_radius_scale`, `2 / sqrt(ln 256)`).
@@ -17,17 +17,44 @@ pub(crate) fn blur_sigma(radius: f32) -> f32 {
     radius * 2.0 / 256.0_f32.ln().sqrt()
 }
 
-/// `tile` softened by a `\blur` with `radius` in screen pixels, and grown by
-/// the three radii that the blur can spread.
-pub(crate) fn blur_tile(tile: Positioned, radius: f32) -> Positioned {
-    if radius <= 0.0 {
-        return tile;
+/// The precision of a blur, as a part of the full range of a pixel.
+const PRECISION: f64 = 1.0 / 256.0;
+
+/// The deviation, in pixels, around which the steps between two blurs start to
+/// widen.
+const STEP_SCALE: f64 = 32.0;
+
+/// The step that a `\blur` with `radius` in screen pixels is rounded to, as in
+/// libass (`quantize_blur`): the steps are an eighth of a pixel apart at first
+/// and widen as the difference between two blurs gets harder to see. Slowly
+/// animated blurs share their steps.
+pub(crate) fn blur_step(radius: f64) -> u32 {
+    let sigma = radius.max(0.0) * 2.0 / 256.0_f64.ln().sqrt();
+    ((sigma / STEP_SCALE).ln_1p() / PRECISION).round_ties_even() as u32
+}
+
+/// The variance of the blur at `step`.
+fn step_variance(step: u32) -> f64 {
+    let sigma = (PRECISION * f64::from(step)).exp_m1() * STEP_SCALE;
+    sigma * sigma
+}
+
+/// `tile` softened by a `\blur` with the `radius` in screen pixels across and
+/// down, and grown by as much as the blur spreads.
+pub(crate) fn blur_tile((tile, x, y): Positioned, radius: (f64, f64)) -> Positioned {
+    let steps = (blur_step(radius.0), blur_step(radius.1));
+    if steps == (0, 0) {
+        return (tile, x, y);
     }
-    let (mut tile, x, y) = pad(&tile, (radius * 3.0).ceil() as u32);
     let (width, height) = (tile.width as usize, tile.height as usize);
-    let data = Arc::make_mut(&mut tile.data);
-    gaussian_blur_channels(data, width, height, 1, blur_sigma(radius));
-    (tile, x, y)
+    let (r2x, r2y) = (step_variance(steps.0), step_variance(steps.1));
+    let blurred = gaussian_blur(&tile.data, width, height, r2x, r2y);
+    let tile = CoverageTile {
+        width: blurred.width as u32,
+        height: blurred.height as u32,
+        data: Arc::new(blurred.data),
+    };
+    (tile, x + blurred.left, y + blurred.top)
 }
 
 /// Apply a Gaussian blur of standard deviation `sigma` (screen pixels) to a
@@ -80,7 +107,26 @@ pub(crate) fn gaussian_blur_channels(
 mod tests {
     use tiny_skia::Pixmap;
 
-    use super::{apply_gaussian_blur, gaussian_blur_channels};
+    use super::{apply_gaussian_blur, blur_step, gaussian_blur_channels, step_variance};
+
+    #[test]
+    fn blurs_are_rounded_to_the_steps_of_libass() {
+        for (radius, step, sigma) in [
+            (-1.0, 0, 0.0),
+            (0.0, 0, 0.0),
+            (0.05, 0, 0.0),
+            (0.08, 1, 0.1252),
+            (0.6, 4, 0.5039),
+            (1.0, 7, 0.8871),
+            (2.5, 16, 2.0638),
+            (20.0, 109, 16.9851),
+            (100.0, 332, 85.0511),
+        ] {
+            assert_eq!(blur_step(radius), step, "{radius}");
+            let deviation = step_variance(step).sqrt();
+            assert!((deviation - sigma).abs() < 1e-4, "{radius}: {deviation}");
+        }
+    }
 
     #[test]
     fn coverage_blur_matches_the_alpha_of_an_rgba_blur() {

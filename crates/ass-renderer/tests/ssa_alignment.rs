@@ -54,4 +54,6 @@ fn ssa_styles_use_the_old_numbers() {
     assert!(ssa(6) == ass_line(r"\an8"), "6 is top centre");
     assert!(ssa(8) == ass_line(r"\an3"), "8 is read as 3");
     assert!(ssa(4) == ass_line(r"\an6"), "4 is read as 11");
+    assert!(ssa(0) == ass_line(r"\an1"), "0 has no column");
+    assert!(ssa(20) == ass_line(r"\an7"), "nor does 20");
 }

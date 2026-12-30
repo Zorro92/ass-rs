@@ -21,8 +21,8 @@ pub const MAX_PASSES: u32 = 127;
 /// assert_eq!(passes(500.0), 127);
 /// ```
 #[must_use]
-pub fn passes(value: f32) -> u32 {
-    let rounded = f64::from(value) + 0.5;
+pub fn passes(value: f64) -> u32 {
+    let rounded = value + 0.5;
     if rounded.is_nan() || rounded >= f64::from(i32::MAX) + 1.0 || rounded < 1.0 {
         return 0;
     }
@@ -52,9 +52,9 @@ mod tests {
 
     #[test]
     fn out_of_range_values_give_zero() {
-        assert_eq!(passes(f32::NAN), 0);
+        assert_eq!(passes(f64::NAN), 0);
         assert_eq!(passes(3.0e9), 0);
-        assert_eq!(passes(f32::INFINITY), 0);
+        assert_eq!(passes(f64::INFINITY), 0);
         assert_eq!(passes(2.0e9), MAX_PASSES);
     }
 }

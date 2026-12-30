@@ -1,12 +1,19 @@
 //! Font face data loading, shared by shaping and outline rendering.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::ToString, sync::Arc};
-#[cfg(not(feature = "nostd"))]
-use std::sync::Arc;
+use alloc::string::ToString;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::utils::RenderError;
-use fontdb::{Database as FontDatabase, ID as FontId};
+use super::charmap::glyph_index;
+use super::instances::parse_face;
+use crate::pipeline::font_set::FontSet;
+use crate::utils::{LimitedCache, RenderError};
+use fontdb::ID as FontId;
+
+/// The memory that font files may take. One with Chinese, Japanese and Korean
+/// has 20 MB and more.
+const MAX_BYTES: usize = 128 << 20;
 
 /// A face's font data, kept alive so faces can be parsed from it.
 #[derive(Clone)]
@@ -18,69 +25,77 @@ pub(super) struct LoadedFace {
 }
 
 impl LoadedFace {
-    /// Load the data of face `id`. File sources are read once per thread.
-    pub(super) fn load(db: &FontDatabase, id: FontId) -> Result<Self, RenderError> {
-        let (source, index) = db
+    /// Load the data of face `id` of `fonts`.
+    pub(super) fn load(fonts: &FontSet, id: FontId) -> Result<Self, RenderError> {
+        let (source, index) = fonts
+            .database()
             .face_source(id)
             .ok_or_else(|| RenderError::FontError("Failed to load font data".to_string()))?;
         let data = match source {
             fontdb::Source::Binary(data) | fontdb::Source::SharedFile(_, data) => data,
-            fontdb::Source::File(path) => {
-                #[cfg(not(feature = "nostd"))]
-                {
-                    cached_font_file(&path)?
-                }
-                #[cfg(feature = "nostd")]
-                {
-                    let _ = path;
-                    return Err(RenderError::FontError(
-                        "File reading not supported in no_std mode".into(),
-                    ));
-                }
-            }
+            fontdb::Source::File(path) => fonts.files().read(path)?,
         };
         Ok(Self { id, data, index })
     }
 
     /// Parse the face for tables and outlines.
     pub(super) fn ttf(&self) -> Result<ttf_parser::Face<'_>, RenderError> {
-        ttf_parser::Face::parse(self.data.as_ref().as_ref(), self.index)
-            .map_err(|_| RenderError::FontError("Failed to parse font".to_string()))
+        parse_face(self.data.as_ref().as_ref(), self.index)
+            .ok_or_else(|| RenderError::FontError("Failed to parse font".to_string()))
+    }
+
+    /// Whether the face has a glyph for `ch`.
+    pub(super) fn has(&self, ch: char) -> bool {
+        self.ttf()
+            .is_ok_and(|face| glyph_index(&face, ch).is_some())
     }
 
     /// Parse the face for shaping.
     pub(super) fn shaper(&self) -> Result<rustybuzz::Face<'_>, RenderError> {
-        rustybuzz::Face::from_slice(self.data.as_ref().as_ref(), self.index)
-            .ok_or_else(|| RenderError::FontError("Failed to create font face".to_string()))
+        self.ttf().map(rustybuzz::Face::from_face)
     }
 }
 
-/// Read a font file once and cache its bytes (per thread), so repeated shaping of
-/// the same font does not re-read it from disk on every call.
-#[cfg(not(feature = "nostd"))]
-fn cached_font_file(
-    path: &std::path::Path,
-) -> Result<Arc<dyn AsRef<[u8]> + Send + Sync>, RenderError> {
-    use std::cell::RefCell;
-    use std::collections::HashMap;
-    use std::path::PathBuf;
+/// The installed font files that text was drawn with last, so that a file is
+/// not read again for every text.
+pub(crate) struct FontFiles(Mutex<LimitedCache<PathBuf, Vec<u8>>>);
 
-    thread_local! {
-        static CACHE: RefCell<HashMap<PathBuf, Arc<Vec<u8>>>> = RefCell::new(HashMap::new());
+impl Default for FontFiles {
+    fn default() -> Self {
+        Self(Mutex::new(LimitedCache::new(MAX_BYTES)))
     }
+}
 
-    CACHE.with(|cache| {
-        let cached = cache.borrow().get(path).cloned();
-        let data = if let Some(data) = cached {
-            data
-        } else {
-            let bytes = std::fs::read(path)
-                .map_err(|e| RenderError::FontError(format!("Failed to read font file: {e}")))?;
-            let data = Arc::new(bytes);
-            cache.borrow_mut().insert(path.to_path_buf(), data.clone());
-            data
-        };
-        let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = data;
-        Ok(shared)
-    })
+impl FontFiles {
+    fn read(&self, path: PathBuf) -> Result<Arc<Vec<u8>>, RenderError> {
+        let mut files = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(data) = files.get(&path) {
+            return Ok(data);
+        }
+        let data = std::fs::read(&path)
+            .map_err(|e| RenderError::FontError(format!("Failed to read font file: {e}")))?;
+        let (size, data) = (data.len(), Arc::new(data));
+        files.store(path, Arc::clone(&data), size);
+        Ok(data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, FontFiles};
+
+    #[test]
+    fn a_font_file_is_read_once() {
+        let name = format!("ass-font-files-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        std::fs::write(&path, "font").expect("write");
+        let files = FontFiles::default();
+        let first = files.read(path.clone()).expect("read");
+        std::fs::remove_file(&path).expect("remove");
+        assert!(Arc::ptr_eq(
+            &first,
+            &files.read(path.clone()).expect("kept")
+        ));
+        assert!(FontFiles::default().read(path).is_err());
+    }
 }

@@ -10,7 +10,7 @@ use crate::backends::coverage::RenderBitmap;
 use crate::pipeline::{RasterData, StrokeInfo, VectorData};
 use crate::utils::RenderError;
 
-use super::drawing_cache::cached_drawing;
+use super::drawing_cache::{cached_drawing, DrawingMasks};
 
 /// A raster layer as a bitmap.
 pub(super) fn raster_bitmap(data: &RasterData) -> Result<RenderBitmap, RenderError> {
@@ -33,10 +33,14 @@ pub(super) fn raster_bitmap(data: &RasterData) -> Result<RenderBitmap, RenderErr
 /// The bitmaps of a drawing: one, or what its clip leaves of it in a
 /// `frame`-sized picture. libass clips the blurred drawing, so the strips of a
 /// gradient that is made of clipped copies join without a seam.
-pub(super) fn vector_bitmaps(data: &VectorData, frame: (u32, u32)) -> Vec<RenderBitmap> {
+pub(super) fn vector_bitmaps(
+    data: &VectorData,
+    frame: (u32, u32),
+    kept: &mut DrawingMasks,
+) -> Vec<RenderBitmap> {
     let bitmap = data.path.as_ref().and_then(|path| match &data.stroke {
         Some(border) => bordered_drawing(path, data, border),
-        None => cached_drawing(path, data),
+        None => cached_drawing(path, data, kept),
     });
     let Some(bitmap) = bitmap else {
         return Vec::new();

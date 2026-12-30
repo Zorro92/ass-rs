@@ -32,7 +32,7 @@ fn styled(fonts: &FontSet, text: &str, bold: bool, italic: bool) -> (ShapedText,
     };
     let shaped = shape_text_with_style(text, "Any", 200.0, style, fonts).expect("shape");
     let paths = GlyphRenderer::new()
-        .render_shaped_text(&shaped, fonts.database(), 0.0, TextLines::default())
+        .render_shaped_text(&shaped, fonts, 0.0, TextLines::default())
         .expect("paths");
     let bounds = paths.iter().map(tiny_skia::Path::bounds).collect();
     (shaped, bounds)

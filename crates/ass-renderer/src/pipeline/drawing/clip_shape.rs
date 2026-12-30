@@ -1,42 +1,40 @@
-//! The drawing of a `\clip`/`\iclip` in frame pixels.
+//! The drawing of a `\clip`/`\iclip`.
 
 #[cfg(feature = "nostd")]
 use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use tiny_skia::{Path, Transform};
-
-use super::shape::outline_key;
+use crate::pipeline::outline::{SourceOutline, UNITS};
 
 /// A shape that cuts a layer: `\clip` keeps what lies inside it, `\iclip`
 /// what lies outside.
 #[derive(Clone, Debug)]
 pub struct ClipShape {
-    /// Outline in frame pixels, or `None` for a drawing without one, which
+    /// The outline from the corner of the frame, or `None` for a drawing that
     /// has nothing inside it.
-    pub path: Option<Path>,
+    pub outline: Option<Arc<SourceOutline>>,
+    /// The width and height of the outline's units in pixels.
+    pub scale: (f64, f64),
     /// Keep the outside instead of the inside.
     pub inverse: bool,
-    /// The outline's verbs and point bits, for cache keys.
-    pub key: Arc<[u32]>,
 }
 
 impl ClipShape {
-    /// Scale `outline` (in drawing units) by the PlayRes-to-frame
-    /// `screen_scale` and divide it by `2^(level - 1)`.
+    /// The drawing with this `outline`, scaled by the PlayRes-to-frame
+    /// `screen_scale` and divided by `2^(level - 1)`.
     #[must_use]
-    pub fn new(outline: Option<Path>, level: i32, screen_scale: (f32, f32), inverse: bool) -> Self {
-        let unit = level_unit(level);
-        let path = outline.filter(|_| unit > 0.0).and_then(|outline| {
-            outline.transform(Transform::from_scale(
-                screen_scale.0 * unit,
-                screen_scale.1 * unit,
-            ))
-        });
+    pub fn new(
+        outline: Option<&Arc<SourceOutline>>,
+        level: i32,
+        screen_scale: (f64, f64),
+        inverse: bool,
+    ) -> Self {
+        let unit = f64::from(level_unit(level)) / UNITS;
+        let (width, height) = screen_scale;
         Self {
-            key: path.as_ref().map_or_else(|| Arc::from([]), outline_key),
-            path,
+            outline: outline.filter(|_| unit > 0.0).cloned(),
+            scale: (width * unit, height * unit),
             inverse,
         }
     }
@@ -45,7 +43,7 @@ impl ClipShape {
 /// The size of a drawing unit at `level`, `1 / 2^(level - 1)`. libass shifts a
 /// 32-bit integer for it, so levels like 0 overflow and shrink the drawing to
 /// nothing.
-fn level_unit(level: i32) -> f32 {
+pub(super) fn level_unit(level: i32) -> f32 {
     let divisor = 1_i32.wrapping_shl(level.wrapping_sub(1) as u32);
     if divisor > 0 {
         1.0 / divisor as f32

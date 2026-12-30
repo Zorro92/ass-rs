@@ -81,7 +81,7 @@ impl<'a> ScriptInfoParser<'a> {
             }
 
             let line_start = self.tracker.checkpoint();
-            let line = self.current_line().trim();
+            let line = self.tracker.current_line().trim();
 
             if line.is_empty() {
                 self.tracker.skip_line();
@@ -121,13 +121,6 @@ impl<'a> ScriptInfoParser<'a> {
             self.tracker.offset(),
             self.tracker.line() as usize,
         ))
-    }
-
-    /// Get current line from source
-    fn current_line(&self) -> &'a str {
-        let remaining = self.tracker.remaining();
-        let end = remaining.find('\n').unwrap_or(remaining.len());
-        &remaining[..end]
     }
 
     /// Check if at start of next section

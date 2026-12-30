@@ -50,6 +50,7 @@ fn marks_stay_on_their_letter() {
                 (letter.x_advance + mark.x_offset) as f32 / face.units_per_em() as f32
             });
         let expected = place.expect("font data") * letter.font_size;
-        assert!((mark.x_position - letter.x_position - expected).abs() < 1e-3);
+        let place = mark.x_position - letter.x_position;
+        assert!((place - expected).abs() < 1.0 / 64.0);
     }
 }

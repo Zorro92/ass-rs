@@ -1,33 +1,38 @@
 //! Glyph outline rendering with per-glyph path caching.
 
 #[cfg(feature = "nostd")]
-use alloc::vec::Vec;
+use alloc::{sync::Arc, vec::Vec};
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
 
+use crate::pipeline::font_set::FontSet;
+use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::utils::RenderError;
 use ahash::AHashMap;
-use fontdb::{Database as FontDatabase, ID as FontId};
-use tiny_skia::Path;
+use fontdb::ID as FontId;
+use tiny_skia::{Path, Point};
 
 use super::faces::LoadedFace;
-use super::outline::glyph_outline;
-use super::vertical::{turn_transform, vertical_advance};
-use super::{ShapedText, SyntheticStyle, TextLines};
+use super::source::source_outline;
+use super::{ShapedGlyph, ShapedText, SyntheticStyle, TextLines};
 
-/// Outlines kept before the cache is dropped, as many as libass keeps: text
-/// whose size is animated has new ones in every frame.
+/// Outlines kept before the cache is dropped, as many as libass keeps.
 const MAX_OUTLINES: usize = 10_000;
+
+/// The place of the glyph that a run is lined up by, and its outline if it draws
+/// something.
+type GlyphOutline = (GlyphPlace, Option<Arc<SourceOutline>>);
 
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
-    glyph_cache: AHashMap<GlyphKey, Path>,
+    /// The outlines, `None` for glyphs that draw nothing.
+    glyph_cache: AHashMap<GlyphKey, Option<Arc<SourceOutline>>>,
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 struct GlyphKey {
     font_id: FontId,
     glyph_id: u32,
-    /// The bits of the font size.
-    size: u32,
     turned: bool,
     synthetic: SyntheticStyle,
     lines: TextLines,
@@ -53,82 +58,94 @@ impl GlyphRenderer {
     pub fn render_shaped_text(
         &mut self,
         shaped: &ShapedText,
-        font_database: &FontDatabase,
+        fonts: &FontSet,
         spacing: f32,
         lines: TextLines,
     ) -> Result<Vec<Path>, RenderError> {
-        let mut loaded: Vec<LoadedFace> = Vec::new();
-        for glyph in &shaped.glyphs {
-            if !loaded.iter().any(|face| face.id == glyph.font_id) {
-                loaded.push(LoadedFace::load(font_database, glyph.font_id)?);
-            }
+        let outlines = self.outlines(shaped.pens(spacing, 0.0), fonts, lines)?;
+        let paths = outlines.iter().filter_map(PlacedOutline::path);
+        Ok(paths.collect())
+    }
+
+    /// The outlines of `glyphs`, each at the pen it comes with, with the
+    /// `lines` along them.
+    pub(crate) fn outlines<'a>(
+        &mut self,
+        glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
+        fonts: &FontSet,
+        lines: TextLines,
+    ) -> Result<Vec<PlacedOutline>, RenderError> {
+        let mut outlines = Vec::with_capacity(glyphs.size_hint().1.unwrap_or(0));
+        for (glyph, pen) in glyphs {
+            let outline = self.outline(glyph, fonts, lines)?;
+            outlines.extend(outline.map(|outline| PlacedOutline {
+                outline,
+                place: glyph_place(glyph, pen),
+            }));
         }
-        let faces = loaded
-            .iter()
-            .map(|face| Ok((face.id, face.ttf()?)))
-            .collect::<Result<Vec<_>, RenderError>>()?;
+        Ok(outlines)
+    }
 
-        let mut paths = Vec::new();
+    /// The places and the outlines of these glyphs in the order of the text,
+    /// which is not the one from left to right in right-to-left text. Glyphs
+    /// that draw nothing are left out unless they are `boxed`.
+    pub(crate) fn in_text_order<'a>(
+        &'a mut self,
+        glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
+        fonts: &'a FontSet,
+        lines: TextLines,
+        boxed: bool,
+    ) -> impl Iterator<Item = Result<GlyphOutline, RenderError>> + 'a {
+        let mut glyphs: Vec<_> = glyphs.collect();
+        glyphs.sort_by_key(|(glyph, _)| glyph.cluster);
+        let outlines = glyphs.into_iter().map(move |(glyph, pen)| {
+            let outline = self.outline(glyph, fonts, lines)?;
+            Ok((glyph_place(glyph, pen), outline))
+        });
+        outlines.filter(move |glyph| {
+            let is_empty = matches!(glyph, Ok((_, None)));
+            boxed || !is_empty
+        })
+    }
 
-        // Render each glyph
-        for (glyph, adjusted_x) in shaped.spaced_glyphs(spacing) {
-            let key = GlyphKey {
-                font_id: glyph.font_id,
-                glyph_id: glyph.glyph_id,
-                size: glyph.font_size.to_bits(),
-                turned: glyph.turned,
-                synthetic: glyph.synthetic,
-                lines,
-            };
-
-            // Check cache first
-            if let Some(cached_path) = self.glyph_cache.get(&key) {
-                // Transform cached path to glyph position
-                // y_position is already the baseline position
-                let transform = tiny_skia::Transform::from_translate(adjusted_x, glyph.y_position);
-                if let Some(transformed) = cached_path.clone().transform(transform) {
-                    paths.push(transformed);
-                }
-                continue;
-            }
-
-            let Some((_, font)) = faces.iter().find(|(id, _)| *id == glyph.font_id) else {
-                continue;
-            };
-
-            let glyph_id = ttf_parser::GlyphId(glyph.glyph_id as u16);
-            let scale = glyph.font_size / f32::from(font.units_per_em());
-            let path = glyph_outline(font, glyph_id, scale).and_then(|path| {
-                let path = glyph.synthetic.apply(path, font, glyph.font_size)?;
-                if glyph.turned {
-                    path.transform(turn_transform(font, glyph_id, scale))
-                } else {
-                    Some(path)
-                }
-            });
-            let advance = if glyph.turned {
-                vertical_advance(font, glyph_id)
-            } else {
-                font.glyph_hor_advance(glyph_id).map_or(0.0, f32::from)
-            };
-            let path = lines.add_to(path, font, advance * scale, scale);
-            if let Some(path) = path {
-                // Cache the base glyph path
+    /// The outline of `glyph`, with the `lines` along it, or `None`
+    /// when nothing is drawn for it.
+    fn outline(
+        &mut self,
+        glyph: &ShapedGlyph,
+        fonts: &FontSet,
+        lines: TextLines,
+    ) -> Result<Option<Arc<SourceOutline>>, RenderError> {
+        let key = GlyphKey {
+            font_id: glyph.font_id,
+            glyph_id: glyph.glyph_id,
+            turned: glyph.turned,
+            synthetic: glyph.synthetic,
+            lines,
+        };
+        let outline = match self.glyph_cache.get(&key) {
+            Some(outline) => outline.clone(),
+            None => {
+                let face = LoadedFace::load(fonts, glyph.font_id)?;
+                let outline = source_outline(glyph, &face.ttf()?, lines).map(Arc::new);
                 if self.glyph_cache.len() >= MAX_OUTLINES {
                     self.glyph_cache.clear();
                 }
-                self.glyph_cache.insert(key, path.clone());
-
-                // Transform to position with spacing adjustment
-                // y_position is already the baseline position
-                let transform = tiny_skia::Transform::from_translate(adjusted_x, glyph.y_position);
-                if let Some(transformed) = path.transform(transform) {
-                    paths.push(transformed);
-                }
+                self.glyph_cache.insert(key, outline.clone());
+                outline
             }
-        }
+        };
+        Ok(outline)
+    }
+}
 
-        Ok(paths)
+/// Where the outline of `glyph` goes when it starts at `pen`.
+fn glyph_place(glyph: &ShapedGlyph, pen: Point) -> GlyphPlace {
+    GlyphPlace {
+        scale: glyph.size.units(),
+        offset: (0.0, 0.0),
+        pen,
+        ascent: glyph.ascent,
     }
 }
 
@@ -139,16 +156,31 @@ mod tests {
     use crate::pipeline::shaping::shape_text;
 
     #[test]
-    fn outlines_of_an_animated_size_do_not_pile_up() {
+    fn an_animated_size_needs_one_outline() {
         let fonts = FontSet::system();
-        let mut shaped = shape_text("i", "Arial", 20.0, &fonts).expect("shape");
         let mut renderer = GlyphRenderer::new();
-        for step in 0..MAX_OUTLINES + 5 {
-            shaped.glyphs[0].font_size = 20.0 + step as f32 / 64.0;
+        let mut width = |size: f32| {
+            let shaped = shape_text("i", "Arial", size, &fonts).expect("shape");
             let outlines = renderer
-                .render_shaped_text(&shaped, fonts.database(), 0.0, TextLines::default())
+                .render_shaped_text(&shaped, &fonts, 0.0, TextLines::default())
                 .expect("render");
-            assert_eq!(outlines.len(), 1);
+            outlines[0].bounds().width()
+        };
+        let (small, large) = (width(20.0), width(80.0));
+        assert!((large - 4.0 * small).abs() < 1e-3, "{small} and {large}");
+        assert_eq!(renderer.glyph_cache.len(), 1);
+    }
+
+    #[test]
+    fn outlines_do_not_pile_up() {
+        let fonts = FontSet::system();
+        let shaped = shape_text("i", "Arial", 20.0, &fonts).expect("shape");
+        let mut renderer = GlyphRenderer::new();
+        let mut glyph = shaped.glyphs[0].clone();
+        for index in 0..MAX_OUTLINES + 5 {
+            glyph.glyph_id = index as u32;
+            let outline = renderer.outline(&glyph, &fonts, TextLines::default());
+            assert!(outline.is_ok());
         }
         assert_eq!(renderer.glyph_cache.len(), 5);
     }

@@ -73,20 +73,15 @@ impl<'a> EventsParser<'a> {
             }
 
             let line_start = self.tracker.checkpoint();
-            let line = self.current_line().trim();
-
-            if line.is_empty() {
-                self.tracker.skip_line();
-                continue;
-            }
+            let whole_line = self.tracker.take_line();
+            let span = line_start.span_for(whole_line.len());
+            let line = whole_line.trim_start();
 
             if line.starts_with("Format:") {
                 self.parse_format_line(line);
-            } else if let Some(event) = self.parse_event_line_internal(line, &line_start) {
+            } else if let Some(event) = self.parse_event_line_internal(line, span) {
                 events.push(event);
             }
-
-            self.tracker.skip_line();
         }
 
         Ok((
@@ -104,13 +99,6 @@ impl<'a> EventsParser<'a> {
             let fields: Vec<&'a str> = format_data.split(',').map(str::trim).collect();
             self.format = Some(fields);
         }
-    }
-
-    /// Get current line from source
-    pub(super) fn current_line(&self) -> &'a str {
-        let remaining = self.tracker.remaining();
-        let end = remaining.find('\n').unwrap_or(remaining.len());
-        &remaining[..end]
     }
 
     /// Check if at start of next section

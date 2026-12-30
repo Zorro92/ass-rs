@@ -5,8 +5,9 @@
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
-use ass_renderer::backends::BackendType;
+use ass_renderer::backends::{coverage::RenderBitmap, BackendType};
 use ass_renderer::renderer::{RenderContext, Renderer};
+use std::sync::Arc;
 
 fn script(text: &str) -> String {
     format!(
@@ -15,7 +16,7 @@ fn script(text: &str) -> String {
 }
 
 /// The frame of each `(line, time)`, rendered in order on one fresh thread
-/// (so the caches start empty) by one renderer.
+/// by one new renderer, so the caches start empty.
 fn frames_of(lines: &[(&str, u32)]) -> Vec<Vec<u8>> {
     let jobs: Vec<(String, u32)> = lines
         .iter()
@@ -37,6 +38,25 @@ fn frames_of(lines: &[(&str, u32)]) -> Vec<Vec<u8>> {
     })
     .join()
     .expect("render thread")
+}
+
+/// The masks must not outlive the renderer: a player closes a video and expects
+/// its memory back.
+#[test]
+fn masks_are_freed_with_the_renderer() {
+    let source = script(r"{\pos(320,180)\shad0\blur2}Freed");
+    let script = Script::parse(&source).expect("parse");
+    let mut renderer =
+        Renderer::new(BackendType::Software, RenderContext::new(640, 360)).expect("renderer");
+    let bitmaps = renderer.render_frame_bitmaps(&script, 50).expect("render");
+    let users = |bitmap: &RenderBitmap| match bitmap {
+        RenderBitmap::Coverage { coverage, .. } => Arc::strong_count(coverage),
+        RenderBitmap::Rgba { pixels, .. } => Arc::strong_count(pixels),
+    };
+    let again = renderer.render_frame_bitmaps(&script, 51).expect("render");
+    assert!(users(&bitmaps[0]) > 2, "the renderer keeps the mask");
+    drop((renderer, again));
+    assert!(bitmaps.iter().all(|bitmap| users(bitmap) == 1));
 }
 
 /// The frame at each of `times_cs` of one line.
@@ -84,6 +104,21 @@ fn a_clipped_fading_blurred_line_matches_a_fresh_render() {
         20,
         60,
     );
+}
+
+#[test]
+fn an_animated_blur_matches_a_fresh_render() {
+    for text in [
+        r"\blur0\t(0,1000,\blur8)}Soft",
+        r"\bord0\blur1\t(0,1000,\blur5)}Soft",
+        r"\bord0\shad0\be1\t(0,1000,\be9)}Soft",
+        r"\be2\blur3\t(0,1000,\be0\blur0)}Soft",
+        r"\fscx6000\fscy6000\blur2\t(0,1000,\blur20)}I",
+    ] {
+        let text = format!(r"{{\pos(320,180){text}");
+        assert_cached_frame_matches(&text, 20, 70);
+        assert_cached_frame_matches(&text, 70, 100);
+    }
 }
 
 /// Render `first` and then `second` on one thread, and `second` alone on

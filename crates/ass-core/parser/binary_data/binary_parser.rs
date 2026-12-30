@@ -5,7 +5,10 @@
 
 use alloc::vec::Vec;
 
-use crate::parser::{ast::Span, position_tracker::PositionTracker};
+use crate::parser::{
+    ast::{SectionType, Span},
+    position_tracker::{first_line, PositionTracker},
+};
 
 /// Generic parser for binary data sections (`[Fonts\]` and `[Graphics]`)
 pub(super) struct BinaryDataParser<'a, T> {
@@ -64,15 +67,12 @@ impl<'a, T> BinaryDataParser<'a, T> {
     /// Parse single entry (key: + data lines)
     fn parse_entry(&mut self) -> Option<T> {
         let entry_start = self.tracker.checkpoint();
-        let line = self.current_line();
+        let line = self.tracker.current_line();
 
         if let Some(filename) = self.entry_name(line) {
             self.tracker.skip_line();
 
-            let data_lines = self.collect_data_lines();
-
-            // Calculate span for this entry (from filename line to end of data)
-            let entry_end = self.tracker.checkpoint();
+            let (data_lines, entry_end) = self.collect_data_lines();
             let span = entry_end.span_from(&entry_start);
 
             return Some((self.constructor)(filename, data_lines, span));
@@ -82,17 +82,25 @@ impl<'a, T> BinaryDataParser<'a, T> {
         None
     }
 
-    /// Collect the data lines of an entry, up to the next entry or section or
-    /// an empty line
-    fn collect_data_lines(&mut self) -> Vec<&'a str> {
+    /// Collect the data lines of an entry, up to the next entry or section,
+    /// and where the last one ends. There can be empty lines between them, but
+    /// only what is encoded counts after one.
+    fn collect_data_lines(&mut self) -> (Vec<&'a str>, PositionTracker<'a>) {
         let mut data_lines = Vec::new();
+        let mut end = self.tracker.checkpoint();
+        let mut after_empty_line = false;
 
         while !self.tracker.is_at_end() && !self.at_next_section() {
-            let data_line = self.current_line();
+            let data_line = self.tracker.current_line();
             let trimmed = data_line.trim();
 
-            if trimmed.is_empty() || self.entry_name(data_line).is_some() {
+            if self.entry_name(data_line).is_some() {
                 break;
+            }
+            if trimmed.is_empty() {
+                after_empty_line = true;
+                self.tracker.skip_line();
+                continue;
             }
 
             if !is_encoded(trimmed) {
@@ -103,16 +111,17 @@ impl<'a, T> BinaryDataParser<'a, T> {
                 }
 
                 // Stop at hash comments
-                if trimmed.starts_with("# ") {
+                if after_empty_line || trimmed.starts_with("# ") {
                     break;
                 }
             }
 
             data_lines.push(data_line);
             self.tracker.skip_line();
+            end = self.tracker.checkpoint();
         }
 
-        data_lines
+        (data_lines, end)
     }
 
     /// The name an entry's first line gives (`fontname: name`)
@@ -124,14 +133,12 @@ impl<'a, T> BinaryDataParser<'a, T> {
     /// Check if at start of next section
     fn at_next_section(&self) -> bool {
         let remaining = self.tracker.remaining().trim_start();
-        remaining.starts_with('[') && !is_encoded(remaining.lines().next().unwrap_or_default())
-    }
-
-    /// Get current line from source
-    fn current_line(&self) -> &'a str {
-        let remaining = self.tracker.remaining();
-        let end = remaining.find('\n').unwrap_or(remaining.len());
-        &remaining[..end]
+        let Some(header) = remaining.strip_prefix('[') else {
+            return false;
+        };
+        let header = first_line(header);
+        let name = header.split_once(']').map(|(name, _)| name);
+        !is_encoded(header) || name.and_then(SectionType::from_header_name).is_some()
     }
 
     /// Skip whitespace and comment lines
@@ -161,8 +168,8 @@ impl<'a, T> BinaryDataParser<'a, T> {
 }
 
 /// Whether every character of a line is one of the encoding's, from `!` to
-/// `` ` ``. A comment has a space and a section header a lower-case letter,
-/// which are not, so data can start with the characters that start these.
+/// `` ` ``. A comment has a space and most section headers have a lower-case
+/// letter, which are not, so data can start with the characters that start these.
 fn is_encoded(line: &str) -> bool {
     line.trim_end().bytes().all(|b| matches!(b, b'!'..=b'`'))
 }

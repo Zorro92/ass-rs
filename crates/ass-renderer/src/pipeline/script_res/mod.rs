@@ -9,6 +9,8 @@
 //!   non-standard format lines and legacy FFmpeg conversions, which default
 //!   to "yes".
 
+use core::hash::{Hash, Hasher};
+
 use ass_core::parser::{Script, Section};
 
 mod header;
@@ -19,7 +21,7 @@ pub use header::is_ssa_script;
 mod tests;
 
 /// Resolution-related `[Script Info]` settings of a script.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ScriptResolution {
     /// `PlayResX`/`PlayResY` after libass's defaulting rules.
     pub play_res: (u32, u32),
@@ -33,16 +35,11 @@ impl ScriptResolution {
     /// Resolve the settings of `script`.
     #[must_use]
     pub fn from_script(script: &Script<'_>) -> Self {
-        let info = script.sections().iter().find_map(|section| match section {
-            Section::ScriptInfo(info) => Some(info),
-            _ => None,
-        });
-        let field = |key: &str| info.and_then(|info| info.get_field(key));
-        let int = |key: &str| field(key).map_or(0, parse_int_header);
+        let int = |key: &str| header_value(script, key).map_or(0, parse_int_header);
         let layout = (int("LayoutResX"), int("LayoutResY"));
-        let scaled_border_and_shadow = match field("ScaledBorderAndShadow") {
+        let scaled_border_and_shadow = match header_value(script, "ScaledBorderAndShadow") {
             Some(value) => parse_bool(value),
-            None => header::defaults_to_scaled_border(script, info),
+            None => header::defaults_to_scaled_border(script),
         };
         Self {
             play_res: default_play_res(int("PlayResX"), int("PlayResY")),
@@ -57,6 +54,36 @@ impl ScriptResolution {
     #[must_use]
     pub fn layout_or(&self, storage: (u32, u32)) -> (u32, u32) {
         self.layout_res.unwrap_or(storage)
+    }
+}
+
+/// The value of the `[Script Info]` header `key`. Of several ones, in the same
+/// section or in others, the last counts, as in libass.
+pub(crate) fn header_value<'a>(script: &Script<'a>, key: &str) -> Option<&'a str> {
+    let sections = script.sections().iter().rev();
+    let infos = sections.filter_map(|section| match section {
+        Section::ScriptInfo(info) => Some(info),
+        _ => None,
+    });
+    let mut fields = infos.flat_map(|info| info.fields.iter().rev());
+    fields
+        .find(|(name, _)| *name == key)
+        .map(|(_, value)| *value)
+}
+
+/// Hash all that `script` says besides its events, fonts and graphics: its
+/// header, its styles, and how these are read.
+pub(crate) fn hash_settings(script: &Script<'_>, hasher: &mut impl Hasher) {
+    ScriptResolution::from_script(script).hash(hasher);
+    is_ssa_script(script).hash(hasher);
+    script.styles_format().hash(hasher);
+    script.events_format().hash(hasher);
+    for section in script.sections() {
+        match section {
+            Section::ScriptInfo(info) => info.hash(hasher),
+            Section::Styles(styles) => styles.hash(hasher),
+            Section::Events(_) | Section::Fonts(_) | Section::Graphics(_) => {}
+        }
     }
 }
 

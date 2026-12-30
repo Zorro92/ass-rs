@@ -15,23 +15,22 @@ pub(super) struct Step<'a> {
 
 impl Step<'_> {
     /// Move a number, which is `style` while it is not overridden.
-    pub(super) fn number(self, current: &mut Option<f32>, style: f32) {
-        *current = self.value.map(|value| {
-            let from = f64::from(current.unwrap_or(style));
-            self.between(from, c_atof(value)) as f32
-        });
+    pub(super) fn number(self, current: &mut Option<f64>, style: f64) {
+        *current = self
+            .value
+            .map(|value| self.between(current.unwrap_or(style), c_atof(value)));
     }
 
     /// Move a number that cannot be below 0.
-    pub(super) fn length(self, current: &mut Option<f32>, style: f32) {
+    pub(super) fn length(self, current: &mut Option<f64>, style: f64) {
         self.number(current, style);
         *current = current.map(|length| length.max(0.0));
     }
 
     /// Move a font size. A value with a sign is relative, in tenths of the
     /// current size, and a size that is not above 0 is the style's.
-    pub(super) fn font_size(self, current: &mut Option<f32>, style: f32) {
-        let from = f64::from(current.unwrap_or(style));
+    pub(super) fn font_size(self, current: &mut Option<f64>, style: f64) {
+        let from = current.unwrap_or(style);
         let size = self.value.map_or(0.0, |value| {
             if value.starts_with(['+', '-']) {
                 from * (1.0 + self.progress * c_atof(value) / 10.0)
@@ -39,7 +38,7 @@ impl Step<'_> {
                 self.between(from, c_atof(value))
             }
         });
-        *current = (size > 0.0).then_some(size as f32);
+        *current = (size > 0.0).then_some(size);
     }
 
     /// Move a colour and leave its alpha, which has tags of its own.

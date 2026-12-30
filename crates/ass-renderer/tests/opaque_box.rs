@@ -9,11 +9,15 @@ use ass_renderer::renderer::{RenderContext, Renderer};
 
 const W: usize = 640;
 
-/// Render `text` with white 40 px Arial over blue boxes, 4 px bigger than the
-/// text on each side, with green shadows.
 fn render(text: &str) -> Vec<u8> {
+    render_at(200.0, text)
+}
+
+/// Render `text` at the column `x` with white 40 px Arial over blue boxes, 4 px
+/// bigger than the text on each side, with green shadows.
+fn render_at(x: f32, text: &str) -> Vec<u8> {
     let script = format!(
-        "[Script Info]\nPlayResX: 640\nPlayResY: 360\nScaledBorderAndShadow: yes\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00FF0000,&H0000FF00,0,0,0,0,100,100,0,0,3,4,0,7,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{{\\an7\\pos(200,150)}}{text}\n"
+        "[Script Info]\nPlayResX: 640\nPlayResY: 360\nScaledBorderAndShadow: yes\nWrapStyle: 2\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00FF0000,&H0000FF00,0,0,0,0,100,100,0,0,3,4,0,7,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{{\\an7\\pos({x},150)}}{text}\n"
     );
     let script = Script::parse(&script).expect("parse");
     let mut renderer =
@@ -132,6 +136,14 @@ fn a_box_casts_the_shadow_of_the_box() {
 
 /// The box and its shadow turn about (140, 90), not (200, 150).
 #[test]
+fn a_box_too_large_to_be_drawn_casts_no_shadow() {
+    let frame = render("{\\shad6\\bord99999999999}H");
+    assert!(!pixels(&frame, Part::Text).is_empty());
+    assert!(pixels(&frame, Part::Box).is_empty());
+    assert!(pixels(&frame, Part::Shadow).is_empty());
+}
+
+#[test]
 fn a_shadow_moves_the_centre_a_box_turns_about() {
     let frame = render(r"{\shad60\frz-90}H");
     let boxed = [36, 83, 146, 150 + H + 3];
@@ -189,7 +201,9 @@ fn blur_softens_the_box_and_the_text() {
             .filter(|x| (1..255).contains(&frame[4 * (170 * W + x) + 3]))
             .count()
     };
-    assert!(row(&frame) > 5 && row(&sharp) <= 1, "box edge");
+    let edge = [194, 195, 196, 197].map(|x| sharp[4 * (170 * W + x) + 3]);
+    assert_eq!(edge, [0, 2, 254, 255]);
+    assert!(row(&frame) > 5 && row(&sharp) == 2, "box edge");
 }
 
 #[test]
@@ -198,4 +212,18 @@ fn a_drawing_gets_a_box_of_its_own_size() {
     let boxed = extent(&frame, Part::Box);
     assert_near(boxed, [196, 303, 146, 203], "box");
     assert_near(extent(&frame, Part::Text), [200, 299, 150, 199], "drawing");
+}
+
+/// The box of a space at the start counts as drawn, so libass lines the run up
+/// by the place of the space. That moves in eighths of a pixel, and the letters
+/// only move along with it.
+#[test]
+fn a_run_is_lined_up_by_the_space_it_starts_with() {
+    for letter in 'a'..='p' {
+        let text = format!(r"\h{letter}");
+        assert!(
+            render_at(200.0, &text) == render_at(200.03125, &text),
+            "{letter}"
+        );
+    }
 }

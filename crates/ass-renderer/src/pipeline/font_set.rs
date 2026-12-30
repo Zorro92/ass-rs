@@ -10,7 +10,10 @@ use std::sync::OnceLock;
 
 use fontdb::Database as FontDatabase;
 
-use super::shaping::face_names::NameIndex;
+use super::shaping::{
+    face_names::NameIndex, faces::FontFiles, font_file::add_font_file, font_select::FoundFaces,
+    shaped_texts::ShapedTexts,
+};
 
 /// Id of the installed fonts, which every renderer shares.
 const SYSTEM_ID: u64 = 0;
@@ -24,6 +27,11 @@ const SYSTEM_ID: u64 = 0;
 pub struct FontSet {
     database: Arc<FontDatabase>,
     names: Arc<OnceLock<NameIndex>>,
+    found: Arc<FoundFaces>,
+    files: Arc<FontFiles>,
+    shaped: Arc<ShapedTexts>,
+    /// The set this one is made of. Its fonts are the last ones here.
+    base: Option<Arc<FontSet>>,
     id: u64,
 }
 
@@ -33,11 +41,16 @@ impl FontSet {
         Self {
             database: Arc::new(database),
             names: Arc::default(),
+            found: Arc::default(),
+            files: Arc::default(),
+            shaped: Arc::default(),
+            base: None,
             id: new_id(),
         }
     }
 
-    /// The installed fonts, which are looked up once per process.
+    /// The installed fonts, which are looked up once per process. What is drawn
+    /// with them is only kept as long as this set and its copies.
     pub fn system() -> Self {
         static SYSTEM: OnceLock<FontSet> = OnceLock::new();
         let fonts = || Self {
@@ -46,9 +59,17 @@ impl FontSet {
             #[cfg(feature = "nostd")]
             database: Arc::default(),
             names: Arc::default(),
+            found: Arc::default(),
+            files: Arc::default(),
+            shaped: Arc::default(),
+            base: None,
             id: SYSTEM_ID,
         };
-        SYSTEM.get_or_init(fonts).clone()
+        Self {
+            files: Arc::default(),
+            shaped: Arc::default(),
+            ..SYSTEM.get_or_init(fonts).clone()
+        }
     }
 
     /// These fonts, after those in `files`: of two fonts with the same name,
@@ -57,7 +78,7 @@ impl FontSet {
     pub fn with_files_first(&self, files: impl IntoIterator<Item = Vec<u8>>) -> Self {
         let mut database = FontDatabase::new();
         for file in files {
-            database.load_font_data(file);
+            add_font_file(&mut database, file);
         }
         if database.is_empty() {
             return self.clone();
@@ -65,7 +86,11 @@ impl FontSet {
         for face in self.database.faces() {
             database.push_face_info(face.clone());
         }
-        Self::new(database)
+        Self {
+            files: Arc::clone(&self.files),
+            base: Some(Arc::new(self.clone())),
+            ..Self::new(database)
+        }
     }
 
     /// The fonts.
@@ -78,12 +103,33 @@ impl FontSet {
     pub fn database_mut(&mut self) -> &mut FontDatabase {
         self.id = new_id();
         self.names = Arc::default();
+        self.found = Arc::default();
+        self.shaped = Arc::default();
+        self.base = None;
         Arc::make_mut(&mut self.database)
     }
 
     /// The names of the fonts, which are read the first time they are needed.
     pub(crate) fn names(&self) -> &NameIndex {
-        self.names.get_or_init(|| NameIndex::of(&self.database))
+        self.names.get_or_init(|| match &self.base {
+            Some(base) => NameIndex::ending_with(&self.database, &base.database, base.names()),
+            None => NameIndex::of(&self.database),
+        })
+    }
+
+    /// The fonts that were looked up in this set so far.
+    pub(crate) fn found(&self) -> &FoundFaces {
+        &self.found
+    }
+
+    /// The files of these fonts that were read last.
+    pub(crate) fn files(&self) -> &FontFiles {
+        &self.files
+    }
+
+    /// The texts that were shaped with these fonts last.
+    pub(crate) fn shaped(&self) -> &ShapedTexts {
+        &self.shaped
     }
 
     /// A number that sets with different fonts never share.

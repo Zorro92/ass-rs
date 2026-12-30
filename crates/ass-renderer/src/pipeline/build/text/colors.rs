@@ -2,15 +2,9 @@
 //! pipeline's text builder.
 
 #[cfg(feature = "nostd")]
-use alloc::{
-    string::{String, ToString},
-    vec::Vec,
-};
+use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{
-    string::{String, ToString},
-    vec::Vec,
-};
+use std::{string::String, vec::Vec};
 
 use crate::pipeline::{
     tag_processor::{faded, KaraokeStyle, ProcessedTags},
@@ -39,9 +33,10 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
             current_line_segments.push(segment);
             continue;
         }
-        let mut rest = segment.text.as_str();
+        let mut next_line = 0;
         for (i, part) in segment.text.split('\n').enumerate() {
-            rest = rest.get(part.len() + 1..).unwrap_or_default();
+            let start = next_line;
+            next_line += part.len() + 1;
             if i > 0 {
                 if current_line_segments.is_empty() {
                     current_line_segments.push(TextSegment {
@@ -50,19 +45,20 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
                         end: segment.start,
                         tags: segment.tags.clone(),
                         ends_italics: false,
+                        later_fade: None,
+                        flow: None,
                     });
                 }
                 logical_lines.push(core::mem::take(&mut current_line_segments));
             }
             if !part.is_empty() {
-                let mut piece = TextSegment {
-                    text: part.to_string(),
-                    ends_italics: segment.ends_italics && !has_letters(rest),
-                    ..segment.clone()
-                };
+                let mut piece = segment.clone();
                 if i > 0 {
-                    piece.cut_from_start();
+                    piece.cut_start(start);
                 }
+                piece.text.truncate(part.len());
+                let rest = segment.text.get(next_line..).unwrap_or_default();
+                piece.ends_italics &= !has_letters(rest);
                 current_line_segments.push(piece);
             }
         }

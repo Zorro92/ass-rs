@@ -11,6 +11,7 @@ use crate::{
     parser::{
         ast::Section,
         errors::{IssueCategory, IssueSeverity, ParseIssue},
+        position_tracker::first_line,
     },
     plugin::SectionResult,
     Result,
@@ -32,13 +33,8 @@ impl<'a> Parser<'a> {
         let mut lines = Vec::new();
 
         while self.position < self.source.len() && !self.at_next_section() {
-            let line_start = self.position;
-            let line_end = self.source[self.position..]
-                .find('\n')
-                .map_or(self.source.len(), |i| self.position + i);
-
-            if line_end > line_start {
-                let line = &self.source[line_start..line_end];
+            let line = first_line(&self.source[self.position..]);
+            if !line.is_empty() {
                 lines.push(line);
             }
 

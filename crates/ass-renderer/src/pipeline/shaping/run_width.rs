@@ -1,19 +1,9 @@
 //! The layout of a shaped run in its line: its glyph advances and letter
-//! spacing, stretched by `\fscx`.
+//! spacing.
+
+use tiny_skia::Point;
 
 use super::{ShapedGlyph, ShapedText};
-
-/// How much wider than its shaped glyphs a run is drawn. `\fscy` is part of
-/// the font size a run is shaped at, which scales both axes, so the width
-/// only needs `\fscx` over `\fscy` (both in percent).
-#[must_use]
-pub fn run_stretch(scale_x: f32, scale_y: f32) -> f32 {
-    if scale_y == 0.0 {
-        scale_x / 100.0
-    } else {
-        scale_x / scale_y
-    }
-}
 
 impl ShapedText {
     /// Width with `spacing` after every character, the last one included, as
@@ -64,23 +54,51 @@ impl ShapedText {
                     .map(move |glyph| (glyph, glyph.x_position + shift))
             })
     }
+
+    /// The glyphs with the places of their origins, from the start of the run
+    /// on the baseline, once `spacing` is put between the characters and the
+    /// run is sheared by `\fay`.
+    ///
+    /// As in libass (`apply_baseline_shear`), the baseline climbs with the
+    /// advances of the glyphs, not with the letter spacing, by whole 64ths of a
+    /// pixel.
+    pub(crate) fn pens(
+        &self,
+        spacing: f32,
+        fay: f64,
+    ) -> impl Iterator<Item = (&ShapedGlyph, Point)> {
+        let cut = |pixels: f64| (pixels * 64.0).trunc() / 64.0;
+        self.spaced_glyphs(spacing)
+            .scan(0.0, move |climb, (glyph, x)| {
+                let y = glyph.y_position + cut(*climb + fay * f64::from(glyph.x_offset)) as f32;
+                *climb = cut(*climb + fay * f64::from(glyph.x_advance));
+                Some((glyph, Point::from_xy(x, y)))
+            })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::run_stretch;
     use crate::pipeline::font_set::FontSet;
     use crate::pipeline::shaping::shape_text;
 
     #[test]
-    fn the_stretch_takes_fscy_out_of_the_width() {
-        assert_eq!(run_stretch(100.0, 100.0), 1.0);
-        assert_eq!(run_stretch(150.0, 50.0), 3.0);
-        assert_eq!(run_stretch(150.0, 0.0), 1.5);
+    fn a_sheared_baseline_does_not_climb_with_the_spacing() {
+        let shaped = shape_text("HHH", "Arial", 40.0, &FontSet::system()).expect("shape");
+        let climb = |spacing| -> Vec<f32> {
+            let pens = shaped.pens(spacing, 0.5);
+            pens.map(|(_, pen)| pen.y).collect()
+        };
+        let advance = shaped.glyphs[0].x_advance;
+        let steps = climb(0.0);
+        assert_eq!(steps[0], 0.0);
+        assert!((steps[2] - advance).abs() <= 2.0 / 64.0);
+        assert!(steps.iter().all(|step| (step * 64.0).fract() == 0.0));
+        assert_eq!(climb(10.0), steps);
     }
 
     #[test]
-    fn marks_get_no_spacing_of_their_own() {
+    fn the_glyphs_of_a_cluster_stay_together() {
         let shape = |text| shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
         let shaped = shape("Hx\u{301}H");
         assert!((shaped.spaced_width(10.0) - shaped.width - 30.0).abs() < 1e-3);

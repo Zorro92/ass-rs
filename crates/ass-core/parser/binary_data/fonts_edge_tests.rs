@@ -1,5 +1,7 @@
 //! Edge-case tests for [`FontsParser`]: malformed entries, comments, and EOF.
 
+use alloc::vec::Vec;
+
 use super::*;
 use crate::parser::ast::Section;
 
@@ -83,12 +85,35 @@ fn fonts_parser_empty_lines_between_data() {
     if let Section::Fonts(fonts) = section {
         assert_eq!(fonts.len(), 1);
         assert_eq!(fonts[0].filename, "arial.ttf");
-        // Parser stops at first empty line
+        // Lower-case letters are not in the encoding
         assert_eq!(fonts[0].data_lines.len(), 1);
         assert_eq!(fonts[0].data_lines[0], "data1");
     } else {
         panic!("Expected Fonts section");
     }
+}
+
+#[test]
+fn data_goes_on_after_empty_lines() {
+    let source = "fontname: a.ttf\n\n1W&U\n\n\n1W&V\n\nfontname: b.ttf\n1W&W\n\nother text\n1W&X\n";
+    let (section, _, _) = FontsParser::parse(source, 0, 1);
+    let Section::Fonts(fonts) = section else {
+        panic!("Expected Fonts section");
+    };
+    let entries: Vec<_> = fonts
+        .iter()
+        .map(|font| {
+            let text = &source[font.span.start..font.span.end];
+            (font.data_lines.as_slice(), text)
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (&["1W&U", "1W&V"][..], "fontname: a.ttf\n\n1W&U\n\n\n1W&V\n"),
+            (&["1W&W"][..], "fontname: b.ttf\n1W&W\n"),
+        ]
+    );
 }
 
 #[test]
@@ -138,4 +163,16 @@ fn fonts_parser_multiple_entries_with_edge_cases() {
     } else {
         panic!("Expected Fonts section");
     }
+}
+
+/// All characters of the header are ones that data can have, too.
+#[test]
+fn a_header_in_upper_case_ends_the_data() {
+    let content = "fontname: a.ttf\n1W&U\n[W&U]\n[EVENTS]\nDialogue: x\n";
+    let (section, position, _) = FontsParser::parse(content, 0, 1);
+    let Section::Fonts(fonts) = section else {
+        panic!("fonts");
+    };
+    assert_eq!(fonts[0].data_lines, ["1W&U", "[W&U]"]);
+    assert!(content[position..].starts_with("[EVENTS]"));
 }

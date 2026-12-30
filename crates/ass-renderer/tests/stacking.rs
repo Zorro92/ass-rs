@@ -126,6 +126,19 @@ fn an_event_without_a_size_takes_no_room() {
     assert_eq!(rows_of([r"\bord3\fscx0", ""])[1], Some((267, 307)));
 }
 
+/// Neither the spaces of a line nor empty lines keep other events away.
+#[test]
+fn a_blank_event_takes_no_room() {
+    let shown = script_of(&[(0, 0, 5, "")]);
+    let event = shown.lines().last().expect("event");
+    for text in ["{\\bord3}   ", "{\\bord3}\\N\\N"] {
+        let blank = format!("Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,{text}");
+        let script = shown.replace(event, &format!("{blank}\n{event}"));
+        let rows = rows_at(&mut new_renderer(1), &script, 1);
+        assert_eq!(rows[0], Some((310, 350)), "{text}");
+    }
+}
+
 #[test]
 fn events_on_different_layers_do_not_stack() {
     let rows = rows(&[(0, 0, 5, ""), (1, 0, 5, r"\an3"), (1, 0, 5, r"\an3")]);

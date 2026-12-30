@@ -1,5 +1,6 @@
-//! Text and drawings stand at the nearest eighth of a pixel, as in libass
-//! (`quantize_transform`), so slow movement is smooth.
+//! The middle of a run's first letter, or of its drawing, stands at the nearest
+//! eighth of a pixel and the other letters whole eighths away from it, as in
+//! libass (`quantize_transform`), so slow movement is smooth.
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
@@ -54,6 +55,46 @@ fn the_place_is_rounded_to_an_eighth() {
     assert_eq!(sides(r"\pos(100.05,50)"), sides(r"\pos(100,50)"));
     assert_eq!(sides(r"\pos(100.1,50)"), sides(r"\pos(100.125,50)"));
     assert_ne!(sides(r"\pos(100.1,50)"), sides(r"\pos(100,50)"));
+}
+
+/// The square is an eighth of a pixel wider than ten, so its middle lies
+/// between two eighths, of which the even one is taken. Its edges are 41.5
+/// eighths from the middle with the room that libass adds, which become 42.
+#[test]
+fn the_middle_is_rounded_and_not_the_edge() {
+    let frame = render(r"{\an7\pos(100,50)\p4}m 0 0 l 81 0 81 160 0 160", 0);
+    let edges = [99, 100, 109, 110].map(|x| alpha(&frame, x, 60));
+    assert_eq!(edges, [32, 255, 255, 32]);
+}
+
+/// The size of a shape changes in steps too, as in libass.
+#[test]
+fn a_little_wider_is_as_wide() {
+    let square = sides(r"\pos(100.5,50)");
+    assert_eq!(sides(r"\pos(100.5,50)\fscx100.5"), square);
+    assert_ne!(sides(r"\pos(100.5,50)\fscx102"), square);
+}
+
+/// The left edges of equal letters differ by whole eighths of a pixel, though
+/// the letters are as wide as the font says. These are the two stem
+/// coverages for each H from libass 0.17.5. The tile approximation
+/// makes an eighth of a pixel differ slightly from 32 coverage units.
+#[test]
+fn letters_are_whole_eighths_apart() {
+    let frame = render(r"{\an7\fs37\pos(10.3,50)}HHHHHHHHHH", 0);
+    let row: Vec<u8> = (0..W).map(|x| alpha(&frame, x, 65)).collect();
+    let edges: Vec<u8> = (1..W - 1)
+        .filter(|&x| row[x - 1] == 0 && row[x] > 0 && row[x + 1] == 255)
+        .map(|x| row[x])
+        .collect();
+    assert_eq!(edges.len(), 20, "two stems for each letter: {edges:?}");
+    assert_eq!(
+        edges,
+        [
+            251, 154, 29, 188, 60, 220, 124, 26, 155, 58, 187, 90, 251, 154, 29, 188, 60, 220, 92,
+            252
+        ]
+    );
 }
 
 #[test]

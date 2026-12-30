@@ -5,27 +5,28 @@
 //! error-recovery scanning that suggests likely section headers.
 
 use super::Parser;
+use crate::parser::position_tracker::{after_first_line, first_line};
 use alloc::string::{String, ToString};
+
+/// Whether `c` means nothing before a line. Files that were joined have byte
+/// order marks in the middle.
+fn is_blank(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
 
 impl Parser<'_> {
     /// Check if at start of next section
     pub(super) fn at_next_section(&self) -> bool {
-        let remaining = self.source[self.position..].trim_start();
-        if !remaining.starts_with('[') {
-            return false;
-        }
+        let remaining = self.source[self.position..].trim_start_matches(is_blank);
 
         // Check if this looks like a complete section header (has closing ])
-        remaining.find('\n').map_or_else(
-            || remaining.contains(']'),
-            |line_end| remaining[..line_end].contains(']'),
-        )
+        remaining.starts_with('[') && first_line(remaining).contains(']')
     }
 
     /// Skip to next line
     pub(super) fn skip_line(&mut self) {
-        if let Some(newline_pos) = self.source[self.position..].find('\n') {
-            self.position += newline_pos + 1;
+        if let Some(rest) = after_first_line(&self.source[self.position..]) {
+            self.position = self.source.len() - rest.len();
             self.line += 1;
         } else {
             self.position = self.source.len();
@@ -36,7 +37,7 @@ impl Parser<'_> {
     pub(super) fn skip_whitespace_and_comments(&mut self) {
         while self.position < self.source.len() {
             let remaining = &self.source[self.position..];
-            let trimmed = remaining.trim_start();
+            let trimmed = remaining.trim_start_matches(is_blank);
 
             if trimmed.starts_with(';') || trimmed.starts_with("!:") {
                 self.skip_line();
@@ -59,14 +60,9 @@ impl Parser<'_> {
             }
 
             // Look for patterns that suggest what section this might be
-            let line_start = self.position;
-            let line_end = self.source[self.position..]
-                .find('\n')
-                .map_or(self.source.len(), |i| self.position + i);
+            let line = first_line(&self.source[self.position..]);
 
-            if line_end > line_start {
-                let line = &self.source[line_start..line_end];
-
+            if !line.is_empty() {
                 // Check for common section entry patterns
                 if suggestion.is_none() {
                     if line.trim_start().starts_with("Style:") {

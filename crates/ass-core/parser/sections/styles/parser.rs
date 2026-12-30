@@ -3,11 +3,12 @@
 //! Hosts the parser constructors, the top-level [`StylesParser::parse`] driver,
 //! and the whitespace/section scanning helpers used while iterating lines.
 
+use super::fields::{DEFAULT_FORMAT, DEFAULT_V4_FORMAT};
 use super::StylesParser;
 use crate::parser::{
     ast::Section, position_tracker::PositionTracker, sections::SectionParseResult, ParseResult,
 };
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
 impl<'a> StylesParser<'a> {
     /// Create new styles parser for source text
@@ -29,6 +30,17 @@ impl<'a> StylesParser<'a> {
             ),
             issues: Vec::new(),
             format: None,
+            default_format: &DEFAULT_FORMAT,
+        }
+    }
+
+    /// Create a parser for a `[V4 Styles]` section, whose fields are those of
+    /// old scripts until a line names them.
+    #[must_use]
+    pub fn new_v4(source: &'a str, start_position: usize, start_line: usize) -> Self {
+        Self {
+            default_format: &DEFAULT_V4_FORMAT,
+            ..Self::new(source, start_position, start_line)
         }
     }
 
@@ -44,6 +56,7 @@ impl<'a> StylesParser<'a> {
             tracker: PositionTracker::new_at(source, start_position, start_line, 1),
             issues: Vec::new(),
             format: Some(format.to_vec()),
+            default_format: &DEFAULT_FORMAT,
         }
     }
 
@@ -71,55 +84,24 @@ impl<'a> StylesParser<'a> {
             }
 
             let line_start = self.tracker.checkpoint();
-            let line = self.current_line().trim();
-
-            if line.is_empty() {
-                self.tracker.skip_line();
-                continue;
-            }
+            let whole_line = self.tracker.take_line();
+            let span = line_start.span_for(whole_line.len());
+            let line = whole_line.trim();
 
             if line.starts_with("Format:") {
                 self.parse_format_line(line);
             } else if line.starts_with("Style:") {
                 if let Some(style_data) = line.strip_prefix("Style:") {
-                    if let Some(style) =
-                        self.parse_style_line_internal(style_data.trim(), &line_start)
-                    {
+                    if let Some(style) = self.parse_style_line_internal(style_data.trim(), span) {
                         styles.push(style);
                     }
                 }
             }
-
-            self.tracker.skip_line();
         }
 
         // If no explicit format was provided but styles were parsed, use default format
         let format_to_return = if self.format.is_none() && !styles.is_empty() {
-            Some(vec![
-                "Name",
-                "Fontname",
-                "Fontsize",
-                "PrimaryColour",
-                "SecondaryColour",
-                "OutlineColour",
-                "BackColour",
-                "Bold",
-                "Italic",
-                "Underline",
-                "StrikeOut",
-                "ScaleX",
-                "ScaleY",
-                "Spacing",
-                "Angle",
-                "BorderStyle",
-                "Outline",
-                "Shadow",
-                "Alignment",
-                "MarginL",
-                "MarginR",
-                "MarginV",
-                "Encoding",
-            ])
+            Some(self.default_format.to_vec())
         } else {
             self.format
         };
@@ -139,13 +121,6 @@ impl<'a> StylesParser<'a> {
             let fields: Vec<&'a str> = format_data.split(',').map(str::trim).collect();
             self.format = Some(fields);
         }
-    }
-
-    /// Get current line from source
-    pub(super) fn current_line(&self) -> &'a str {
-        let remaining = self.tracker.remaining();
-        let end = remaining.find('\n').unwrap_or(remaining.len());
-        &remaining[..end]
     }
 
     /// Check if at start of next section

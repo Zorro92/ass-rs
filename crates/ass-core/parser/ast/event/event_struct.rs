@@ -42,7 +42,7 @@ pub struct Event<'a> {
     /// End time in ASS time format (H:MM:SS.CS)
     pub end: &'a str,
 
-    /// Style name reference
+    /// Style name reference. Spaces at its end belong to it.
     pub style: &'a str,
 
     /// Character name or speaker

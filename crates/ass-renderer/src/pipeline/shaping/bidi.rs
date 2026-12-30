@@ -11,6 +11,9 @@
 //! extensions, so brackets here resolve like any other neutral character.
 //! The style runs themselves stay in logical order, so this module only works
 //! on the text of one run.
+//!
+//! In a run with letter spacing every character is a paragraph of its own, as
+//! in VSFilter: the letters stay in logical order and do not join.
 
 use core::ops::Range;
 
@@ -45,13 +48,10 @@ impl BidiDataSource for UnpairedBrackets {
 }
 
 /// Split `text` into directional runs in display order (left to right on
-/// screen), resolving it with a left-to-right base direction. Returns `None`
-/// when the text has no right-to-left part, so it can be shaped as one run.
-pub(super) fn visual_runs(text: &str) -> Option<Vec<DirectionalRun>> {
+/// screen), resolving it with a left-to-right base direction. A number in
+/// Arabic digits is a run of its own.
+pub(super) fn visual_runs(text: &str) -> Vec<DirectionalRun> {
     let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, Some(Level::ltr()));
-    if !info.has_rtl() {
-        return None;
-    }
     let mut runs = Vec::new();
     for paragraph in &info.paragraphs {
         let (levels, level_runs) = info.visual_runs(paragraph, paragraph.range.clone());
@@ -60,16 +60,57 @@ pub(super) fn visual_runs(text: &str) -> Option<Vec<DirectionalRun>> {
             range,
         }));
     }
-    Some(runs)
+    runs
+}
+
+/// Split `text`, the whole text of an event, into runs of one embedding level,
+/// in the order of the text. Each paragraph has the direction of its first
+/// character that has one.
+pub(super) fn level_runs(text: &str) -> Vec<(Range<usize>, u8)> {
+    let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, None);
+    let mut runs: Vec<(Range<usize>, u8)> = Vec::new();
+    for paragraph in &info.paragraphs {
+        let levels = info.reordered_levels(paragraph, paragraph.range.clone());
+        let mut start = paragraph.range.start;
+        for run in levels[paragraph.range.clone()].chunk_by(|a, b| a == b) {
+            runs.push((start..start + run.len(), run[0].number()));
+            start += run.len();
+        }
+    }
+    runs
+}
+
+/// The order in which to draw pieces of a line that have these embedding
+/// `levels`, from left to right.
+pub(crate) fn visual_order(levels: &[u8]) -> Vec<usize> {
+    let level = |&number: &u8| Level::new(number).unwrap_or(Level::ltr());
+    let levels: Vec<Level> = levels.iter().map(level).collect();
+    BidiInfo::reorder_visual(&levels)
+}
+
+/// Whether a new paragraph starts after `ch`.
+pub(crate) fn ends_paragraph(ch: char) -> bool {
+    UnpairedBrackets.bidi_class(ch) == BidiClass::B
+}
+
+/// Split `text` into its characters, each with its own direction.
+pub(super) fn single_runs(text: &str) -> Vec<DirectionalRun> {
+    let run = |(start, ch): (usize, char)| DirectionalRun {
+        range: start..start + ch.len_utf8(),
+        rtl: matches!(
+            UnpairedBrackets.bidi_class(ch),
+            BidiClass::R | BidiClass::AL
+        ),
+    };
+    text.char_indices().map(run).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{visual_runs, DirectionalRun};
+    use super::{ends_paragraph, single_runs, visual_order, visual_runs, DirectionalRun};
 
     fn pieces(text: &str) -> Vec<(&str, bool)> {
         visual_runs(text)
-            .unwrap_or_default()
             .into_iter()
             .map(|DirectionalRun { range, rtl }| (&text[range], rtl))
             .collect()
@@ -77,8 +118,16 @@ mod tests {
 
     #[test]
     fn left_to_right_text_is_one_run() {
-        assert_eq!(visual_runs("Hello world 123"), None);
-        assert_eq!(visual_runs(""), None);
+        assert_eq!(pieces("Hello world 123"), vec![("Hello world 123", false)]);
+        assert_eq!(pieces(""), vec![]);
+    }
+
+    #[test]
+    fn numbers_in_arabic_digits_read_left_to_right() {
+        assert_eq!(
+            pieces("in ٢٠٢٤ (end)"),
+            vec![("in ", false), ("٢٠٢٤", false), (" (end)", false)]
+        );
     }
 
     #[test]
@@ -107,11 +156,34 @@ mod tests {
     }
 
     #[test]
+    fn spaced_letters_keep_their_order() {
+        let runs = single_runs("aש1ب");
+        let is_rtl: Vec<bool> = runs.iter().map(|run| run.rtl).collect();
+        assert_eq!(is_rtl, [false, true, false, true]);
+        assert_eq!(runs[3].range, 4..6);
+    }
+
+    #[test]
     fn brackets_resolve_without_pairing() {
         assert_eq!(
             pieces("ب (ج)"),
             vec![("ب (ج", true), (")", false)],
             "the closing bracket takes the base direction at the end of the line"
         );
+    }
+
+    #[test]
+    fn pieces_of_a_line_are_ordered_by_their_levels() {
+        assert!(visual_order(&[]).is_empty());
+        assert_eq!(visual_order(&[0, 1, 0]), [0, 1, 2]);
+        assert_eq!(visual_order(&[1, 2, 1]), [2, 1, 0]);
+        assert_eq!(visual_order(&[1, 2, 2, 1]), [3, 1, 2, 0]);
+        assert_eq!(visual_order(&[0, 1, 1, 2]), [0, 3, 2, 1]);
+    }
+
+    #[test]
+    fn only_separators_end_a_paragraph() {
+        assert!(['\n', '\u{1D}', '\u{85}', '\u{2029}'].map(ends_paragraph) == [true; 4]);
+        assert!([' ', 'a', '\u{2028}', '\u{1F}'].map(ends_paragraph) == [false; 4]);
     }
 }

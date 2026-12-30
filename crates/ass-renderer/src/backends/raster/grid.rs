@@ -1,0 +1,60 @@
+//! The bitmap bounds from libass's `ass_bitmap.c`, computed after flattening.
+//!
+//! Copyright (C) 2006 Evgeniy Stepanov <eugeni.stepanov@gmail.com>
+//! Copyright (C) 2011 Grigori Goronzy <greg@chown.ath.cx>
+//! Copyright (c) 2011-2014, Yu Zhuohuang <yuzhuohuang@qq.com>
+//!
+//! Permission to use, copy, modify, and distribute this software for any
+//! purpose with or without fee is hereby granted, provided that the above
+//! copyright notice and this permission notice appear in all copies.
+//!
+//! THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+//! WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+//! MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+//! ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+//! WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+//! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+//! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+use super::segment::Segment;
+use super::tree::Region;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Grid {
+    origin: [i32; 2],
+    size: [i32; 2],
+}
+
+impl Grid {
+    pub(super) fn new<'a>(lines: impl Iterator<Item = &'a Segment>) -> Option<Self> {
+        let mut min = [i32::MAX; 2];
+        let mut max = [i32::MIN; 2];
+        for line in lines {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(line.min[axis]);
+                max[axis] = max[axis].max(line.max[axis]);
+            }
+        }
+        if min[0] > max[0] {
+            return None;
+        }
+        let origin = min.map(|v| (v - 1) >> 6);
+        let size = core::array::from_fn(|axis| {
+            let end = (max[axis] + 127) >> 6;
+            (end - origin[axis] + 15) & !15
+        });
+        Some(Self { origin, size })
+    }
+
+    pub(super) fn prepare(self, lines: &mut [Segment], offset: [i32; 2]) -> Region {
+        let units = self.origin.map(|v| v << 6);
+        for line in lines {
+            line.translate(units);
+        }
+        let origin = core::array::from_fn(|i| self.origin[i].saturating_sub(offset[i]));
+        Region {
+            origin,
+            size: self.size,
+        }
+    }
+}

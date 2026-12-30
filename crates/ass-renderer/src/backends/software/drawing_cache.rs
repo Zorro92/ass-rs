@@ -7,9 +7,6 @@
 //! composite, and a miss blurs one channel instead of four. Bordered drawings
 //! are drawn in [`super::vector`].
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use tiny_skia::{Path, PathSegment, Point, Transform};
@@ -17,9 +14,10 @@ use tiny_skia::{Path, PathSegment, Point, Transform};
 use crate::backends::blur::blur_tile;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
 use crate::pipeline::VectorData;
+use crate::utils::LimitedCache;
 
-/// Masks kept before the cache is dropped wholesale, to bound its memory.
-const MAX_ENTRIES: usize = 128;
+/// The memory that the masks may take: one can be as large as the frame.
+const MAX_BYTES: usize = 64 << 20;
 
 /// A drawing's shape, moved so its bounds start in the pixel at the origin,
 /// and its blur radius, as bits.
@@ -30,10 +28,14 @@ struct DrawingKey {
     blur: u32,
 }
 
-std::thread_local! {
-    /// Each drawing's coverage, placed from the pixel its bounds start in.
-    static DRAWING_MASKS: RefCell<HashMap<DrawingKey, Rc<Positioned>>> =
-        RefCell::new(HashMap::new());
+/// The masks of the drawings drawn last, placed from the pixel their bounds
+/// start in.
+pub(super) struct DrawingMasks(LimitedCache<DrawingKey, Positioned>);
+
+impl Default for DrawingMasks {
+    fn default() -> Self {
+        Self(LimitedCache::new(MAX_BYTES))
+    }
 }
 
 impl DrawingKey {
@@ -63,32 +65,39 @@ impl DrawingKey {
             blur: blur.to_bits(),
         }
     }
-}
 
-/// The cached mask of `local` blurred by `blur`, rasterized now on a miss.
-fn drawing_mask(local: &Path, blur: f32) -> Option<Rc<Positioned>> {
-    let key = DrawingKey::new(local, blur);
-    if let Some(mask) = DRAWING_MASKS.with(|cache| cache.borrow().get(&key).cloned()) {
-        return Some(mask);
+    /// The memory that the key takes, in bytes.
+    fn size(&self) -> usize {
+        size_of::<Self>() + self.verbs.len() + size_of_val(self.points.as_slice())
     }
-    let mask = Rc::new(blur_tile(CoverageTile::rasterize(local)?, blur));
-    DRAWING_MASKS.with(|cache| {
-        let mut map = cache.borrow_mut();
-        if map.len() >= MAX_ENTRIES {
-            map.clear();
-        }
-        map.insert(key, Rc::clone(&mask));
-    });
-    Some(mask)
 }
 
-/// The bitmap of a borderless drawing with the outline `path`, from its cached
-/// mask in its colour.
-pub(super) fn cached_drawing(path: &Path, data: &VectorData) -> Option<RenderBitmap> {
+impl DrawingMasks {
+    /// The mask of `local` blurred by `blur`, rasterized now on a miss.
+    fn mask(&mut self, local: &Path, blur: f32) -> Option<Arc<Positioned>> {
+        let key = DrawingKey::new(local, blur);
+        if let Some(mask) = self.0.get(&key) {
+            return Some(mask);
+        }
+        let tile = CoverageTile::rasterize(local)?;
+        let mask = Arc::new(blur_tile(tile, (blur.into(), blur.into())));
+        let size = key.size() + mask.0.data.len();
+        self.0.store(key, Arc::clone(&mask), size);
+        Some(mask)
+    }
+}
+
+/// The bitmap of a borderless drawing with the outline `path`: its mask, one of
+/// the `kept` if it can be, in its colour.
+pub(super) fn cached_drawing(
+    path: &Path,
+    data: &VectorData,
+    kept: &mut DrawingMasks,
+) -> Option<RenderBitmap> {
     let bounds = path.bounds();
     let origin = (bounds.left().floor() as i32, bounds.top().floor() as i32);
     let shift = Transform::from_translate(-origin.0 as f32, -origin.1 as f32);
-    let mask = drawing_mask(&path.clone().transform(shift)?, data.blur)?;
+    let mask = kept.mask(&path.clone().transform(shift)?, data.blur)?;
     let (tile, x, y) = &*mask;
     Some(RenderBitmap::Coverage {
         width: tile.width,

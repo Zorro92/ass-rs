@@ -50,6 +50,11 @@ fn hard_spaces_and_inner_spaces_keep_their_room() {
     }
 }
 
+#[test]
+fn a_line_of_spaces_draws_nothing() {
+    assert_same(r"{\an7}H\N{\u1\s1}  \N{\u0\s0}H", r"{\an7}H\N  \NH");
+}
+
 /// A line of spaces is as tall as its font, not half of it like an empty one.
 #[test]
 fn a_line_of_spaces_is_a_full_line_high() {

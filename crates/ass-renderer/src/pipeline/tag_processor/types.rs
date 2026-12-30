@@ -1,5 +1,6 @@
 //! Processed tag data structures used during rendering
 
+use super::alignment::AlignmentTag;
 use super::clip::ClipDrawing;
 use super::karaoke::KaraokeData;
 #[cfg(feature = "nostd")]
@@ -11,12 +12,12 @@ use std::{string::String, vec::Vec};
 #[derive(Debug, Clone, Default)]
 pub struct ProcessedTags {
     /// Position override (x, y)
-    pub position: Option<(f32, f32)>,
+    pub position: Option<(f64, f64)>,
     /// Move command (x1, y1, x2, y2, t1, t2), its times in milliseconds after
     /// the start of the event, both 0 for the whole event
-    pub movement: Option<(f32, f32, f32, f32, i32, i32)>,
+    pub movement: Option<(f64, f64, f64, f64, i32, i32)>,
     /// Origin point for rotation (x, y)
-    pub origin: Option<(f32, f32)>,
+    pub origin: Option<(f64, f64)>,
     /// Color overrides (primary, secondary, outline, shadow)
     pub colors: ColorOverrides,
     /// Font overrides
@@ -38,10 +39,10 @@ pub struct ProcessedTags {
     /// Reset style
     pub reset: Option<String>,
     /// Baseline offset
-    pub baseline_offset: Option<f32>,
+    pub baseline_offset: Option<f64>,
     /// Perspective (\fax, \fay)
-    pub shear_x: Option<f32>,
-    pub shear_y: Option<f32>,
+    pub shear_x: Option<f64>,
+    pub shear_y: Option<f64>,
     /// Line breaks and special characters
     pub line_breaks: Vec<LineBreakType>,
     /// Non-breaking spaces positions
@@ -73,13 +74,13 @@ pub struct ColorOverrides {
 /// Font override settings
 pub struct FontOverrides {
     pub name: Option<String>,
-    pub size: Option<f32>,
-    pub scale_x: Option<f32>,
-    pub scale_y: Option<f32>,
-    pub spacing: Option<f32>,
-    pub rotation_x: Option<f32>, // \frx
-    pub rotation_y: Option<f32>, // \fry
-    pub rotation_z: Option<f32>, // \frz
+    pub size: Option<f64>,
+    pub scale_x: Option<f64>,
+    pub scale_y: Option<f64>,
+    pub spacing: Option<f64>,
+    pub rotation_x: Option<f64>, // \frx
+    pub rotation_y: Option<f64>, // \fry
+    pub rotation_z: Option<f64>, // \frz
 }
 
 #[derive(Debug, Clone, Default)]
@@ -90,27 +91,27 @@ pub struct FormattingOverrides {
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub strikeout: Option<bool>,
-    pub border_x: Option<f32>, // \xbord
-    pub border_y: Option<f32>, // \ybord
-    pub shadow_x: Option<f32>, // \xshad
-    pub shadow_y: Option<f32>, // \yshad
-    pub blur: Option<f32>,
-    pub blur_edges: Option<f32>, // \be (edge blur)
-    pub alignment: Option<u8>,
-    /// Whether an `\an` or `\a` was read, even one with an invalid value
-    pub alignment_read: bool,
-    pub margin_l: Option<f32>, // \q
-    pub margin_r: Option<f32>,
-    pub margin_v: Option<f32>,
+    pub border_x: Option<f64>, // \xbord
+    pub border_y: Option<f64>, // \ybord
+    pub shadow_x: Option<f64>, // \xshad
+    pub shadow_y: Option<f64>, // \yshad
+    pub blur: Option<f64>,
+    pub blur_edges: Option<f64>, // \be (edge blur)
+    /// The first `\an` or `\a`
+    pub alignment: Option<AlignmentTag>,
+    pub margin_l: Option<f64>, // \q
+    pub margin_r: Option<f64>,
+    pub margin_v: Option<f64>,
     pub wrap_style: Option<u8>, // \q
+    pub encoding: Option<i32>,  // \fe
 }
 
 #[derive(Debug, Clone)]
 pub struct ClipData {
-    pub x1: f32,
-    pub y1: f32,
-    pub x2: f32,
-    pub y2: f32,
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
     pub inverse: bool,
 }
 

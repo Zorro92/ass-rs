@@ -5,40 +5,52 @@ mod arabic_charset;
 mod arabic_forms;
 mod arabic_joining;
 mod arabic_pua;
-mod bidi;
+pub(crate) mod bidi;
 mod charmap;
 mod embolden;
 mod encodings;
 pub(crate) mod face_names;
 mod face_runs;
-mod faces;
+pub(crate) mod faces;
 mod fallback;
+pub(crate) mod font_file;
 mod font_metrics;
-mod font_select;
+pub(crate) mod font_select;
+mod glyph_outline;
 mod glyph_renderer;
+mod glyph_size;
 mod hinted_advance;
 mod ink;
+pub(crate) mod instances;
+mod joiners;
 mod legacy_layout;
 mod mark_position;
-mod outline;
 mod run_width;
+mod script_language;
+mod script_runs;
 mod shape;
 mod shape_style;
+pub(crate) mod shaped_texts;
 mod sized_face;
+mod source;
 mod synthetic_style;
 #[cfg(test)]
 mod test_font;
+mod text_flow;
 mod text_lines;
 mod vertical;
 
 pub use font_metrics::FontMetrics;
 pub use font_select::{find_font, find_font_for_char};
 pub use glyph_renderer::GlyphRenderer;
-pub use run_width::run_stretch;
+pub use glyph_size::GlyphSize;
+pub(crate) use script_language::language_code;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
 pub use shape_style::ShapeStyle;
 pub(crate) use shape_style::{BOLD, REGULAR};
 pub use synthetic_style::SyntheticStyle;
+pub(crate) use text_flow::EventText;
+pub use text_flow::{RunText, TextFlow};
 pub use text_lines::TextLines;
 
 #[cfg(feature = "nostd")]
@@ -70,6 +82,8 @@ pub struct ShapedGlyph {
     pub font_id: fontdb::ID,
     /// Em size in pixels of the glyph's face.
     pub font_size: f32,
+    /// The ASS font size: the height from ascender to descender.
+    pub size: GlyphSize,
     /// Ascender of the glyph's face in pixels, above the baseline.
     pub ascent: f32,
     /// Descender of the glyph's face in pixels, negative below the baseline.

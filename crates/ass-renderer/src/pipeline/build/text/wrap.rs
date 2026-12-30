@@ -10,6 +10,7 @@ use std::{collections::BTreeMap, vec::Vec};
 use super::line_breaks::{wrapped_starts, Cell, CellKind};
 use super::run_font::RunFont;
 use super::types::TextDefaults;
+use crate::pipeline::drawing::DrawingShape;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::ShapedGlyph;
 use crate::pipeline::text_segmenter::TextSegment;
@@ -64,17 +65,14 @@ impl Row {
             let (left, right) = match own.first() {
                 Some(glyph) => glyph_edges(glyph, lined),
                 None => font
-                    .shape(ch.encode_utf8(&mut [0; 4]), fonts)?
+                    .shape(&*ch.encode_utf8(&mut [0; 4]), fonts)?
                     .glyphs
                     .first()
                     .map_or((0.0, 0.0), |glyph| glyph_edges(glyph, lined)),
             };
-            let ink = (left * font.stretch, right * font.stretch);
-            self.push(kind, ink, (index, at + ch.len_utf8()));
-            let advances = own
-                .iter()
-                .map(|glyph| units(glyph.x_advance * font.stretch));
-            self.pen += advances.sum::<i64>() + units(font.spacing * font.stretch);
+            self.push(kind, (left, right), (index, at + ch.len_utf8()));
+            let advances = own.iter().map(|glyph| units(glyph.x_advance));
+            self.pen += advances.sum::<i64>() + units(font.spacing);
         }
         Ok(())
     }
@@ -104,16 +102,15 @@ impl super::super::SoftwarePipeline {
         &mut self,
         runs: &mut [TextSegment],
         defaults: &TextDefaults,
-        screen_scale: (f32, f32),
-        max_width: f32,
+        screen_scale: (f64, f64),
+        max_width: f64,
         balance: bool,
     ) -> Result<(), RenderError> {
         let mut row = Row::default();
         for (index, run) in runs.iter().enumerate() {
             if run.is_drawing() {
                 let shape = self.drawing_shape(run, defaults.scale(), screen_scale);
-                let ink = shape.as_ref().map(|shape| shape.path.bounds());
-                let ink = ink.map_or((0.0, 0.0), |ink| (ink.left(), ink.right()));
+                let ink = shape.as_ref().map_or((0.0, 0.0), DrawingShape::ink);
                 row.push(CellKind::Letter, ink, (index, run.text.len()));
                 row.pen += units(shape.map_or(0.0, |shape| shape.advance));
                 continue;
@@ -129,7 +126,7 @@ impl super::super::SoftwarePipeline {
             .rev()
         {
             let (run, end) = row.ends[start - 1];
-            runs[run].text.insert(end, '\n');
+            runs[run].break_line(end);
         }
         Ok(())
     }

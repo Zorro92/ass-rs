@@ -20,14 +20,14 @@ impl TextLines {
     /// `outline` of a glyph of `face` with these lines, each a bar from the
     /// glyph's origin to its `advance`. Place and thickness are the font's; a
     /// font that puts a line on the wrong side of the baseline gets none.
-    /// The outline has y pointing down and `scale` pixels per font unit; it
-    /// is `None` for a glyph without ink.
+    /// The outline has y pointing down and `steps` units to a font unit; it is
+    /// `None` for a glyph without ink.
     pub(super) fn add_to(
         self,
         outline: Option<Path>,
         face: &Face<'_>,
         advance: f32,
-        scale: f32,
+        steps: f64,
     ) -> Option<Path> {
         let underline = face
             .underline_metrics()
@@ -39,7 +39,7 @@ impl TextLines {
             .into_iter()
             .flatten()
             .filter(|line| line.thickness > 0 && advance > 0.0)
-            .map(|line| bar_rows(line, scale))
+            .map(|line| bar_rows(line, steps))
             .collect();
         if bars.is_empty() {
             return outline;
@@ -48,10 +48,13 @@ impl TextLines {
     }
 }
 
-/// Top and bottom of a line, which its position is the middle of.
-fn bar_rows(line: LineMetrics, scale: f32) -> (f32, f32) {
-    let top = -f32::from(line.position) - f32::from(line.thickness) / 2.0;
-    (top * scale, (top + f32::from(line.thickness)) * scale)
+/// Top and bottom of a line, which its position is the middle of, at whole
+/// units.
+fn bar_rows(line: LineMetrics, steps: f64) -> (f32, f32) {
+    let units = |length: i16| (f64::from(length) * steps + 0.5).floor();
+    let thickness = units(line.thickness);
+    let top = -units(line.position) - (thickness / 2.0).floor();
+    (top as f32, (top + thickness) as f32)
 }
 
 /// `outline` together with `bars` (top, bottom) from 0 to `width`. They run
@@ -152,6 +155,7 @@ mod tests {
             position: -100,
             thickness: 50,
         };
-        assert_eq!(bar_rows(line, 0.1), (7.5, 12.5));
+        assert_eq!(bar_rows(line, 1.0), (75.0, 125.0));
+        assert_eq!(bar_rows(line, 0.1), (8.0, 13.0), "whole units");
     }
 }

@@ -1,22 +1,23 @@
 //! Rendering pipeline for processing events into layers
 
 use crate::renderer::RenderContext;
-use crate::utils::{DirtyRegion, RenderError};
+use crate::utils::{DirtyRegion, FrameTime, RenderError};
 #[cfg(feature = "analysis-integration")]
 use ass_core::analysis::ScriptAnalysis;
 use ass_core::parser::{Event, Script};
 use smallvec::SmallVec;
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, sync::Arc, vec::Vec};
+use std::{boxed::Box, string::String, sync::Arc, vec::Vec};
 
 pub mod compositing;
 pub mod drawing;
 pub mod edge_blur;
 pub mod font_loader;
 pub mod font_set;
+pub mod outline;
 pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;
@@ -24,7 +25,7 @@ pub mod text_segmenter;
 pub mod validation;
 
 mod build;
-pub(crate) use build::is_transition_effect;
+pub(crate) use build::is_animated;
 pub use build::SoftwarePipeline;
 
 /// Pipeline trait for processing events
@@ -44,16 +45,17 @@ pub trait Pipeline: Send + Sync {
     fn process_events(
         &mut self,
         events: &[&Event],
-        time_cs: u32,
+        time: FrameTime,
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError>;
 
-    /// Compute dirty regions for incremental rendering
+    /// The parts of the frame at `time` that differ from the one at
+    /// `previous_time`. The `events` are the ones that either of them shows.
     fn compute_dirty_regions(
         &self,
         events: &[&Event],
-        time_cs: u32,
-        prev_time_cs: u32,
+        time: FrameTime,
+        previous_time: FrameTime,
     ) -> Result<Vec<DirtyRegion>, RenderError>;
 }
 
@@ -96,11 +98,14 @@ impl IntermediateLayer {
                 }
             }
             Self::Text(data) => {
+                let left = data.x * data.pixel_aspect;
+                let width = f64::from(data.approx_width()) * data.pixel_aspect;
+                let top = data.y + f64::from(data.shift);
                 let approx_bounds = (
-                    data.x as u32,
-                    data.y as u32,
-                    (data.x + data.approx_width().max(200.0)) as u32,
-                    (data.y + data.font_size * 1.5) as u32,
+                    left as u32,
+                    top as u32,
+                    (left + width.max(200.0)) as u32,
+                    (top + data.font_size.down * 1.5) as u32,
                 );
                 region.intersects(approx_bounds)
             }
@@ -169,27 +174,43 @@ pub struct TextData {
     /// Which of the frame's events the run belongs to, in drawing order. The
     /// neighbouring layers of an event are drawn together, by [`DrawPass`].
     pub event: usize,
-    /// The pass that draws the run's fill: `Fill`, `Border` for an opaque box
-    /// behind a run, or `Shadow` for a box behind the event
+    /// The pass that draws the run's fill: `Fill`, or `Shadow` for a box behind
+    /// the event
     pub fill_pass: DrawPass,
     /// Text content
     pub text: String,
     /// Font family
     pub font_family: String,
-    /// Font size in pixels
-    pub font_size: f32,
+    /// Font size in pixels, scaled by `\fscx` and `\fscy`
+    pub font_size: shaping::GlyphSize,
     /// Text color (RGBA)
     pub color: [u8; 4],
-    /// X position
-    pub x: f32,
-    /// Y position
-    pub y: f32,
+    /// X position in square pixels: `pixel_aspect` pixels of the frame each
+    pub x: f64,
+    /// Y position, where the run is drawn and cut to its clips and the frame
+    pub y: f64,
+    /// How many pixels what is left of it is then moved down, or up if
+    /// negative, to keep clear of other events
+    pub shift: i32,
+    /// The width of a pixel of the frame over its height, by which the run is
+    /// stretched sideways once it is turned. The run's place, its size and all
+    /// of its effects are in square pixels before that, except the offset of
+    /// the shadow, the blur and the clips, which are in the frame's.
+    pub pixel_aspect: f64,
     /// Text effects
-    pub effects: SmallVec<[TextEffect; 4]>,
-    /// Letter spacing in pixels, before `TextEffect::Scale` stretches the run
+    pub effects: SmallVec<[TextEffect; 3]>,
+    /// Letter spacing in pixels, scaled by `\fscx`
     pub spacing: f32,
+    /// Whether the run has letter spacing, however little: its letters are
+    /// shaped one by one then.
+    pub spaced: bool,
     /// Whether the script asks for kerning (its `Kerning` header).
     pub kerning: bool,
+    /// The two-letter code of the script's `Language` header, if it has one.
+    pub language: Option<[u8; 2]>,
+    /// The place of the text in its event, when the direction of the text is
+    /// worked out over the whole event (`Encoding` -1).
+    pub flow: Option<Box<shaping::TextFlow>>,
     /// Whether the border covers the area under the fill. When `false`, the
     /// fill's coverage is cut out of the border so a translucent or fading fill
     /// shows what is behind the text rather than the border, as in libass.
@@ -198,7 +219,10 @@ pub struct TextData {
     /// transparent fill), the fill's coverage is cut out of the shadow too.
     pub shadow_under_fill: bool,
     /// A `\p` drawing drawn in place of the shaped `text`, or `None` for text.
-    pub drawing: Option<drawing::DrawingShape>,
+    pub drawing: Option<Box<drawing::DrawingShape>>,
+    /// The opaque boxes behind the glyphs of the run (`BorderStyle: 3`), which
+    /// are drawn in place of the outline around them and cast its shadow.
+    pub boxes: Option<Box<drawing::DrawingShape>>,
 }
 
 impl TextData {
@@ -207,7 +231,7 @@ impl TextData {
     pub(crate) fn of_shape(
         shape: drawing::DrawingShape,
         color: [u8; 4],
-        (x, y): (f32, f32),
+        (x, y): (f64, f64),
         pass: DrawPass,
     ) -> Self {
         Self {
@@ -215,16 +239,22 @@ impl TextData {
             fill_pass: pass,
             text: String::new(),
             font_family: String::new(),
-            font_size: shape.ascent + shape.descent,
+            font_size: (shape.ascent + shape.descent).into(),
             color,
             x,
             y,
+            shift: 0,
+            pixel_aspect: 1.0,
             effects: SmallVec::new(),
             spacing: 0.0,
+            spaced: false,
             kerning: false,
+            language: None,
+            flow: None,
             border_under_fill: true,
             shadow_under_fill: true,
-            drawing: Some(shape),
+            drawing: Some(Box::new(shape)),
+            boxes: None,
         }
     }
 
@@ -247,7 +277,7 @@ impl TextData {
     #[must_use]
     pub fn approx_width(&self) -> f32 {
         self.drawing.as_ref().map_or_else(
-            || self.text.chars().count() as f32 * self.font_size * 0.5,
+            || self.text.chars().count() as f32 * self.font_size.across as f32 * 0.5,
             |shape| shape.advance,
         )
     }
@@ -268,21 +298,21 @@ pub enum TextEffect {
     /// common symmetric case `width_x == width_y`.
     Outline {
         color: [u8; 4],
-        width_x: f32,
-        width_y: f32,
+        width_x: f64,
+        width_y: f64,
     },
     /// Shadow with color and offset
     Shadow {
         color: [u8; 4],
-        x_offset: f32,
-        y_offset: f32,
+        x_offset: f64,
+        y_offset: f64,
     },
-    /// Blur effect
-    Blur { radius: f32 },
+    /// Blur (`\blur`), with its radius across and down in pixels of the frame.
+    Blur { radius_x: f64, radius_y: f64 },
     /// Edge blur (`\be`): `radius` is the number of libass box-blur passes
     /// (a whole number, 1 to 127). Like `\blur`, it softens the border and
     /// shadow, and the fill only when the text has no border.
-    EdgeBlur { radius: f32 },
+    EdgeBlur { radius: f64 },
     /// Karaoke effect. The left part of the run, as wide as `progress` (0 to 1)
     /// of it, has the layer's `color` and the rest `secondary`: the sung and
     /// the unsung colour, or the other way round for text that reads from
@@ -292,18 +322,18 @@ pub enum TextEffect {
         style: u8,
         secondary: [u8; 4],
     },
-    /// 3D rotation (in degrees). `origin`, when set, is the rotation centre in
-    /// screen-space pixels (`\org`); otherwise the text's own centre is used.
+    /// 3D rotation (in degrees). `origin`, when set, is the rotation centre
+    /// (`\org`), in square pixels like the run's place; otherwise the text's
+    /// own centre is used. `camera` is the distance that the run is seen from.
     Rotation {
-        x: f32,
-        y: f32,
-        z: f32,
-        origin: Option<(f32, f32)>,
+        x: f64,
+        y: f64,
+        z: f64,
+        origin: Option<(f64, f64)>,
+        camera: f64,
     },
-    /// Shear/skew transformation
-    Shear { x: f32, y: f32 },
-    /// Scale transformation
-    Scale { x: f32, y: f32 },
+    /// `\fax` and `\fay` for glyphs that have their `\fscx` and `\fscy`
+    Shear { x: f64, y: f64 },
     /// Clip region
     Clip {
         x1: f32,

@@ -137,7 +137,16 @@ fn org_holds_for_the_whole_event_and_the_first_one_wins() {
 #[test]
 fn an_event_with_org_does_not_stack() {
     let boxed = r"\an2\org(0,0)";
-    assert!(render_events(&[boxed, boxed]) == render(boxed));
+    let mut twice = render(boxed);
+    for byte in &mut twice {
+        *byte = match *byte {
+            0 => 0,
+            2 => 4,
+            253 | 255 => 255,
+            other => panic!("unexpected box coverage {other}"),
+        };
+    }
+    assert!(render_events(&[boxed, boxed]) == twice);
     assert!(render_events(&[r"\an2", r"\an2"]) != render(r"\an2"));
 }
 
@@ -151,4 +160,16 @@ fn the_centre_moves_with_an_event_that_stacks() {
         0,
         "turned about the unstacked place"
     );
+}
+
+/// Empty lines count for the height of the event's box, and the spaces of a
+/// line without anything else do not count for its width.
+#[test]
+fn lines_without_text_belong_to_the_box() {
+    for line in ["", "                    "] {
+        let own = render(&format!(r"\an8\frz-30}}{line}\N{{"));
+        let named = render(&format!(r"\an8\org(320,10)\frz-30}}{line}\N{{"));
+        assert!(own.iter().any(|&b| b != 0), "{line:?}: nothing drawn");
+        assert!(own == named, "{line:?}: another centre");
+    }
 }

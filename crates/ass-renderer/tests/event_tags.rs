@@ -85,3 +85,28 @@ fn the_first_fade_counts_for_the_text_after_it() {
     assert_same(r"{\b0}Wo{\b1\fad(1000,0)\fad(100,0)}rds", late);
     assert!(render(late) != render(r"{\b0\fad(1000,0)}Wo{\b1}rds"));
 }
+
+/// A fade that starts no run of its own has no effect on the rest of its line,
+/// but it has on the lines after it.
+#[test]
+fn a_fade_inside_a_run_starts_with_the_next_line() {
+    assert!(render(r"Wo{\fad(1000,0)}rds") == render("Words"));
+    for (text, runs) in [
+        (r"Wo\N{FADE}rds", r"Wo\N{OTHER}rds"),
+        (r"Wo\N {FADE}rds", r"Wo\N {OTHER}rds"),
+        (r"Wo{FADE}rd\N s", r"Word\N{OTHER}s"),
+        (r"Wo\Nr{FADE}ds", r"Wo\Nrds"),
+        (
+            r"{\q1}Words words words {FADE}words",
+            r"{\q1}Words words words {OTHER}words",
+        ),
+        (
+            r"{\q1}Wo{FADE}rds words words words",
+            r"{\q1}Words words words {OTHER}words",
+        ),
+    ] {
+        let text = text.replace("FADE", r"\fad(1000,0)");
+        let runs = runs.replace("OTHER", r"\2c&H1&\fad(1000,0)");
+        assert!(render(&text) == render(&runs), "{text} is not {runs}");
+    }
+}

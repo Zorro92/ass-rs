@@ -1,5 +1,5 @@
 use super::PlayerFrame;
-use crate::RenderError;
+use crate::{FrameTime, RenderError};
 use ass_core::parser::Script;
 
 #[cfg(not(feature = "nostd"))]
@@ -41,9 +41,8 @@ impl super::DebugPlayer {
             .map_err(|e| RenderError::ParseError(format!("Failed to parse script: {e:?}")))?;
 
         let start = Instant::now();
-        // Convert milliseconds to centiseconds for the renderer
-        let time_cs = self.current_time_ms / 10;
-        let frame = self.renderer.render_frame(&script, time_cs)?;
+        let time = FrameTime::from_ms(self.current_time_ms.into());
+        let frame = self.renderer.render_frame(&script, time)?;
         let render_time = start.elapsed();
 
         // Cache the frame if enabled

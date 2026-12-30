@@ -15,13 +15,10 @@ pub fn scale_coordinates(
 /// Convert an SSA alignment number to its ASS numpad value, as libass reads
 /// it: the low two bits pick left, centre or right, and 4 adds top and 8
 /// middle (so 1-3 bottom, 5-7 top, 9-11 middle). A number without a
-/// horizontal part is read as centred.
+/// horizontal part is read as left.
 #[must_use]
 pub fn convert_ssa_alignment(ssa_align: u8) -> u8 {
-    let horizontal = match ssa_align & 3 {
-        0 => 2,
-        h => h,
-    };
+    let horizontal = (ssa_align & 3).max(1);
     let row = match ssa_align & 12 {
         4 => 6,
         8 => 3,

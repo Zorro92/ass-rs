@@ -23,6 +23,15 @@ pub(super) fn build_with_charset(
     build_with_boxes(glyphs, cmaps, names, charset, &[])
 }
 
+/// A font with an `OS/2` table that has this weight class and `fsSelection`.
+pub(super) fn build_with_style(names: &[Name<'_>], weight: u16, selection: u16) -> Vec<u8> {
+    let mut tables = tables(2, &[], names, Some(0), &[]);
+    let os2 = &mut tables[0].1;
+    os2[4..6].copy_from_slice(&weight.to_be_bytes());
+    os2[62..64].copy_from_slice(&selection.to_be_bytes());
+    assemble(&tables)
+}
+
 /// Like [`build_with_charset`], where glyph `i` is a rectangle with corners
 /// `boxes[i]` (`x_min, y_min, x_max, y_max`) when that box is not empty.
 pub(super) fn build_with_boxes(
@@ -32,6 +41,106 @@ pub(super) fn build_with_boxes(
     charset: Option<u8>,
     boxes: &[[i16; 4]],
 ) -> Vec<u8> {
+    assemble(&tables(glyphs, cmaps, names, charset, boxes))
+}
+
+/// A variable font with one empty glyph and one axis, which has a tag and a
+/// least, default and greatest value. Its `styles` are the ids of their names
+/// and their places on the axis.
+pub(super) fn build_variable(
+    names: &[Name<'_>],
+    (tag, values): ([u8; 4], [i16; 3]),
+    styles: &[(u16, i16)],
+) -> Vec<u8> {
+    let mut fvar: Vec<u8> = [1, 0, 16, 2, 1, 20, styles.len() as u16, 8]
+        .iter()
+        .flat_map(|word| word.to_be_bytes())
+        .collect();
+    fvar.extend(tag);
+    for value in values {
+        fvar.extend(value.to_be_bytes());
+        fvar.extend([0; 2]);
+    }
+    fvar.extend([0; 4]);
+    for (name, value) in styles {
+        fvar.extend([name.to_be_bytes(), [0; 2], value.to_be_bytes(), [0; 2]].concat());
+    }
+    let mut tables = tables(1, &[], names, None, &[]);
+    tables.push((*b"fvar", fvar));
+    tables.sort_unstable_by_key(|(tag, _)| *tag);
+    assemble(&tables)
+}
+
+/// A font with two glyphs besides the empty one, whose `map` leads to the
+/// first of them. For the language system `language` its `locl` feature draws
+/// the second one instead.
+pub(super) fn build_with_language_forms(
+    map: &[(u16, u16)],
+    names: &[Name<'_>],
+    language: [u8; 4],
+) -> Vec<u8> {
+    let words = |words: &[u16]| -> Vec<u8> { words.iter().flat_map(|w| w.to_be_bytes()).collect() };
+    let gsub = [
+        words(&[1, 0, 10, 36, 50]),
+        words(&[1]),
+        b"DFLT".to_vec(),
+        words(&[8, 0, 1]),
+        language.to_vec(),
+        words(&[10, 0, 0xFFFF, 1, 0]),
+        words(&[1]),
+        b"locl".to_vec(),
+        words(&[8, 0, 1, 0]),
+        words(&[1, 4, 1, 0, 1, 8]),
+        words(&[2, 8, 1, 2]),
+        words(&[1, 1, 1]),
+    ];
+    let mut tables = tables(3, &[(3, 1, map)], names, None, &[]);
+    tables.push((*b"GSUB", gsub.concat()));
+    tables.sort_unstable_by_key(|(tag, _)| *tag);
+    assemble(&tables)
+}
+
+/// A font with one glyph more than its `forms`, besides the empty one. Each form
+/// is the tag of a feature, a glyph, and the glyph drawn for it.
+pub(super) fn build_with_forms(
+    map: &[(u16, u16)],
+    names: &[Name<'_>],
+    forms: &[([u8; 4], u16, u16)],
+) -> Vec<u8> {
+    let words = |words: &[u16]| -> Vec<u8> { words.iter().flat_map(|w| w.to_be_bytes()).collect() };
+    let count = forms.len() as u16;
+    let scripts = 18 + 2 * count;
+    let features = 2 + 12 * count;
+    let mut gsub = words(&[1, 0, 10, 10 + scripts, 10 + scripts + features, 1]);
+    gsub.extend(b"DFLT");
+    gsub.extend(words(&[8, 4, 0, 0, 0xFFFF, count]));
+    gsub.extend(words(&(0..count).collect::<Vec<_>>()));
+    gsub.extend(words(&[count]));
+    for (at, (tag, ..)) in (0..).zip(forms) {
+        gsub.extend(tag);
+        gsub.extend(words(&[2 + 6 * count + 6 * at]));
+    }
+    gsub.extend((0..count).flat_map(|at| words(&[0, 1, at])));
+    gsub.extend(words(&[count]));
+    gsub.extend((0..count).flat_map(|at| words(&[2 + 2 * count + 22 * at])));
+    for (_, from, to) in forms {
+        gsub.extend(words(&[1, 0, 1, 8, 2, 8, 1, *to, 1, 1, *from]));
+    }
+    let mut tables = tables(count + 2, &[(3, 1, map)], names, None, &[]);
+    tables.push((*b"GSUB", gsub));
+    tables.sort_unstable_by_key(|(tag, _)| *tag);
+    assemble(&tables)
+}
+
+type Table = ([u8; 4], Vec<u8>);
+
+fn tables(
+    glyphs: u16,
+    cmaps: &[Cmap<'_>],
+    names: &[Name<'_>],
+    charset: Option<u8>,
+    boxes: &[[i16; 4]],
+) -> Vec<Table> {
     let mut head = vec![0u8; 54];
     head[..4].copy_from_slice(&[0, 1, 0, 0]);
     head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
@@ -63,12 +172,17 @@ pub(super) fn build_with_boxes(
     if charset.is_none() {
         tables.remove(0);
     }
+    tables
+}
+
+/// The font file with these tables.
+fn assemble(tables: &[Table]) -> Vec<u8> {
     let mut font = vec![0, 1, 0, 0];
     font.extend(u16::try_from(tables.len()).unwrap_or(0).to_be_bytes());
     font.extend([0u8; 6]);
     let mut offset = 12 + 16 * tables.len();
     let mut data = Vec::new();
-    for (tag, table) in &tables {
+    for (tag, table) in tables {
         font.extend(tag);
         font.extend([0u8; 4]);
         font.extend(u32::try_from(offset).unwrap_or(0).to_be_bytes());

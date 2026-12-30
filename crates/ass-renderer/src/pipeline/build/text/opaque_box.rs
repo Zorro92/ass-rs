@@ -1,154 +1,101 @@
-//! The opaque boxes of `BorderStyle: 3`, as layers of their own behind an
-//! event's text.
+//! The opaque boxes of `BorderStyle: 3`, in place of a run's border.
 //!
 //! As in libass, every glyph gets a box: as wide as its advance and letter
 //! spacing, as tall as its font's ascent and descent, and grown by the
 //! border. The boxes are turned, sheared, clipped and blurred like the text,
-//! and the shadow of such a run is the shadow of its boxes. The boxes are drawn
-//! in the pass of the borders, so a box never covers the text of a neighbouring
-//! run or line.
+//! and the shadow of such a run is the shadow of its boxes.
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
-use smallvec::SmallVec;
-use tiny_skia::{PathBuilder, Rect};
+use tiny_skia::Point;
 
 use super::border::RunBorder;
+use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::{drawing::DrawingShape, DrawPass, TextData, TextEffect};
+use crate::pipeline::{TextData, TextEffect};
 
-/// A run to put a box behind.
+/// A run to put boxes behind.
 pub(super) struct BoxedRun<'a> {
     /// The run's text layer, with its effects as the script gives them.
     pub(super) text: &'a TextData,
     pub(super) shaped: &'a ShapedText,
     pub(super) border: &'a RunBorder,
-    /// Drawn width over shaped width.
-    pub(super) stretch: f32,
     /// `\fscx` and `\fscy`, as fractions.
-    pub(super) font_scale: (f32, f32),
+    pub(super) font_scale: (f64, f64),
 }
 
-/// The room one glyph takes, from the start of its run and the baseline.
+/// The room one glyph takes.
 struct Cell {
-    x: f32,
-    y: f32,
+    /// The start of the glyph on the baseline.
+    pen: Point,
     width: f32,
     ascent: f32,
     descent: f32,
 }
 
 impl BoxedRun<'_> {
-    /// The box behind the run with its shadow, or `None` for a run without a
-    /// border and a shadow.
-    pub(super) fn box_layer(&self) -> Option<TextData> {
-        let border = self.border;
-        let bordered = border.width.0 > 0.0 || border.width.1 > 0.0;
-        let shadowed = border.shadow.0 != 0.0 || border.shadow.1 != 0.0;
-        if !bordered && !shadowed {
-            return None;
-        }
-        let color = if bordered {
-            border.outline_color
-        } else {
-            [0; 4]
-        };
-        let mut layer = self.layer(self.box_shape()?, color);
-        if shadowed {
-            layer.effects.push(TextEffect::Shadow {
-                color: border.shadow_color,
-                x_offset: border.shadow.0,
-                y_offset: border.shadow.1,
-            });
-        }
-        Some(layer)
+    /// The boxes behind the run, or `None` for a run without a border and a
+    /// shadow.
+    pub(super) fn boxes(&self) -> Option<DrawingShape> {
+        let RunBorder { width, shadow, .. } = self.border;
+        let is_seen = width.0 > 0.0 || width.1 > 0.0 || *shadow != (0.0, 0.0);
+        is_seen.then(|| self.box_shape())
     }
 
-    /// The run's boxes as one outline, `None` when the run is scaled away.
+    /// The run's boxes.
     ///
     /// Like VSFilter, libass scales the boxes by `\fscx`/`\fscy` although the
     /// advance, ascent and descent already are, and grows them by a pixel at
     /// least, so that they leave no gaps.
-    fn box_shape(&self) -> Option<DrawingShape> {
+    fn box_shape(&self) -> DrawingShape {
         let (scale_x, scale_y) = self.font_scale;
-        if scale_x == 0.0 || scale_y == 0.0 {
-            return None;
-        }
         let grow_x = (self.border.width.0 * scale_x).max(1.0);
         let grow_y = (self.border.width.1 * scale_y).max(1.0);
-        let mut outline = PathBuilder::new();
-        for cell in self.cells() {
-            let height = (cell.ascent + cell.descent) * scale_y;
-            if let Some(rect) = Rect::from_xywh(
-                cell.x - grow_x,
-                cell.y - cell.ascent - grow_y,
-                cell.width * scale_x + 2.0 * grow_x,
-                height + 2.0 * grow_y,
-            ) {
-                outline.push_rect(rect);
+        let boxes = self.cells().into_iter().map(|cell| {
+            let height = f64::from(cell.ascent + cell.descent) * scale_y;
+            GlyphBox {
+                pen: cell.pen,
+                ascent: cell.ascent,
+                corner: (-grow_x, -grow_y - f64::from(cell.ascent)),
+                size: (
+                    f64::from(cell.width).mul_add(scale_x, 2.0 * grow_x),
+                    height + 2.0 * grow_y,
+                ),
             }
-        }
+        });
         let advance = match &self.text.drawing {
             Some(drawing) => drawing.advance,
-            None => self.shaped.spaced_width(self.text.spacing) * self.stretch,
+            None => self.shaped.spaced_width(self.text.spacing),
         };
-        Some(DrawingShape::placed(
-            outline.finish()?,
-            advance,
-            self.shaped.baseline,
-            self.shaped.height - self.shaped.baseline,
-        ))
+        let descent = self.shaped.height - self.shaped.baseline;
+        let room = (advance, self.shaped.baseline, descent);
+        DrawingShape::of_boxes(boxes, room)
     }
 
     /// The cells of the run's glyphs; a drawing is one glyph.
     fn cells(&self) -> Vec<Cell> {
         if let Some(drawing) = &self.text.drawing {
             return Vec::from([Cell {
-                x: 0.0,
-                y: 0.0,
+                pen: Point::zero(),
                 width: drawing.advance,
                 ascent: drawing.ascent,
                 descent: drawing.descent,
             }]);
         }
         let spacing = self.text.spacing;
+        let fay = self.text.effects.iter().find_map(|effect| match effect {
+            TextEffect::Shear { y, .. } => Some(*y),
+            _ => None,
+        });
         self.shaped
-            .spaced_glyphs(spacing)
-            .map(|(glyph, x)| Cell {
-                x: x * self.stretch,
-                y: glyph.y_position,
-                width: (glyph.x_advance + spacing) * self.stretch,
+            .pens(spacing, fay.unwrap_or(0.0))
+            .map(|(glyph, pen)| Cell {
+                pen,
+                width: glyph.x_advance + spacing,
                 ascent: glyph.ascent,
                 descent: -glyph.descent,
             })
             .collect()
-    }
-
-    /// A layer that draws `shape` in `color` where the run is, turned,
-    /// sheared, clipped and blurred like it.
-    fn layer(&self, shape: DrawingShape, color: [u8; 4]) -> TextData {
-        let effects: SmallVec<_> = self
-            .text
-            .effects
-            .iter()
-            .filter(|effect| {
-                matches!(
-                    effect,
-                    TextEffect::Rotation { .. }
-                        | TextEffect::Shear { .. }
-                        | TextEffect::Clip { .. }
-                        | TextEffect::ClipDrawing(_)
-                        | TextEffect::Blur { .. }
-                        | TextEffect::EdgeBlur { .. }
-                )
-            })
-            .cloned()
-            .collect();
-        let place = (self.text.x, self.text.y);
-        let mut layer = TextData::of_shape(shape, color, place, DrawPass::Border);
-        layer.effects = effects;
-        super::super::SoftwarePipeline::fit_effects_to_drawing(&mut layer, self.font_scale);
-        layer
     }
 }

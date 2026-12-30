@@ -8,6 +8,8 @@
 use tiny_skia::Transform;
 use ttf_parser::{Face, GlyphId};
 
+use super::hinted_advance::HintedAdvances;
+
 /// The first character whose glyph is turned in an `@` font.
 const VERTICAL_LOWER_BOUND: u32 = 0x02F1;
 
@@ -34,50 +36,38 @@ pub(super) fn vertical_advance(face: &Face<'_>, glyph: GlyphId) -> f32 {
     )
 }
 
-/// Where a turned glyph's outline goes, in font units with y pointing down:
-/// a point `(x, y)` goes to `(offset_x + y, offset_y - x)`, so the glyph
-/// lies with its top to the left.
-struct TurnOffsets {
-    offset_x: f32,
-    offset_y: f32,
+/// The way of a glyph in an `@` font to where it lies on its side, in 64ths of
+/// a pixel at the shaping size with y pointing down: a point `(x, y)` goes to
+/// `(right + y, down - x)`, so the glyph lies with its top to the left.
+pub(super) struct Turn {
+    right: i64,
+    down: i64,
+    /// What the turned glyph advances by.
+    pub(super) advance: i64,
 }
 
-fn turn_offsets(face: &Face<'_>, glyph: GlyphId) -> TurnOffsets {
-    let descender = face.typographic_descender().map_or(0.0, f32::from);
-    TurnOffsets {
-        offset_x: vertical_advance(face, glyph) + descender,
-        offset_y: -descender,
+impl Turn {
+    pub(super) fn of(face: &Face<'_>, glyph: GlyphId, advances: HintedAdvances) -> Self {
+        let descender = face.typographic_descender().map_or(0, i32::from);
+        let descender = advances.exact(descender);
+        let advance = advances.exact(vertical_advance(face, glyph) as i32);
+        Self {
+            right: advance + descender,
+            down: -descender,
+            advance,
+        }
     }
-}
 
-/// The transform that turns `glyph`'s outline, already in pixels with y
-/// down at `scale` pixels per font unit.
-pub(super) fn turn_transform(face: &Face<'_>, glyph: GlyphId, scale: f32) -> Transform {
-    let offsets = turn_offsets(face, glyph);
-    Transform::from_row(
-        0.0,
-        -1.0,
-        1.0,
-        0.0,
-        offsets.offset_x * scale,
-        offsets.offset_y * scale,
-    )
-}
-
-/// Horizontal ink extent of turned `glyph` in font units, from the pen.
-pub(super) fn turned_ink_x(face: &Face<'_>, glyph: GlyphId) -> Option<(f32, f32)> {
-    let bbox = face.glyph_bounding_box(glyph)?;
-    let offset_x = turn_offsets(face, glyph).offset_x;
-    Some((
-        offset_x - f32::from(bbox.y_max),
-        offset_x - f32::from(bbox.y_min),
-    ))
+    /// The turn of an outline.
+    pub(super) fn transform(&self) -> Transform {
+        Transform::from_row(0.0, -1.0, 1.0, 0.0, self.right as f32, self.down as f32)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{is_vertical_family, turns};
-    use tiny_skia::{Point, Transform};
+    use super::{is_vertical_family, turns, Turn};
+    use tiny_skia::Point;
 
     #[test]
     fn only_at_families_are_vertical() {
@@ -95,10 +85,14 @@ mod tests {
 
     #[test]
     fn the_turn_is_anticlockwise_on_screen() {
-        let turn = Transform::from_row(0.0, -1.0, 1.0, 0.0, 0.0, 0.0);
+        let turn = Turn {
+            right: 50,
+            down: 7,
+            advance: 60,
+        };
         let mut points = [Point::from_xy(1.0, 0.0), Point::from_xy(0.0, -1.0)];
-        turn.map_points(&mut points);
-        assert_eq!(points[0], Point::from_xy(0.0, -1.0));
-        assert_eq!(points[1], Point::from_xy(-1.0, 0.0));
+        turn.transform().map_points(&mut points);
+        assert_eq!(points[0], Point::from_xy(50.0, 6.0));
+        assert_eq!(points[1], Point::from_xy(49.0, 7.0));
     }
 }

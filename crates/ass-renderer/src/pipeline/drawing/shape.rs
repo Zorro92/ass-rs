@@ -1,78 +1,115 @@
-//! A `\p` drawing laid out as one glyph of a text run, as libass does.
+//! A `\p` drawing laid out as one glyph of a text run, as libass does, and
+//! the boxes that are drawn like one.
 //!
 //! libass keeps the drawing's own origin: x counts from the pen, and y = 0
 //! sits one bounding-box height (less `\pbo`) above the baseline. The glyph's
 //! advance is the bounding-box width, its ascent the bounding-box height less
 //! `\pbo`, and its descent `\pbo`. `\pN` divides the coordinates by `2^(N-1)`,
-//! and `\fscx`/`\fscy` and the PlayRes-to-frame scale multiply them.
+//! and `\fscx`/`\fscy` and the PlayRes-to-frame scale multiply them. The
+//! advance, ascent and descent are then rounded to 64ths of a pixel.
 
 #[cfg(feature = "nostd")]
 use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{sync::Arc, vec::Vec};
 
-use tiny_skia::{Path, PathSegment, Point, Transform};
+use tiny_skia::Point;
 
+use super::clip_shape::level_unit;
+use super::DrawingOutline;
+use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline, UNITS};
 use crate::pipeline::shaping::ShapedText;
+use crate::utils::to_64ths;
 
 /// A drawing ready to render in place of a run's shaped glyphs.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct DrawingShape {
-    /// Outline in screen pixels, with x from the pen and y from the baseline.
-    pub path: Path,
+    /// What is drawn: nothing for a drawing that only takes up room.
+    parts: Vec<PlacedOutline>,
     /// Horizontal advance: the scaled bounding-box width.
     pub advance: f32,
     /// Height above the baseline.
     pub ascent: f32,
     /// Depth below the baseline, from `\pbo`.
     pub descent: f32,
-    /// The outline's verbs and point bits, for cache keys.
-    pub key: Arc<[u32]>,
+}
+
+/// The box behind a glyph.
+pub(crate) struct GlyphBox {
+    /// The start of the glyph on the baseline.
+    pub(crate) pen: Point,
+    /// The height of the glyph's line above the baseline.
+    pub(crate) ascent: f32,
+    /// The way from the pen to the top left corner of the box.
+    pub(crate) corner: (f64, f64),
+    pub(crate) size: (f64, f64),
 }
 
 impl DrawingShape {
     /// Lay out `outline` (in drawing units) at `\p` level `level`, scaled by
-    /// `scale_x`/`scale_y` and lowered by `pbo` drawing units. `None` when the
-    /// outline has no area to place.
+    /// `scale` across and down and lowered by `pbo` drawing units.
     #[must_use]
-    pub fn new(outline: &Path, level: u8, scale_x: f32, scale_y: f32, pbo: f32) -> Option<Self> {
-        let unit = 0.5_f32.powi(i32::from(level.max(1)) - 1);
-        let (sx, sy) = (scale_x * unit, scale_y * unit);
-        let bounds = outline.bounds();
-        let ascent_units = bounds.height() - pbo;
-        let path = outline.clone().transform(Transform::from_row(
-            sx,
-            0.0,
-            0.0,
-            sy,
-            0.0,
-            -ascent_units * sy,
-        ))?;
-        Some(Self::placed(
-            path,
-            bounds.width() * sx,
-            ascent_units * sy,
-            pbo * sy,
-        ))
+    pub fn new(outline: &DrawingOutline, level: u8, scale: (f64, f64), pbo: f64) -> Self {
+        let unit = f64::from(level_unit(i32::from(level)));
+        let (scale_x, scale_y) = (scale.0 * unit, scale.1 * unit);
+        let descent = (pbo * UNITS).trunc() / UNITS;
+        let ascent = (f64::from(outline.bounds.height()) - descent) * scale_y;
+        let advance = f64::from(outline.bounds.width()) * scale_x;
+        let mut shape = Self {
+            parts: Vec::new(),
+            advance: to_64ths(advance) as f32,
+            ascent: to_64ths(ascent) as f32,
+            descent: to_64ths(descent * scale_y) as f32,
+        };
+        if let Some(outline) = &outline.outline {
+            shape.parts.push(PlacedOutline {
+                outline: Arc::clone(outline),
+                place: GlyphPlace {
+                    scale: (scale_x / UNITS, scale_y / UNITS),
+                    offset: (0.0, -ascent),
+                    pen: Point::zero(),
+                    ascent: shape.ascent,
+                },
+            });
+        }
+        shape
     }
 
-    /// A drawing whose outline `path` is already in place: in screen pixels,
-    /// with x from the pen and y from the baseline.
-    #[must_use]
-    pub fn placed(path: Path, advance: f32, ascent: f32, descent: f32) -> Self {
+    /// A shape with this `advance`, `ascent` and `descent` that `boxes` are
+    /// drawn for.
+    pub(crate) fn of_boxes(
+        boxes: impl IntoIterator<Item = GlyphBox>,
+        (advance, ascent, descent): (f32, f32, f32),
+    ) -> Self {
+        let square = SourceOutline::square();
+        let part = |glyph: GlyphBox| {
+            Some(PlacedOutline {
+                outline: Arc::clone(square.as_ref()?),
+                place: GlyphPlace {
+                    scale: (glyph.size.0 / UNITS, glyph.size.1 / UNITS),
+                    offset: glyph.corner,
+                    pen: glyph.pen,
+                    ascent: glyph.ascent,
+                },
+            })
+        };
         Self {
+            parts: boxes.into_iter().filter_map(part).collect(),
             advance,
             ascent,
             descent,
-            key: outline_key(&path),
-            path,
         }
+    }
+
+    /// What is drawn.
+    pub(crate) fn outlines(&self) -> &[PlacedOutline] {
+        &self.parts
     }
 
     /// The run metrics the layout and the backend read in place of shaping.
     #[must_use]
     pub fn shaped(&self) -> ShapedText {
-        let ink = self.path.bounds();
+        let (ink_min, ink_max) = self.ink();
         ShapedText {
             glyphs: Vec::new(),
             width: self.advance,
@@ -81,27 +118,16 @@ impl DrawingShape {
             font_size: self.ascent + self.descent,
             ascent: self.ascent,
             descent: -self.descent,
-            ink_min: ink.left(),
-            ink_max: ink.right(),
+            ink_min,
+            ink_max,
         }
     }
-}
 
-/// The verbs and coordinate bits of `path`, in order.
-pub(super) fn outline_key(path: &Path) -> Arc<[u32]> {
-    let mut key = Vec::new();
-    let mut push = |verb: u32, points: &[Point]| {
-        key.push(verb);
-        key.extend(points.iter().flat_map(|p| [p.x.to_bits(), p.y.to_bits()]));
-    };
-    for segment in path.segments() {
-        match segment {
-            PathSegment::MoveTo(p) => push(0, &[p]),
-            PathSegment::LineTo(p) => push(1, &[p]),
-            PathSegment::QuadTo(c, p) => push(2, &[c, p]),
-            PathSegment::CubicTo(c1, c2, p) => push(3, &[c1, c2, p]),
-            PathSegment::Close => push(4, &[]),
-        }
+    /// Left and right edge of what is drawn, from the pen.
+    pub(crate) fn ink(&self) -> (f32, f32) {
+        let columns = self.parts.iter().map(PlacedOutline::columns);
+        columns
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+            .unwrap_or_default()
     }
-    key.into()
 }

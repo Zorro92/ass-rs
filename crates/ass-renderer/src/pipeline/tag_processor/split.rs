@@ -13,11 +13,11 @@ const BLANKS: [char; 2] = [' ', '\t'];
 /// The names of the tags in the order libass tries them. A tag is called what
 /// its text starts with, whatever follows: `\fsize` is `\fs` with the value
 /// `ize`.
-const NAMES: [&str; 53] = [
+const NAMES: [&str; 54] = [
     "xbord", "ybord", "xshad", "yshad", "fax", "fay", "iclip", "blur", "fscx", "fscy", "fsc",
     "fsp", "fs", "bord", "move", "frx", "fry", "frz", "fr", "fn", "alpha", "an", "a", "pos",
     "fade", "fad", "org", "t", "clip", "c", "1c", "2c", "3c", "4c", "1a", "2a", "3a", "4a", "r",
-    "be", "b", "i", "kt", "kf", "K", "ko", "k", "shad", "s", "u", "pbo", "p", "q",
+    "be", "b", "i", "kt", "kf", "K", "ko", "k", "shad", "s", "u", "pbo", "p", "q", "fe",
 ];
 
 /// The tags that take no value outside of parentheses.

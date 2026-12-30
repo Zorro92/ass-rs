@@ -159,3 +159,50 @@ fn ass_styles_have_no_alpha_level() {
     let style = StylesParser::parse_style_line(line, &[], 1).expect("style");
     assert_eq!(style.alpha_level, None);
 }
+
+#[test]
+fn test_parse_style_line_starred_name_without_parent() {
+    let format = ["Name", "Fontname", "Fontsize"];
+    let parse = |line| StylesParser::parse_style_line(line, &format, 1);
+    let style = parse(" *Default,Arial,24").unwrap();
+    assert_eq!((style.name, style.parent), ("*Default", None));
+    let style = parse(" *Default,Sign,Arial,24").unwrap();
+    assert_eq!((style.name, style.parent), ("Sign", Some("Default")));
+    assert!(parse("*Default,Arial").is_err());
+}
+
+#[test]
+fn test_parse_style_line_keeps_spaces_after_the_name() {
+    let format = ["Name", "Fontname", "Fontsize"];
+    let style = StylesParser::parse_style_line(" Sign  , Arial , 24 ", &format, 1).unwrap();
+    assert_eq!(
+        (style.name, style.fontname, style.fontsize),
+        ("Sign  ", "Arial", "24")
+    );
+}
+
+/// Of a line with still more fields those at its end are left out.
+#[test]
+fn test_parse_style_line_starred_name_before_too_many_fields() {
+    let format = ["Name", "Fontname", "Fontsize"];
+    let line = "*Default,Arial,24,&H00FFFFFF,0,0";
+    let style = StylesParser::parse_style_line(line, &format, 1).unwrap();
+    assert_eq!((style.name, style.parent), ("*Default", None));
+    assert_eq!((style.fontname, style.fontsize), ("Arial", "24"));
+}
+
+/// It tells a missing field from an empty one.
+#[test]
+fn test_parse_style_line_missing_fields_are_not_in_the_source() {
+    let format = ["Name", "ScaleX", "ScaleY"];
+    let is_there = |line: &str, format: &[&'static str]| {
+        let style = StylesParser::parse_style_line(line, format, 1).unwrap();
+        assert_eq!((style.scale_x, style.scale_y), ("", ""));
+        let source = crate::Spans::new(line);
+        [style.scale_x, style.scale_y].map(|field| source.validate_span(field))
+    };
+    assert_eq!(is_there("Sign,,", &format), [true, false]);
+    assert_eq!(is_there("Sign,, ", &format), [true, false]);
+    assert_eq!(is_there("Sign, ,,", &format), [true, true]);
+    assert_eq!(is_there("Sign", &["Name"]), [false, false]);
+}

@@ -7,10 +7,8 @@ use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use tiny_skia::Path;
-
 use super::{cut, placement, Region};
-use crate::backends::coverage::{CoverageTile, RenderBitmap};
+use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
 
 /// The coverage of a clip drawing inside the frame.
 pub struct ShapeMask {
@@ -20,35 +18,22 @@ pub struct ShapeMask {
 }
 
 impl ShapeMask {
-    /// Rasterize the part of `path` inside a `frame`-sized picture. Without a
-    /// path, or with one beyond the frame, the mask is empty.
+    /// The mask with the coverage of a tile at its place in the frame, or of
+    /// nothing.
     #[must_use]
-    pub fn new(path: Option<&Path>, frame: (u32, u32)) -> Self {
-        path.and_then(|path| Self::rasterize(path, frame))
-            .unwrap_or_else(|| Self {
-                tile: CoverageTile {
-                    width: 0,
-                    height: 0,
-                    data: Arc::default(),
-                },
-                origin: (0, 0),
-            })
-    }
-
-    fn rasterize(path: &Path, (width, height): (u32, u32)) -> Option<Self> {
-        let bounds = path.bounds();
-        let x0 = (bounds.left().floor() as i32).max(0);
-        let y0 = (bounds.top().floor() as i32).max(0);
-        let x1 = (bounds.right().ceil() as i32).min(i32::try_from(width).ok()?);
-        let y1 = (bounds.bottom().ceil() as i32).min(i32::try_from(height).ok()?);
-        if x0 >= x1 || y0 >= y1 {
-            return None;
-        }
-        let (tile, x, y) = CoverageTile::rasterize_within(path, (x0, y0, x1, y1))?;
-        Some(Self {
+    pub fn new(tile: Option<Positioned>) -> Self {
+        let (tile, x, y) = tile.unwrap_or_else(|| {
+            let nothing = CoverageTile {
+                width: 0,
+                height: 0,
+                data: Arc::default(),
+            };
+            (nothing, 0, 0)
+        });
+        Self {
             tile,
             origin: (x, y),
-        })
+        }
     }
 
     /// The memory the mask's coverage takes, in bytes.
@@ -116,14 +101,25 @@ impl ShapeMask {
             .take((y1 - y0) as usize);
         let mask_rows = self.tile.data.chunks_exact(tile_stride).skip(tile_y);
         for (row, mask_row) in rows.zip(mask_rows) {
-            let pixels = row[columns.clone()].chunks_exact_mut(channels);
-            for (pixel, &covered) in pixels.zip(&mask_row[tile_x..]) {
-                let kept = u16::from(if inverse { 255 - covered } else { covered });
-                for channel in pixel {
-                    *channel = ((u16::from(*channel) * kept + 255) >> 8) as u8;
+            let (row, mask_row) = (&mut row[columns.clone()], &mask_row[tile_x..]);
+            match (channels, inverse) {
+                (1, false) => multiply_row(row, mask_row, |covered| covered),
+                (1, true) => multiply_row(row, mask_row, |covered| 255 - covered),
+                _ => {
+                    for (pixel, &covered) in row.chunks_exact_mut(channels).zip(mask_row) {
+                        let kept = if inverse { 255 - covered } else { covered };
+                        multiply_row(pixel, &[kept; 4], |kept| kept);
+                    }
                 }
             }
         }
+    }
+}
+
+/// Multiply each value by what `kept` makes of the mask's coverage over it.
+fn multiply_row(row: &mut [u8], mask: &[u8], kept: impl Fn(u8) -> u8) {
+    for (value, &covered) in row.iter_mut().zip(mask) {
+        *value = ((u16::from(*value) * u16::from(kept(covered)) + 255) >> 8) as u8;
     }
 }
 

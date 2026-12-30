@@ -6,20 +6,19 @@ use alloc::{boxed::Box, format, vec::Vec};
 use std::{boxed::Box, vec::Vec};
 
 use crate::backends::coverage::{composite_bitmap, RenderBitmap};
-use crate::backends::{BackendFeature, BackendType, RenderBackend};
+use crate::backends::{BackendType, RenderBackend};
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline};
 use crate::renderer::RenderContext;
-use crate::utils::{DirtyRegion, RenderError};
+use crate::utils::RenderError;
 use tiny_skia::Pixmap;
 
-mod clip_masks;
 mod drawing_cache;
-mod mask_cache;
 mod text;
 mod vector;
 
-use text::EventPasses;
+use drawing_cache::DrawingMasks;
+use text::{EventPasses, TextMasks};
 
 /// Software rendering backend using tiny-skia
 pub struct SoftwareBackend {
@@ -27,6 +26,8 @@ pub struct SoftwareBackend {
     /// Fonts of the last context drawn with
     fonts: FontSet,
     glyph_renderer: crate::pipeline::shaping::GlyphRenderer,
+    text_masks: TextMasks,
+    drawing_masks: DrawingMasks,
     #[cfg(feature = "backend-metrics")]
     metrics: super::BackendMetrics,
 }
@@ -41,6 +42,8 @@ impl SoftwareBackend {
             pixmap,
             fonts: context.fonts().clone(),
             glyph_renderer: crate::pipeline::shaping::GlyphRenderer::new(),
+            text_masks: TextMasks::default(),
+            drawing_masks: DrawingMasks::default(),
             #[cfg(feature = "backend-metrics")]
             metrics: super::BackendMetrics::new(),
         })
@@ -65,9 +68,9 @@ impl SoftwareBackend {
     /// stands for another font in another set.
     fn use_fonts(&mut self, fonts: &FontSet) {
         if self.fonts.id() != fonts.id() {
-            self.fonts = fonts.clone();
             self.glyph_renderer = crate::pipeline::shaping::GlyphRenderer::new();
         }
+        self.fonts = fonts.clone();
     }
 
     /// The bitmaps of `layers` in the order they are drawn, as libass lists its
@@ -92,7 +95,11 @@ impl SoftwareBackend {
             match layer {
                 IntermediateLayer::Text(run) => self.draw_run(run, &mut passes)?,
                 IntermediateLayer::Vector(drawing) => {
-                    bitmaps.extend(vector::vector_bitmaps(drawing, frame));
+                    bitmaps.extend(vector::vector_bitmaps(
+                        drawing,
+                        frame,
+                        &mut self.drawing_masks,
+                    ));
                 }
                 IntermediateLayer::Raster(image) => bitmaps.push(vector::raster_bitmap(image)?),
             }
@@ -148,47 +155,25 @@ impl RenderBackend for SoftwareBackend {
         self.bitmaps(layers)
     }
 
-    fn composite_layers_incremental(
-        &mut self,
-        layers: &[IntermediateLayer],
-        dirty_regions: &[DirtyRegion],
-        previous_frame: &[u8],
-        context: &RenderContext,
-    ) -> Result<Vec<u8>, RenderError> {
-        self.prepare(context)?;
-
-        // Seed from the previous frame, then redraw only the dirty regions.
-        if previous_frame.len() == self.pixmap.data().len() {
-            self.pixmap.data_mut().copy_from_slice(previous_frame);
-        } else {
-            self.pixmap.fill(tiny_skia::Color::TRANSPARENT);
-        }
-
-        // Only redraw dirty regions
-        for region in dirty_regions {
-            // TODO: Create clip mask for dirty region
-            // tiny_skia doesn't expose ClipMask publicly
-            let _ = region; // TODO: Apply clipping
-
-            // Composite layers within this region
-            let touched = |layer: &&IntermediateLayer| layer.intersects_region(region);
-            self.blend(layers.iter().filter(touched))?;
-        }
-
-        Ok(self.pixmap.data().to_vec())
-    }
-
-    fn supports_feature(&self, feature: BackendFeature) -> bool {
-        match feature {
-            BackendFeature::IncrementalRendering => true,
-            BackendFeature::HardwareAcceleration => false,
-            BackendFeature::ComputeShaders => false,
-            BackendFeature::AsyncRendering => false,
-        }
-    }
-
     #[cfg(feature = "backend-metrics")]
     fn metrics(&self) -> Option<super::BackendMetrics> {
         Some(self.metrics.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pipeline shapes texts for the layout, and the backend must find them
+    /// there instead of shaping them again.
+    #[test]
+    fn texts_shaped_for_the_layout_are_found() {
+        let mut backend = SoftwareBackend::new(&RenderContext::new(8, 8)).expect("backend");
+        let context = RenderContext::new(8, 8);
+        backend.prepare(&context).expect("prepare");
+        assert_eq!(backend.fonts.id(), context.fonts().id());
+        let shaped = |fonts: &FontSet| std::ptr::from_ref(fonts.shaped());
+        assert_eq!(shaped(&backend.fonts), shaped(context.fonts()));
     }
 }

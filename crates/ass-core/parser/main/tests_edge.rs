@@ -1,6 +1,7 @@
 //! Tests for malformed headers, BOM edge cases, and section-name handling.
 
 use super::*;
+use crate::parser::ast::{Section, SectionType};
 
 #[test]
 fn parser_empty_section_header() {
@@ -131,15 +132,19 @@ fn parser_very_long_section_name() {
 }
 
 #[test]
-fn parser_case_sensitive_section_names() {
-    let content = "[script info]\nTitle: Test\n[Script Info]\nTitle: Real";
-    let parser = Parser::new(content);
-    let script = parser.parse();
-    let has_unknown_section = script
-        .issues()
-        .iter()
-        .any(|issue| issue.message.contains("Unknown section"));
-    assert!(has_unknown_section);
+fn section_names_can_be_in_any_case() {
+    for content in [
+        "[script info]\nTitle: Test",
+        "[SCRIPT INFO] ; comment\nTitle: Test",
+    ] {
+        let script = Parser::new(content).parse();
+        assert!(script.issues().is_empty(), "{:?}", script.issues());
+        let section = script.find_section(SectionType::ScriptInfo);
+        let Some(Section::ScriptInfo(info)) = section else {
+            panic!("{content}");
+        };
+        assert_eq!(info.title(), "Test");
+    }
 }
 
 #[test]

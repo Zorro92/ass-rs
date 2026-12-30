@@ -2,7 +2,7 @@
 
 use core::hash::{BuildHasher, Hash, Hasher};
 
-use crate::utils::{EventTimes, RenderError};
+use crate::utils::{EventTimes, FrameTime, RenderError};
 use ahash::RandomState;
 use ass_core::parser::{Event, Script, Section};
 
@@ -23,7 +23,7 @@ pub struct EventSelector {
     previous_active: BTreeSet<usize>,
 
     /// Last rendered timestamp
-    last_timestamp: Option<u32>,
+    last_timestamp: Option<FrameTime>,
 
     /// Dirty regions that need re-rendering
     dirty_regions: Vec<DirtyRegion>,
@@ -50,6 +50,34 @@ pub struct DirtyRegion {
     pub width: u32,
     /// Height of the region
     pub height: u32,
+}
+
+/// The events of all `[Events]` sections of a script, one after the other.
+struct EventList<'a>(Vec<&'a [Event<'a>]>);
+
+impl<'a> EventList<'a> {
+    fn of(script: &'a Script<'a>) -> Self {
+        let sections = script.sections().iter();
+        let events = sections.filter_map(|section| match section {
+            Section::Events(events) => Some(events.as_slice()),
+            _ => None,
+        });
+        Self(events.collect())
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &'a Event<'a>> + '_ {
+        self.0.iter().copied().flatten()
+    }
+
+    fn get(&self, mut index: usize) -> Option<&'a Event<'a>> {
+        for events in &self.0 {
+            match events.get(index) {
+                Some(event) => return Some(event),
+                None => index -= events.len(),
+            }
+        }
+        None
+    }
 }
 
 /// Result of event selection with dirty tracking
@@ -92,8 +120,7 @@ impl EventSelector {
 
     /// Select active events and track changes for incremental rendering.
     ///
-    /// `time_cs` is in centiseconds. An event is active when
-    /// `start <= time_cs < end` — the start is inclusive and the end is
+    /// An event is active when `start <= time < end` — the start is inclusive and the end is
     /// exclusive, matching libass (`Start <= now < Start + Duration`). The
     /// exclusive end is what stops two events that share a boundary timestamp
     /// (one ending exactly as the next begins) from both rendering for a frame
@@ -101,43 +128,33 @@ impl EventSelector {
     pub fn select_active<'a>(
         &mut self,
         script: &'a Script<'a>,
-        time_cs: u32,
+        time: impl Into<FrameTime>,
     ) -> Result<ActiveEvents<'a>, RenderError> {
+        let time = time.into();
         let mut active_events = Vec::new();
         #[cfg(not(feature = "nostd"))]
         let mut current_active = HashSet::new();
         #[cfg(feature = "nostd")]
         let mut current_active = BTreeSet::new();
 
-        // Find the events section, then answer the query from the cached, parsed
-        // time index. Active events satisfy `start <= t < end`; entries are
-        // start-sorted, so `partition_point` bounds the scan to events that have
-        // already started, and the original index restores file order.
-        if let Some(events_section) = script.sections().iter().find_map(|section| {
-            if let Section::Events(events) = section {
-                Some(events)
-            } else {
-                None
-            }
-        }) {
-            self.ensure_index(events_section);
-            let index = self
-                .time_index
-                .as_ref()
-                .expect("time index built by ensure_index");
-            let hi = index
-                .by_start
-                .partition_point(|(times, _)| times.start <= i64::from(time_cs));
-            let mut active_idx: Vec<usize> = index.by_start[..hi]
-                .iter()
-                .filter(|(times, _)| times.contain(time_cs))
-                .map(|&(_, idx)| idx)
-                .collect();
-            active_idx.sort_unstable();
-            for idx in active_idx {
-                active_events.push(&events_section[idx]);
-                current_active.insert(idx);
-            }
+        // Answer the query from the cached, parsed time index. Active events
+        // satisfy `start <= t < end`; entries are start-sorted, so
+        // `partition_point` bounds the scan to events that have already started,
+        // and the original index restores file order.
+        let events = EventList::of(script);
+        let index = self.index_of(&events);
+        let started = index
+            .by_start
+            .partition_point(|(times, _)| times.has_started(time));
+        let mut active_idx: Vec<usize> = index.by_start[..started]
+            .iter()
+            .filter(|(times, _)| times.contain(time))
+            .map(|&(_, idx)| idx)
+            .collect();
+        active_idx.sort_unstable();
+        for idx in active_idx {
+            active_events.extend(events.get(idx));
+            current_active.insert(idx);
         }
 
         // Track changes for incremental rendering
@@ -157,14 +174,14 @@ impl EventSelector {
         // Check if re-render is needed
         let is_dirty = !newly_active.is_empty()
             || !newly_inactive.is_empty()
-            || self.has_animated_events(&active_events, time_cs)
+            || self.has_animated_events(&active_events, time)
             || self
                 .last_timestamp
-                .is_none_or(|last| time_cs.abs_diff(last) > 100);
+                .is_none_or(|last| time.as_ms().abs_diff(last.as_ms()) > 1000);
 
         // Update state
         self.previous_active = current_active;
-        self.last_timestamp = Some(time_cs);
+        self.last_timestamp = Some(time);
 
         Ok(ActiveEvents {
             events: active_events,
@@ -180,26 +197,20 @@ impl EventSelector {
     /// comment-rendering flag; when that key is unchanged the existing index is
     /// kept, so each event's start/end time string is parsed only once per script
     /// rather than on every frame.
-    fn ensure_index(&mut self, events: &[Event]) {
+    fn index_of(&mut self, events: &EventList) -> &TimeIndex {
         let mut hasher = self.hasher.build_hasher();
         self.render_comments.hash(&mut hasher);
-        for event in events {
+        for event in events.iter() {
             (event.event_type, event.start, event.end).hash(&mut hasher);
         }
         let key = hasher.finish();
-        if self
-            .time_index
-            .as_ref()
-            .is_some_and(|index| index.key == key)
-        {
-            return;
-        }
-
-        self.time_index = Some(TimeIndex::build(events, self.render_comments, key));
+        let index = self.time_index.take().filter(|index| index.key == key);
+        let build = || TimeIndex::build(events.iter(), self.render_comments, key);
+        self.time_index.insert(index.unwrap_or_else(build))
     }
 
     /// Check if any events have active animations
-    fn has_animated_events(&self, events: &[&Event], time_cs: u32) -> bool {
+    fn has_animated_events(&self, events: &[&Event], time: FrameTime) -> bool {
         for event in events {
             let text = event.text;
             // Check for animation tags
@@ -212,7 +223,7 @@ impl EventSelector {
             }
             // Check for karaoke
             let is_karaoke = text.contains(r"\k") || text.contains(r"\K");
-            if is_karaoke && EventTimes::of(event).elapsed_ms(time_cs) > 0 {
+            if is_karaoke && EventTimes::of(event).elapsed_ms(time) > 0 {
                 return true;
             }
         }
@@ -277,12 +288,15 @@ impl Default for EventSelector {
     }
 }
 
-/// Legacy function for backward compatibility (`time_cs` in centiseconds).
+/// Legacy function for backward compatibility.
 #[allow(dead_code)] // Kept for backward compatibility
-pub fn select_active_events<'a>(script: &'a Script<'a>, time_cs: u32) -> Vec<&'a Event<'a>> {
+pub fn select_active_events<'a>(
+    script: &'a Script<'a>,
+    time: impl Into<FrameTime>,
+) -> Vec<&'a Event<'a>> {
     let mut selector = EventSelector::new();
     selector
-        .select_active(script, time_cs)
+        .select_active(script, time)
         .map(|active| active.events)
         .unwrap_or_default()
 }

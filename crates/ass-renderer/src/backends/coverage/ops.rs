@@ -5,27 +5,85 @@ use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use super::CoverageTile;
+use super::{CoverageTile, PixelArea};
 
 /// A coverage tile plus the `(x, y)` of its top-left corner.
 pub type Positioned = (CoverageTile, i32, i32);
 
-impl CoverageTile {
-    /// Coverage at `(x, y)` in the tile's own coordinates, or 0 outside it.
-    fn at(&self, x: i32, y: i32) -> u8 {
-        match (u32::try_from(x), u32::try_from(y)) {
-            (Ok(x), Ok(y)) if x < self.width && y < self.height => {
-                self.data[(y * self.width + x) as usize]
-            }
-            _ => 0,
-        }
+/// Call `apply` with each row of `below`, a picture `size.0` pixels wide and
+/// `size.1` high, that has a part of `tile` over it: the pixels under the tile
+/// and the tile's. The tile's top-left corner is at `(x, y)` of the picture.
+fn under_tile(
+    below: &mut [u8],
+    size: (u32, u32),
+    (tile, x, y): (&CoverageTile, i32, i32),
+    mut apply: impl FnMut(&mut [u8], &[u8]),
+) {
+    let span = |start: i32, length: u32, size: u32| {
+        let end = (i64::from(start) + i64::from(length)).clamp(0, i64::from(size)) as usize;
+        let skipped = start.min(0).unsigned_abs() as usize;
+        (start.max(0) as usize, end, skipped)
+    };
+    let (left, right, skipped_columns) = span(x, tile.width, size.0);
+    let (top, bottom, skipped_rows) = span(y, tile.height, size.1);
+    if left >= right || top >= bottom {
+        return;
     }
+    let rows = below.chunks_exact_mut(size.0 as usize);
+    let tile_rows = tile.data.chunks_exact(tile.width as usize);
+    for (row, tile_row) in rows
+        .take(bottom)
+        .skip(top)
+        .zip(tile_rows.skip(skipped_rows))
+    {
+        apply(&mut row[left..right], &tile_row[skipped_columns..]);
+    }
+}
+
+/// The coverage of `tiles` added up over their combined bounds, as libass adds
+/// the glyphs of a run, or `None` without a tile.
+#[must_use]
+pub fn sum(tiles: &[Positioned]) -> Option<Positioned> {
+    if let [tile] = tiles {
+        return Some(tile.clone());
+    }
+    let sides = |(tile, x, y): &Positioned| (*x, *y, x + tile.width as i32, y + tile.height as i32);
+    let (left, top, right, bottom) = tiles.iter().map(sides).reduce(|a, b| {
+        let (left, top) = (a.0.min(b.0), a.1.min(b.1));
+        (left, top, a.2.max(b.2), a.3.max(b.3))
+    })?;
+    let (width, height) = ((right - left).unsigned_abs(), (bottom - top).unsigned_abs());
+    let mut data = vec![0u8; width as usize * height as usize];
+    for (tile, x, y) in tiles {
+        let tile = (tile, x - left, y - top);
+        under_tile(&mut data, (width, height), tile, |row, tile_row| {
+            for (coverage, &other) in row.iter_mut().zip(tile_row) {
+                *coverage = coverage.saturating_add(other);
+            }
+        });
+    }
+    let data = Arc::new(data);
+    let tile = CoverageTile {
+        width,
+        height,
+        data,
+    };
+    Some((tile, left, top))
+}
+
+/// Whether `tile` fills the whole of `area`, so that nothing can be added to it.
+pub(crate) fn covers((tile, x, y): &Positioned, area: PixelArea) -> bool {
+    let end = |start: i32, size: u32| i64::from(start) + i64::from(size);
+    let is_around = *x <= area.0
+        && *y <= area.1
+        && end(*x, tile.width) >= i64::from(area.2)
+        && end(*y, tile.height) >= i64::from(area.3);
+    is_around && tile.data.iter().all(|&coverage| coverage == 255)
 }
 
 /// Per-pixel maximum of two positioned tiles over their combined bounds.
 ///
-/// Used to turn a border stroke (a band around each contour) into the whole
-/// bordered glyph, which is what libass draws as the border and shadow.
+/// The border of a glyph is what either of its two outlines covers.
 #[must_use]
 pub fn union(a: &Positioned, b: &Positioned) -> Positioned {
     let (ta, ax, ay) = a;
@@ -36,13 +94,14 @@ pub fn union(a: &Positioned, b: &Positioned) -> Positioned {
     let bottom = (ay + ta.height as i32).max(by + tb.height as i32);
     let width = (right - left).unsigned_abs();
     let height = (bottom - top).unsigned_abs();
-    let mut data = vec![0u8; (width * height) as usize];
-    for y in 0..height as i32 {
-        for x in 0..width as i32 {
-            let (px, py) = (left + x, top + y);
-            data[(y as u32 * width + x as u32) as usize] =
-                ta.at(px - ax, py - ay).max(tb.at(px - bx, py - by));
-        }
+    let mut data = vec![0u8; width as usize * height as usize];
+    for (tile, x, y) in [a, b] {
+        let tile = (tile, x - left, y - top);
+        under_tile(&mut data, (width, height), tile, |row, tile_row| {
+            for (coverage, &other) in row.iter_mut().zip(tile_row) {
+                *coverage = other.max(*coverage);
+            }
+        });
     }
     (
         CoverageTile {
@@ -64,18 +123,17 @@ pub fn union(a: &Positioned, b: &Positioned) -> Positioned {
 pub fn cut_fill(border: &Positioned, fill: &Positioned) -> Positioned {
     let (tb, bx, by) = border;
     let (tf, fx, fy) = fill;
-    let data: Vec<u8> = (0..tb.height as i32)
-        .flat_map(|y| (0..tb.width as i32).map(move |x| (x, y)))
-        .map(|(x, y)| {
-            let o = tb.at(x, y);
-            let g = tf.at(x + bx - fx, y + by - fy);
-            if o > g {
-                o - g / 2
+    let mut data = tb.data.to_vec();
+    let fill = (tf, fx - bx, fy - by);
+    under_tile(&mut data, (tb.width, tb.height), fill, |row, fill_row| {
+        for (coverage, &filled) in row.iter_mut().zip(fill_row) {
+            *coverage = if *coverage > filled {
+                *coverage - filled / 2
             } else {
                 0
-            }
-        })
-        .collect();
+            };
+        }
+    });
     (
         CoverageTile {
             width: tb.width,
@@ -145,7 +203,7 @@ pub fn shift((tile, x, y): &Positioned, part: (u8, u8)) -> Positioned {
 
 #[cfg(test)]
 mod tests {
-    use super::{cut_fill, pad, shift, union, Arc, CoverageTile};
+    use super::{covers, cut_fill, pad, shift, sum, union, Arc, CoverageTile};
 
     fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
         CoverageTile {
@@ -153,6 +211,31 @@ mod tests {
             height,
             data: Arc::new(data.to_vec()),
         }
+    }
+
+    #[test]
+    fn a_sum_adds_up_to_full_coverage() {
+        let a = (tile(2, 1, &[10, 200]), 0, 0);
+        let b = (tile(2, 2, &[50, 60, 70, 80]), 1, 0);
+        let (sum, x, y) = sum(&[a, b]).expect("tile");
+        assert_eq!((sum.width, sum.height, x, y), (3, 2, 0, 0));
+        assert_eq!(sum.data.as_slice(), &[10, 250, 60, 0, 70, 80]);
+        let full = (tile(1, 1, &[200]), 4, -3);
+        let (twice, x, y) = super::sum(&[full.clone(), full]).expect("tile");
+        assert_eq!((twice.data.as_slice(), x, y), ([255].as_slice(), 4, -3));
+        assert!(super::sum(&[]).is_none());
+    }
+
+    #[test]
+    fn a_full_tile_covers_what_it_is_around() {
+        let full = (tile(3, 2, &[255; 6]), -1, 4);
+        assert!(covers(&full, (-1, 4, 2, 6)));
+        assert!(covers(&full, (0, 5, 1, 6)));
+        for area in [(-2, 4, 2, 6), (-1, 3, 2, 6), (-1, 4, 3, 6), (-1, 4, 2, 7)] {
+            assert!(!covers(&full, area), "{area:?}");
+        }
+        let holed = (tile(3, 2, &[255, 255, 255, 255, 254, 255]), -1, 4);
+        assert!(!covers(&holed, (-1, 4, 2, 6)));
     }
 
     #[test]

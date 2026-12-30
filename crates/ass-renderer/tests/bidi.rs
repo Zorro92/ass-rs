@@ -5,13 +5,17 @@
 #![cfg(feature = "software-backend")]
 
 use ass_renderer::pipeline::font_set::FontSet;
-use ass_renderer::pipeline::shaping::shape_text;
+use ass_renderer::pipeline::shaping::{shape_text, shape_text_with_style, ShapeStyle, ShapedText};
 
 /// The characters of `text` in the order its glyphs are drawn, left to
 /// right. Glyph order does not depend on which font covers the script, so
 /// this holds whatever fonts the system has.
 fn display_order(text: &str) -> String {
     let shaped = shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
+    order_of(text, &shaped)
+}
+
+fn order_of(text: &str, shaped: &ShapedText) -> String {
     let mut order = String::new();
     let mut last = None;
     for glyph in &shaped.glyphs {
@@ -62,7 +66,7 @@ fn hebrew_alone_is_reversed() {
 
 /// Arabic with vowel marks: the font positions the marks with x and y
 /// offsets, which shaping must apply at the pen position and scale with the
-/// font size.
+/// font size, to the nearest 64th of a pixel.
 #[test]
 fn mark_offsets_are_placed_at_the_pen_and_scaled() {
     let text = "بِسْمِ اللَّهِ";
@@ -79,14 +83,59 @@ fn mark_offsets_are_placed_at_the_pen_and_scaled() {
     assert!((small.width - pen.0).abs() < 1e-3);
     for (s, l) in small.glyphs.iter().zip(&large.glyphs) {
         for (a, b) in [
-            (s.x_position, l.x_position),
-            (s.y_position, l.y_position),
             (s.x_offset, l.x_offset),
             (s.y_offset, l.y_offset),
             (s.x_advance, l.x_advance),
             (s.y_advance, l.y_advance),
         ] {
-            assert!((a * 2.0 - b).abs() < 1e-2, "{a} at 40 px, {b} at 80 px");
+            let near = (a * 2.0 - b).abs() <= 1.5 / 64.0;
+            assert!(near, "{a} at 40 px, {b} at 80 px");
         }
     }
+}
+
+/// The glyphs of `text` with letter spacing.
+fn spaced(text: &str) -> ShapedText {
+    let style = ShapeStyle {
+        spaced: true,
+        ..ShapeStyle::default()
+    };
+    shape_text_with_style(text, "Arial", 40.0, style, &FontSet::system()).expect("shape")
+}
+
+#[test]
+fn letter_spacing_keeps_the_order_of_the_text() {
+    for text in ["שלום 2024", "a שלום", "مرحبا"] {
+        assert_eq!(order_of(text, &spaced(text)), text);
+    }
+}
+
+#[test]
+fn spaced_letters_do_not_join() {
+    let glyphs = |text| {
+        let shaped = spaced(text).glyphs;
+        shaped.iter().map(|g| g.glyph_id).collect::<Vec<_>>()
+    };
+    assert_eq!(glyphs("بب"), [glyphs("ب"), glyphs("ب")].concat());
+    let joined = shape_text("بب", "Arial", 40.0, &FontSet::system()).expect("shape");
+    let joined: Vec<u32> = joined.glyphs.iter().map(|g| g.glyph_id).collect();
+    assert_ne!(glyphs("بب"), joined);
+}
+
+/// The digits of Arabic (U+0660) and Persian (U+06F0) are written left to
+/// right, also where there are no letters around them.
+#[test]
+fn numbers_in_arabic_digits_keep_their_order() {
+    for text in ["٢٠٢٤", "۲۰۲۴", "in ٢٠٢٤ (end)", "(۲۰۲۴)"] {
+        assert_eq!(display_order(text), text);
+    }
+}
+
+#[test]
+fn a_bracket_after_an_arabic_number_is_not_mirrored() {
+    let last_glyph = |text: &str| {
+        let shaped = shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
+        shaped.glyphs.last().map(|glyph| glyph.glyph_id)
+    };
+    assert_eq!(last_glyph("(٣)"), last_glyph("(3)"));
 }

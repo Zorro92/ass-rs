@@ -7,7 +7,7 @@
 
 #![allow(missing_docs)] // Debug module with many internal structures
 
-use crate::{Frame, RenderError};
+use crate::{Frame, FrameTime, RenderError};
 
 #[cfg(feature = "nostd")]
 extern crate alloc;
@@ -102,7 +102,8 @@ impl DebugRenderer {
         let start = std::time::Instant::now();
 
         // Render the frame
-        let frame = self.inner.render_frame(script, time_ms)?;
+        let time = FrameTime::from_ms(time_ms.into());
+        let frame = self.inner.render_frame(script, time)?;
 
         let render_time = start.elapsed().as_secs_f64() * 1000.0;
 

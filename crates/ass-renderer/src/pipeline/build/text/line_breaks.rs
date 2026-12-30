@@ -41,7 +41,7 @@ struct LineStart {
 /// The cells that start a line because the one before would reach
 /// `max_width` pixels. `balance` evens out the widths of neighbouring lines.
 /// There is always a space before such a cell.
-pub(super) fn wrapped_starts(cells: &[Cell], max_width: f32, balance: bool) -> Vec<usize> {
+pub(super) fn wrapped_starts(cells: &[Cell], max_width: f64, balance: bool) -> Vec<usize> {
     let mut starts = fill_lines(cells, max_width);
     while balance && balance_lines(cells, &mut starts) {}
     starts
@@ -52,7 +52,7 @@ pub(super) fn wrapped_starts(cells: &[Cell], max_width: f32, balance: bool) -> V
 }
 
 /// Fill each line up to its last space before `max_width`.
-fn fill_lines(cells: &[Cell], max_width: f32) -> Vec<LineStart> {
+fn fill_lines(cells: &[Cell], max_width: f64) -> Vec<LineStart> {
     let mut starts = vec![LineStart {
         at: 0,
         wrapped: false,
@@ -62,7 +62,7 @@ fn fill_lines(cells: &[Cell], max_width: f32) -> Vec<LineStart> {
     for (at, cell) in cells.iter().enumerate() {
         let line_end = match cell.kind {
             CellKind::Newline => Some(at),
-            CellKind::Letter if ink_width(cells, line_start, at) as f32 / 64.0 >= max_width => {
+            CellKind::Letter if ink_width(cells, line_start, at) as f64 / 64.0 >= max_width => {
                 last_space
             }
             CellKind::Letter => None,

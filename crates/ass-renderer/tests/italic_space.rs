@@ -136,3 +136,20 @@ fn only_the_last_line_of_a_run_gets_room() {
     let (ended, _) = blue_columns(&format!(r"{wrapped}{{\i0\c&HFFFFFF&}}a"));
     assert_near(plain, ended);
 }
+
+/// A drawing counts as a letter. It is not slanted, but one that starts right
+/// of the pen reaches over its room.
+#[test]
+fn an_italic_drawing_takes_the_room_it_covers() {
+    let shifted = r"\p1}m 40 0 l 140 0 140 60 40 60{\p0";
+    let (left, _) = blue_columns(&format!(r"{{\i1{shifted}}}{BLUE_H}"));
+    assert_near(left, h_at(140.0));
+    let (left, _) = blue_columns(&format!(r"{{\i1\fscx200{shifted}\fscx100}}{BLUE_H}"));
+    assert_near(left, h_at(280.0));
+    let (left, _) = blue_columns(&format!(r"{{{shifted}}}{BLUE_H}"));
+    assert_near(left, h_at(100.0));
+    let (left, _) = blue_columns(&format!(
+        r"{{\i1\p1}}m -40 0 l 60 0 60 60 -40 60{{\p0}}{BLUE_H}"
+    ));
+    assert_near(left, h_at(100.0));
+}

@@ -6,15 +6,25 @@ use super::trim::has_visible_text;
 use super::types::TextDefaults;
 use crate::pipeline::text_segmenter::TextSegment;
 
-/// Width, tallest ascent and deepest descent of a line's runs.
+/// Width, tallest ascent and deepest descent of a line's runs, and where the
+/// line goes.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) struct LineMeasure {
     pub(super) width: f32,
     pub(super) ascent: f32,
     pub(super) descent: f32,
+    /// Whether nothing is drawn on the line.
+    pub(super) is_blank: bool,
+    /// Where the line starts, in pixels from the left margin.
+    pub(super) start: f64,
 }
 
 impl LineMeasure {
+    /// The height of the line.
+    pub(super) fn height(&self) -> f64 {
+        f64::from(self.ascent) + f64::from(self.descent)
+    }
+
     fn add_run(&mut self, width: f32, ascent: f32, descent: f32) {
         self.width += width;
         self.ascent = self.ascent.max(ascent);
@@ -32,14 +42,12 @@ impl super::super::SoftwarePipeline {
         &mut self,
         segments: &[TextSegment],
         defaults: &TextDefaults,
-        screen_scale: (f32, f32),
+        screen_scale: (f64, f64),
     ) -> LineMeasure {
         let mut measure = LineMeasure::default();
         for seg in segments {
-            if seg.is_drawing() {
-                if let Some(shape) = self.drawing_shape(seg, defaults.scale(), screen_scale) {
-                    measure.add_run(shape.advance, shape.ascent, shape.descent);
-                }
+            if let Some(shape) = self.drawing_shape(seg, defaults.scale(), screen_scale) {
+                measure.add_run(shape.advance, shape.ascent, shape.descent);
                 continue;
             }
             let font = RunFont::resolve(&seg.tags, defaults, screen_scale);
@@ -51,7 +59,8 @@ impl super::super::SoftwarePipeline {
                 );
             }
         }
-        if !has_visible_text(segments) {
+        measure.is_blank = !has_visible_text(segments);
+        if measure.is_blank {
             measure.width = 0.0;
         }
         if segments.iter().all(|seg| seg.text.is_empty()) {

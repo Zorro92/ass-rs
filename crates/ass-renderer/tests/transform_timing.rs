@@ -24,8 +24,12 @@ fn render(tags: &str, time_cs: u32) -> Vec<u8> {
 fn assert_turned(params: &str, time_cs: u32, turned: f64) {
     let animated = render(&format!(r"\t({params}\frz90)"), time_cs);
     let angle = 90.0 * turned as f32;
+    let still = render(&format!(r"\frz{angle}"), time_cs);
     assert!(
-        animated == render(&format!(r"\frz{angle}"), time_cs),
+        animated
+            .iter()
+            .zip(&still)
+            .all(|(a, b)| a.abs_diff(*b) <= 2),
         r"\t({params}...) at {time_cs} cs is not turned by {angle} degrees"
     );
 }

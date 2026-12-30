@@ -265,8 +265,8 @@ fn blur_conserves_mass_premultiplied() {
 fn blur_scales_with_layout_resolution_not_playres() {
     // libass scales `\blur` to screen pixels by blur_scale = frame / layout
     // resolution, where the layout resolution is LayoutResX/Y when set and
-    // otherwise the storage (video) size, which RenderContext sets to the
-    // frame size. PlayRes does not enter into it. The halo is measured as
+    // otherwise the storage (video) size. PlayRes does not enter into it when
+    // one of them is known. The halo is measured as
     // (blurred coverage height - sharp coverage height), which cancels the
     // glyph-size difference between PlayRes values.
     fn covered_h(data: &[u8], width: usize) -> usize {
@@ -284,16 +284,14 @@ fn blur_scales_with_layout_resolution_not_playres() {
             hi - lo + 1
         }
     }
-    fn halo(info: &str, storage: Option<(u32, u32)>) -> usize {
+    fn halo(info: &str, (x, y): (u32, u32)) -> usize {
         let render = |text: &str| {
             let script_text = format!(
                 "[Script Info]\n{info}\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,30,30,30,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
             );
             let script = Script::parse(&script_text).expect("parse");
             let mut ctx = RenderContext::new(1280, 720);
-            if let Some((x, y)) = storage {
-                ctx.set_storage_resolution(x, y);
-            }
+            ctx.set_storage_resolution(x, y);
             let mut renderer = Renderer::new(BackendType::Software, ctx).expect("renderer");
             let frame = renderer.render_frame(&script, 200).expect("render");
             frame.data().to_vec()
@@ -301,13 +299,13 @@ fn blur_scales_with_layout_resolution_not_playres() {
         covered_h(&render("{\\blur8}WAVE"), 1280).saturating_sub(covered_h(&render("WAVE"), 1280))
     }
 
-    let full = halo("PlayResX: 1280\nPlayResY: 720", None);
-    let double_playres = halo("PlayResX: 2560\nPlayResY: 1440", None);
+    let full = halo("PlayResX: 1280\nPlayResY: 720", (1280, 720));
+    let double_playres = halo("PlayResX: 2560\nPlayResY: 1440", (1280, 720));
     let half_layout = halo(
         "PlayResX: 1280\nPlayResY: 720\nLayoutResX: 640\nLayoutResY: 360",
-        None,
+        (1280, 720),
     );
-    let half_storage = halo("PlayResX: 1280\nPlayResY: 720", Some((640, 360)));
+    let half_storage = halo("PlayResX: 1280\nPlayResY: 720", (640, 360));
 
     assert!(full > 0, "\\blur8 must show a halo");
     assert!(

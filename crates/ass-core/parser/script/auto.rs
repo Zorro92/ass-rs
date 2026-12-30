@@ -35,7 +35,7 @@ impl<'a> Script<'a> {
         line: &'a str,
         line_number: u32,
     ) -> core::result::Result<(SectionType, LineContent<'a>), ParseError> {
-        let trimmed = line.trim();
+        let trimmed = line.trim_start();
 
         // Try to detect line type
         if trimmed.starts_with("Style:") {

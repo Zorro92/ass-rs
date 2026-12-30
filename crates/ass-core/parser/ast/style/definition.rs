@@ -30,7 +30,7 @@ use super::super::Span;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Style<'a> {
-    /// Style name (must be unique within script)
+    /// Style name (must be unique within script). Spaces at its end belong to it.
     pub name: &'a str,
 
     /// Parent style name for inheritance (None if no inheritance)

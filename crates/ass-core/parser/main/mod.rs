@@ -17,6 +17,8 @@ mod tests_edge;
 mod tests_errors;
 #[cfg(test)]
 mod tests_recovery;
+#[cfg(test)]
+mod tests_resumed;
 
 pub(super) use state::Parser;
 

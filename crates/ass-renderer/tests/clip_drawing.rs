@@ -4,6 +4,7 @@
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
+use ass_renderer::backends::coverage::{composite_bitmap, RenderBitmap};
 use ass_renderer::backends::BackendType;
 use ass_renderer::renderer::{RenderContext, Renderer};
 
@@ -17,18 +18,57 @@ const CORNERS: &str = "250,160,390,200";
 /// Render `text`, which starts with an override block, in a frame `scale`
 /// times the script's size.
 fn render_at(text: &str, scale: usize) -> Vec<u8> {
-    let script = format!(
-        "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,80,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,2,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
-    );
-    let script = Script::parse(&script).expect("parse");
+    let source = scene(text);
+    let script = Script::parse(&source).expect("parse");
     let context = RenderContext::new((W * scale) as u32, (H * scale) as u32);
     let mut renderer = Renderer::new(BackendType::Software, context).expect("renderer");
     let frame = renderer.render_frame(&script, 100).expect("render");
     frame.data().to_vec()
 }
 
+fn scene(text: &str) -> String {
+    format!(
+        "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,80,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,3,2,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
+    )
+}
+
 fn render(tags: &str) -> Vec<u8> {
     render_at(&format!("{{{tags}}}Clipped"), 1)
+}
+
+/// The box drawing in libass 0.17.5 has one extra row of coverage 1
+/// in columns 265..377. The very wide drawing has 254 on its last row.
+/// Replace just that span of the rectangle reference, before blending.
+fn with_edge(
+    mut frame: Vec<u8>,
+    style: &str,
+    columns: std::ops::Range<usize>,
+    y: usize,
+    mask: u16,
+) -> Vec<u8> {
+    let (left, right) = (columns.start, columns.end);
+    let text = format!(r"{{{style}\clip({left},{y},{right},{})}}Clipped", y + 1);
+    let source = scene(&text);
+    let script = Script::parse(&source).expect("parse");
+    let mut renderer = Renderer::new(
+        BackendType::Software,
+        RenderContext::new(W as u32, H as u32),
+    )
+    .expect("renderer");
+    frame[4 * (y * W + left)..4 * (y * W + right)].fill(0);
+    for mut bitmap in renderer
+        .render_frame_bitmaps(&script, 100)
+        .expect("bitmaps")
+    {
+        let RenderBitmap::Coverage { coverage, .. } = &mut bitmap else {
+            panic!("text coverage")
+        };
+        for byte in std::sync::Arc::make_mut(coverage) {
+            *byte = ((u16::from(*byte) * mask + 255) >> 8) as u8;
+        }
+        composite_bitmap(&mut frame, W as u32, H as u32, &bitmap);
+    }
+    frame
 }
 
 fn is_blank(frame: &[u8]) -> bool {
@@ -45,6 +85,8 @@ fn a_box_drawing_clips_like_the_same_rectangle() {
             let drawn = render(&format!(r"{style}\{clip}({BOX})"));
             let cornered = render(&format!(r"{style}\{clip}({CORNERS})"));
             assert!(!is_blank(&drawn), "{style} {clip} drew nothing");
+            let mask = if clip == "clip" { 1 } else { 254 };
+            let cornered = with_edge(cornered, style, 265..377, 200, mask);
             assert!(drawn == cornered, "{style} {clip}");
         }
     }
@@ -80,7 +122,7 @@ fn the_two_clips_add_up_to_the_whole_text() {
 #[test]
 fn a_drawing_and_a_rectangle_clip_together() {
     let both = render(&format!(r"\clip({BOX})\clip(300,100,500,300)"));
-    assert!(both == render(r"\clip(300,160,390,200)"));
+    assert!(both == with_edge(render(r"\clip(300,160,390,200)"), "", 300..377, 200, 1));
 }
 
 #[test]
@@ -116,5 +158,8 @@ fn an_empty_shape_keeps_nothing() {
 #[test]
 fn a_shape_larger_than_the_frame_clips_the_same() {
     let far = "m -90000 160 l 90000 160 90000 200 -90000 200";
-    assert!(render(&format!(r"\clip({far})")) == render(r"\clip(0,160,640,200)"));
+    assert!(
+        render(&format!(r"\clip({far})"))
+            == with_edge(render(r"\clip(0,160,640,200)"), "", 0..640, 199, 254)
+    );
 }

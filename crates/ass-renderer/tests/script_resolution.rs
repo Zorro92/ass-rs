@@ -9,6 +9,13 @@ use ass_renderer::renderer::{RenderContext, Renderer};
 
 const FORMATS: &str = "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding";
 
+/// A renderer for a 1280×720 frame of a video of the same size.
+fn renderer() -> Renderer {
+    let mut context = RenderContext::new(1280, 720);
+    context.set_storage_resolution(1280, 720);
+    Renderer::new(BackendType::Software, context).expect("renderer")
+}
+
 /// Render `text` at 2 s on a 1280×720 frame. `info` is the `[Script Info]`
 /// body; the style has a 4-unit border and font size `size`.
 fn render(info: &str, size: u32, text: &str) -> Vec<u8> {
@@ -16,8 +23,7 @@ fn render(info: &str, size: u32, text: &str) -> Vec<u8> {
         "[Script Info]\nScriptType: v4.00+\n{info}\n\n[V4+ Styles]\n{FORMATS}\nStyle: Default,Arial,{size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
     );
     let script = Script::parse(&script_text).expect("parse");
-    let mut renderer =
-        Renderer::new(BackendType::Software, RenderContext::new(1280, 720)).expect("renderer");
+    let mut renderer = renderer();
     renderer
         .render_frame(&script, 200)
         .expect("render")
@@ -71,8 +77,7 @@ fn custom_event_format_defaults_to_scaled_borders() {
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\n{FORMATS}\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,RING\n"
     );
     let script = Script::parse(&script_text).expect("parse");
-    let mut renderer =
-        Renderer::new(BackendType::Software, RenderContext::new(1280, 720)).expect("renderer");
+    let mut renderer = renderer();
     let custom = renderer
         .render_frame(&script, 200)
         .expect("render")
@@ -148,8 +153,7 @@ fn render_bordered(info: &str, outline: u32, text: &str) -> (Vec<u8>, (u32, u32)
         "[Script Info]\nScriptType: v4.00+\n{info}\n\n[V4+ Styles]\n{FORMATS}\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{outline},0,5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
     );
     let script = Script::parse(&script_text).expect("parse");
-    let mut renderer =
-        Renderer::new(BackendType::Software, RenderContext::new(1280, 720)).expect("renderer");
+    let mut renderer = renderer();
     let data = renderer
         .render_frame(&script, 200)
         .expect("render")

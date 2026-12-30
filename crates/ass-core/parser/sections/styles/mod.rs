@@ -6,6 +6,7 @@
 use crate::parser::{errors::ParseIssue, position_tracker::PositionTracker};
 use alloc::vec::Vec;
 
+mod fields;
 mod parse_internal;
 mod parse_line;
 mod parser;
@@ -32,4 +33,6 @@ pub struct StylesParser<'a> {
     issues: Vec<ParseIssue>,
     /// Format fields for the styles section
     format: Option<Vec<&'a str>>,
+    /// The fields that count while the section has not named them
+    default_format: &'static [&'static str],
 }

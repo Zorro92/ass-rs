@@ -1,11 +1,15 @@
 //! Tests of the masks that are cut to what shows of them.
 
-use tiny_skia::{Path, PathBuilder};
+use std::sync::Arc;
+
+use tiny_skia::{PathBuilder, Point};
 
 use super::{RunEffects, Window};
 use crate::backends::coverage::ops::Positioned;
-use crate::backends::software::text::placement::Placement;
+use crate::backends::software::text::glyph_mask::GlyphMasks;
+use crate::backends::software::text::placement::{FirstGlyph, Placement};
 use crate::backends::software::text::run_masks::RunMasks;
+use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::pipeline::shaping::ShapedText;
 use crate::pipeline::TextEffect;
 
@@ -25,20 +29,34 @@ fn effects() -> RunEffects {
             x_offset: 25.5,
             y_offset: -14.0,
         },
-        TextEffect::Blur { radius: 4.0 },
+        TextEffect::Blur {
+            radius_x: 4.0,
+            radius_y: 4.0,
+        },
     ])
 }
 
 /// A wheel with a hub, 800 pixels across.
-fn wheel() -> [Path; 1] {
+fn wheel() -> PlacedOutline {
     let mut builder = PathBuilder::new();
-    builder.push_circle(400.0, 400.0, 400.0);
-    builder.push_circle(400.0, 400.0, 30.0);
-    [builder.finish().expect("wheel")]
+    let middle = 400.0 * 64.0;
+    builder.push_circle(middle, middle, 400.0 * 64.0);
+    builder.push_circle(middle, middle, 30.0 * 64.0);
+    let outline = SourceOutline::new(&builder.finish().expect("wheel")).expect("outline");
+    PlacedOutline {
+        outline: Arc::new(outline),
+        place: GlyphPlace {
+            scale: (1.0 / 64.0, 1.0 / 64.0),
+            offset: (0.0, 0.0),
+            pen: Point::zero(),
+            ascent: 0.0,
+        },
+    }
 }
 
-/// The masks of the wheel at `(x, y)` in a `frame`-sized picture.
-fn masks((x, y): (f32, f32), frame: (u32, u32)) -> RunMasks {
+/// The masks of the wheel at `(x, y)` in a `frame`-sized picture, and the pixel
+/// they are placed from.
+fn masks((x, y): (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
     let run = effects();
     let shaped = ShapedText {
         glyphs: Vec::new(),
@@ -51,9 +69,20 @@ fn masks((x, y): (f32, f32), frame: (u32, u32)) -> RunMasks {
         ink_min: 0.0,
         ink_max: 800.0,
     };
-    let placement = Placement::new(&run, &shaped, (x, y));
+    let wheel = wheel();
+    let first = FirstGlyph::new(wheel.place, Some(&wheel.outline));
+    let placement = Placement::new(&run, &shaped, (x, y), 1.0, [Ok(first)]);
+    let placement = placement.expect("outlines").expect("a glyph that is drawn");
     let window = Window::new(&run, placement.pixel, frame);
-    RunMasks::new(&wheel(), &run, &placement, &window)
+    let masks = RunMasks::new(
+        &[wheel],
+        None,
+        &run,
+        &placement,
+        &window,
+        &mut GlyphMasks::default(),
+    );
+    (masks, placement.pixel)
 }
 
 /// What shows of `mask` in the frame when the run is placed from `pixel`.
@@ -77,8 +106,9 @@ fn shown(mask: Option<&Positioned>, pixel: (i32, i32)) -> Vec<u8> {
 #[test]
 fn a_cut_mask_shows_what_the_whole_one_does() {
     for (x, y) in [(-20, -30), (-355, -385), (40, 25), (-770, -300), (60, -790)] {
-        let place = (x as f32, y as f32);
-        let (cut, whole) = (masks(place, FRAME), masks(place, (4000, 4000)));
+        let place = (f64::from(x), f64::from(y));
+        let (cut, pixel) = masks(place, FRAME);
+        let (whole, _) = masks(place, (4000, 4000));
         assert!(cut.cut.is_some() && whole.cut.is_none());
         for (kind, under_fill) in [
             ("fill", true),
@@ -97,7 +127,7 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
                 got_size < 200 * 200,
                 "{kind} at {place:?}: {got_size} pixels"
             );
-            let (got, want) = (shown(got.as_ref(), (x, y)), shown(want.as_ref(), (x, y)));
+            let (got, want) = (shown(got.as_ref(), pixel), shown(want.as_ref(), pixel));
             let differ = got
                 .iter()
                 .zip(&want)
@@ -115,16 +145,16 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
 fn a_small_mask_is_whole_and_serves_every_window() {
     let run = effects();
     let window = |pixel| Window::new(&run, pixel, FRAME);
-    let whole = masks((0.0, 0.0), (4000, 4000)).cut;
-    assert!(whole.is_none() && window((7, 7)).shows(whole));
-    let cut = masks((0.0, 0.0), FRAME).cut;
-    assert!(window((0, 0)).shows(cut));
-    assert!(!window((1, 0)).shows(cut));
+    let (whole, _) = masks((0.0, 0.0), (4000, 4000));
+    assert!(whole.cut.is_none() && window((7, 7)).shows(whole.cut));
+    let (cut, (x, y)) = masks((0.0, 0.0), FRAME);
+    assert!(window((x, y)).shows(cut.cut));
+    assert!(!window((x + 1, y)).shows(cut.cut));
 }
 
 #[test]
 fn the_size_of_masks_counts_the_ones_made_later() {
-    let masks = masks((0.0, 0.0), (4000, 4000));
+    let (masks, _) = masks((0.0, 0.0), (4000, 4000));
     let most = masks.max_size();
     let later = [masks.border(false).cloned(), masks.shadow((0.5, 0.5), true)];
     let made = [masks.fill.clone(), masks.border(true).cloned()];

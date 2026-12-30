@@ -20,26 +20,22 @@ use crate::pipeline::text_segmenter::TextSegment;
 struct Look<'a> {
     family: &'a str,
     /// Size, stretch per axis and letter spacing.
-    font: [f32; 4],
+    font: [f64; 4],
     weight: u16,
     /// Italic, underline and strikeout.
     flags: [bool; 3],
     colors: [[u8; 4]; 4],
-    border: (f32, f32),
-    shadow: (f32, f32),
-    border_style: &'a str,
+    border: (f64, f64),
+    shadow: (f64, f64),
+    border_style: i32,
     /// `\blur` and `\be`.
-    blur: [f32; 2],
+    blur: [f64; 2],
     /// `\frx`, `\fry`, `\frz`, `\fax` and `\fay`.
-    angles: [f32; 5],
+    angles: [f64; 5],
 }
 
 impl<'a> Look<'a> {
-    fn of(
-        segment: &'a TextSegment,
-        style: Option<&'a OwnedStyle>,
-        defaults: &TextDefaults<'a>,
-    ) -> Self {
+    fn of(segment: &'a TextSegment, style: &'a OwnedStyle, defaults: &TextDefaults<'a>) -> Self {
         let tags = &segment.tags;
         let (font, format) = (&tags.font, &tags.formatting);
         Self {
@@ -59,7 +55,7 @@ impl<'a> Look<'a> {
             colors: run_palette(tags, defaults),
             border: script_border(tags, defaults),
             shadow: script_shadow(tags, defaults),
-            border_style: style.map_or("", |style| style.border_style.trim()),
+            border_style: style.border_style(),
             blur: [format.blur, format.blur_edges].map(Option::unwrap_or_default),
             angles: [
                 font.rotation_x,
@@ -79,7 +75,7 @@ impl<'a> Look<'a> {
 /// always its own run.
 pub(super) fn join_runs(
     segments: Vec<TextSegment>,
-    style: Option<&OwnedStyle>,
+    style: &OwnedStyle,
     reset_styles: &[OwnedStyle],
     defaults: &TextDefaults,
 ) -> Vec<TextSegment> {
@@ -102,8 +98,7 @@ pub(super) fn join_runs(
         let karaoke = segment.tags.karaoke.unwrap_or_default();
         let joins = looks_alike && !clock.starts_run(karaoke);
         if let Some(run) = runs.last_mut().filter(|_| joins) {
-            run.text.push_str(&segment.text);
-            run.end = segment.end;
+            run.append(&segment);
             clock.wait(karaoke);
         } else {
             segment.tags.karaoke = clock.time_run(karaoke);

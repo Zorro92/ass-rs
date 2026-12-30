@@ -12,23 +12,21 @@
 use ass_core::parser::Event;
 
 use crate::renderer::RenderContext;
-use crate::utils::{c_atoi, EventTimes};
+use crate::utils::{c_atoi, EventTimes, FrameTime};
 
 impl super::SoftwarePipeline {
-    /// The transition of `event` at `time_cs`, if its Effect field has one.
+    /// The transition of `event` at `time`, if its Effect field has one.
     pub(super) fn event_transition(
         &self,
         event: &Event,
-        time_cs: u32,
+        time: FrameTime,
         context: &RenderContext,
     ) -> Option<Transition> {
-        let elapsed_ms = EventTimes::of(event).elapsed_ms(time_cs);
-        let (layout_x, layout_y) = self
-            .layout_res
-            .unwrap_or((context.storage_res_x(), context.storage_res_y()));
+        let elapsed_ms = EventTimes::of(event).elapsed_ms(time);
+        let (layout_x, layout_y) = self.layout_size(context);
         let layout_per_play = (
-            f64::from(layout_x) / f64::from(self.play_res_x),
-            f64::from(layout_y) / f64::from(self.play_res_y),
+            layout_x / f64::from(self.play_res_x),
+            layout_y / f64::from(self.play_res_y),
         );
         Transition::parse(event.effect, f64::from(elapsed_ms), layout_per_play)
     }
@@ -39,14 +37,14 @@ impl super::SoftwarePipeline {
 pub(crate) enum Transition {
     /// The event slides sideways by `shift` from the right edge (or from
     /// the left edge, `left_to_right`), and is not wrapped.
-    Banner { left_to_right: bool, shift: f32 },
+    Banner { left_to_right: bool, shift: f64 },
     /// The event moves by `shift` through the band from `top` to `bottom`:
     /// down from the top (`down`) or up from the bottom, cut to the band.
     Scroll {
         down: bool,
-        top: f32,
-        bottom: f32,
-        shift: f32,
+        top: f64,
+        bottom: f64,
+        shift: f64,
     },
 }
 
@@ -65,7 +63,7 @@ impl Transition {
             let shift = elapsed_ms / storage_delay(delay, layout_per_play.0);
             return Some(Self::Banner {
                 left_to_right: values.get(1).is_some_and(|&v| v != 0),
-                shift: shift as f32,
+                shift,
             });
         }
         let down = if effect.starts_with("Scroll up;") {
@@ -79,15 +77,15 @@ impl Transition {
         let shift = elapsed_ms / storage_delay(delay, layout_per_play.1);
         Some(Self::Scroll {
             down,
-            top: first.min(second) as f32,
-            bottom: first.max(second) as f32,
-            shift: shift as f32,
+            top: first.min(second).into(),
+            bottom: first.max(second).into(),
+            shift,
         })
     }
 }
 
 /// Whether an event's `effect` moves it with time.
-pub(crate) fn is_transition_effect(effect: &str) -> bool {
+pub(super) fn is_transition_effect(effect: &str) -> bool {
     Transition::parse(effect, 0.0, (1.0, 1.0)).is_some()
 }
 
@@ -121,7 +119,7 @@ mod tests {
             panic!("scroll expected");
         };
         assert!(
-            (shift - 10.0).abs() < 1e-6,
+            (shift - 10.0).abs() < 1e-9,
             "delay 25 acts as 24, shift {shift}"
         );
     }
