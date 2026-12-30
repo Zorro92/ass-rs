@@ -18,7 +18,8 @@ mod mask_cache;
 mod text;
 mod vector;
 
-use text::EventPasses;
+use drawing_cache::DrawingMasks;
+use text::{EventPasses, TextMasks};
 
 /// Software rendering backend using tiny-skia
 pub struct SoftwareBackend {
@@ -26,6 +27,8 @@ pub struct SoftwareBackend {
     /// Fonts of the last context drawn with
     fonts: FontSet,
     glyph_renderer: crate::pipeline::shaping::GlyphRenderer,
+    text_masks: TextMasks,
+    drawing_masks: DrawingMasks,
     #[cfg(feature = "backend-metrics")]
     metrics: super::BackendMetrics,
 }
@@ -40,6 +43,8 @@ impl SoftwareBackend {
             pixmap,
             fonts: context.fonts().clone(),
             glyph_renderer: crate::pipeline::shaping::GlyphRenderer::new(),
+            text_masks: TextMasks::default(),
+            drawing_masks: DrawingMasks::default(),
             #[cfg(feature = "backend-metrics")]
             metrics: super::BackendMetrics::new(),
         })
@@ -91,7 +96,11 @@ impl SoftwareBackend {
             match layer {
                 IntermediateLayer::Text(run) => self.draw_run(run, &mut passes)?,
                 IntermediateLayer::Vector(drawing) => {
-                    bitmaps.extend(vector::vector_bitmaps(drawing, frame));
+                    bitmaps.extend(vector::vector_bitmaps(
+                        drawing,
+                        frame,
+                        &mut self.drawing_masks,
+                    ));
                 }
                 IntermediateLayer::Raster(image) => bitmaps.push(vector::raster_bitmap(image)?),
             }

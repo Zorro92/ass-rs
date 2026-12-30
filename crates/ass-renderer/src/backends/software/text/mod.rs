@@ -5,7 +5,7 @@
 //! comes from the masks of [`run_masks`], which are cached by the run's shape;
 //! its colours, position, karaoke and clips are applied here in every frame.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
@@ -25,12 +25,21 @@ mod run_masks;
 mod step_map;
 mod window;
 
-use clip_masks::clip_mask;
+use clip_masks::{clip_mask, ClipMasks};
 use effects::{Colour, RunEffects};
+use glyph_mask::GlyphMasks;
 pub(super) use passes::EventPasses;
 use placement::{FirstGlyph, Placement};
-use run_masks::{RunKey, RunMasks};
+use run_masks::{RunCache, RunKey, RunMasks};
 use window::Window;
+
+/// The masks kept between frames.
+#[derive(Default)]
+pub(super) struct TextMasks {
+    glyphs: GlyphMasks,
+    runs: RunCache,
+    clips: ClipMasks,
+}
 
 impl super::SoftwareBackend {
     /// Add the bitmaps of a text run to the `passes` of its event.
@@ -48,7 +57,7 @@ impl super::SoftwareBackend {
             let background = RenderBitmap::Coverage {
                 width,
                 height,
-                coverage: std::sync::Arc::new(vec![255; width as usize * height as usize]),
+                coverage: Arc::new(vec![255; width as usize * height as usize]),
                 x: data.x as i32,
                 y: (data.y as i32).saturating_add(data.shift),
                 color: data.color,
@@ -164,29 +173,29 @@ impl super::SoftwareBackend {
         run: &RunEffects,
         shaped: &ShapedText,
         placement: &Placement,
-    ) -> Result<Rc<RunMasks>, RenderError> {
+    ) -> Result<Arc<RunMasks>, RenderError> {
         let key = RunKey::new(self.fonts.id(), data, run, placement);
         let frame = (self.pixmap.width(), self.pixmap.height());
         let window = Window::new(run, placement.pixel, frame);
-        if let Some(masks) = run_masks::cached(&key, &window) {
+        if let Some(masks) = self.text_masks.runs.get(&key, &window) {
             return Ok(masks);
         }
-        let mut rasterize = || self.sharp_masks(data, run, shaped, placement, &window);
         let masks = if let Some(sharp_key) = key.sharp() {
-            let sharp = match run_masks::cached(&sharp_key, &window) {
+            let sharp = match self.text_masks.runs.get(&sharp_key, &window) {
                 Some(sharp) => sharp,
                 None => {
-                    let sharp = Rc::new(rasterize()?);
-                    run_masks::store(sharp_key, &sharp);
+                    let sharp = self.sharp_masks(data, run, shaped, placement, &window)?;
+                    let sharp = Arc::new(sharp);
+                    self.text_masks.runs.store(sharp_key, &sharp);
                     sharp
                 }
             };
             sharp.softened(run)
         } else {
-            rasterize()?
+            self.sharp_masks(data, run, shaped, placement, &window)?
         };
-        let masks = Rc::new(masks);
-        run_masks::store(key, &masks);
+        let masks = Arc::new(masks);
+        self.text_masks.runs.store(key, &masks);
         Ok(masks)
     }
 
@@ -201,7 +210,8 @@ impl super::SoftwareBackend {
     ) -> Result<RunMasks, RenderError> {
         let glyphs = self.run_glyphs(data, run, shaped)?;
         let boxes = data.boxes.as_ref().map(|boxes| boxes.outlines());
-        Ok(RunMasks::new(&glyphs, boxes, run, placement, window))
+        let kept = &mut self.text_masks.glyphs;
+        Ok(RunMasks::new(&glyphs, boxes, run, placement, window, kept))
     }
 
     /// The outlines of the run's glyphs, or of its drawing.
@@ -224,7 +234,7 @@ impl super::SoftwareBackend {
     /// What the run's clips keep of its `bitmaps`, moved clear of other events.
     /// Of a run that moves, only what was in the frame before is kept.
     fn clipped(
-        &self,
+        &mut self,
         bitmaps: impl IntoIterator<Item = RenderBitmap>,
         run: &RunEffects,
     ) -> Vec<RenderBitmap> {
@@ -239,7 +249,9 @@ impl super::SoftwareBackend {
                 .collect();
         }
         let shape = run.clip_shape.as_ref();
-        if let Some((shape, mask)) = shape.and_then(|shape| Some((shape, clip_mask(shape, frame)?)))
+        let clips = &mut self.text_masks.clips;
+        if let Some((shape, mask)) =
+            shape.and_then(|shape| Some((shape, clip_mask(shape, frame, clips)?)))
         {
             bitmaps = bitmaps
                 .into_iter()

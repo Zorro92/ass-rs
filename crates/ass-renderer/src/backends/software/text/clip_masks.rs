@@ -2,8 +2,6 @@
 //! libass keeps them in its bitmap cache. Like the ones of glyphs, their edges
 //! are at whole steps from their middle.
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::backends::coverage::clip::ShapeMask;
@@ -26,17 +24,25 @@ const MAX_PLACE: f64 = 1_000_000.0;
 /// of the frame it is rasterized for.
 type MaskKey = (u64, StepMap, (i32, i32), (u32, u32));
 
-std::thread_local! {
-    static CLIP_MASKS: RefCell<MaskCache<MaskKey, ShapeMask>> =
-        RefCell::new(MaskCache::new(MAX_BYTES));
+/// The masks that clipped last.
+pub(super) struct ClipMasks(MaskCache<MaskKey, ShapeMask>);
+
+impl Default for ClipMasks {
+    fn default() -> Self {
+        Self(MaskCache::new(MAX_BYTES))
+    }
 }
 
 /// The mask of `shape` in a `frame`-sized picture, rasterized now unless it is
-/// cached. `None` for a drawing that is too large or too far away, which libass
-/// leaves out.
-pub(super) fn clip_mask(shape: &ClipShape, frame: (u32, u32)) -> Option<Rc<ShapeMask>> {
+/// one of the `kept`. `None` for a drawing that is too large or too far away,
+/// which libass leaves out.
+pub(super) fn clip_mask(
+    shape: &ClipShape,
+    frame: (u32, u32),
+    kept: &mut ClipMasks,
+) -> Option<Arc<ShapeMask>> {
     let Some(outline) = &shape.outline else {
-        return Some(Rc::new(ShapeMask::new(None)));
+        return Some(Arc::new(ShapeMask::new(None)));
     };
     let outlines = Outlines::Glyph(Arc::clone(outline));
     let extent = outlines.extent()?;
@@ -48,32 +54,35 @@ pub(super) fn clip_mask(shape: &ClipShape, frame: (u32, u32)) -> Option<Rc<Shape
     };
     let place = (along(map.centre().0)?, along(map.centre().1)?);
     let key = (outline.id(), steps, place, frame);
-    if let Some(mask) = CLIP_MASKS.with(|cache| cache.borrow_mut().get(&key)) {
+    if let Some(mask) = kept.0.get(&key) {
         return Some(mask);
     }
     let size = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
     let shape = GlyphShape::new(outlines, extent, steps, place);
     let mask = shape.mask_within((0, 0, size(frame.0), size(frame.1)));
-    let mask = Rc::new(ShapeMask::new(mask));
+    let mask = Arc::new(ShapeMask::new(mask));
     let size = size_of_val(&key) + mask.size();
-    CLIP_MASKS.with(|cache| cache.borrow_mut().store(key, Rc::clone(&mask), size));
+    kept.0.store(key, Arc::clone(&mask), size);
     Some(mask)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
     use std::sync::Arc;
 
     use tiny_skia::{PathBuilder, Rect};
 
-    use super::{clip_mask, ClipShape, ShapeMask};
+    use super::{ClipMasks, ClipShape, ShapeMask};
     use crate::backends::coverage::RenderBitmap;
     use crate::pipeline::outline::SourceOutline;
 
     /// A clip to a square of 8 units, drawn `scale` pixels to a unit.
     fn square(outline: &Arc<SourceOutline>, scale: f64) -> ClipShape {
         ClipShape::new(Some(outline), 1, (scale, scale), false)
+    }
+
+    fn clip_mask(shape: &ClipShape, frame: (u32, u32)) -> Option<Arc<ShapeMask>> {
+        super::clip_mask(shape, frame, &mut ClipMasks::default())
     }
 
     fn outline() -> Arc<SourceOutline> {
@@ -106,11 +115,14 @@ mod tests {
     #[test]
     fn a_mask_is_rasterized_once_for_each_shape_and_frame() {
         let outline = outline();
-        let mask = |scale, frame| clip_mask(&square(&outline, scale), frame).expect("mask");
+        let mut kept = ClipMasks::default();
+        let mut mask = |scale, frame| {
+            super::clip_mask(&square(&outline, scale), frame, &mut kept).expect("mask")
+        };
         let first = mask(1.0, (20, 20));
-        assert!(Rc::ptr_eq(&first, &mask(1.0, (20, 20))));
-        assert!(!Rc::ptr_eq(&first, &mask(1.0, (5, 5))));
-        assert!(!Rc::ptr_eq(&first, &mask(1.1, (20, 20))));
+        assert!(Arc::ptr_eq(&first, &mask(1.0, (20, 20))));
+        assert!(!Arc::ptr_eq(&first, &mask(1.0, (5, 5))));
+        assert!(!Arc::ptr_eq(&first, &mask(1.1, (20, 20))));
     }
 
     /// At 1.11 pixels to a unit the square's right edge is 8.88 pixels from the

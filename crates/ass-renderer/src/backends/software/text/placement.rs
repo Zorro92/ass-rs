@@ -21,7 +21,7 @@ use crate::utils::{to_64ths, RenderError};
 
 use super::effects::{Rotation, RunEffects};
 use super::glyph_map::{Extent, GlyphMap, MAX_STEPS, STEPS};
-use super::glyph_mask::{GlyphShape, Outlines};
+use super::glyph_mask::{GlyphMasks, GlyphShape, Outlines};
 use super::matrix::Matrix;
 
 /// What is drawn of a glyph, from the pixel of its run's [`Placement`].
@@ -167,11 +167,12 @@ impl Placement {
 
     /// The shape of the `glyph`, with a border if it has one of this width
     /// across and down. The border grows before the glyph is sheared and
-    /// turned.
+    /// turned. It comes from the `kept` ones if it can.
     pub(super) fn shapes(
         &self,
         glyph: &PlacedOutline,
         border: Option<(f64, f64)>,
+        kept: &mut GlyphMasks,
     ) -> Option<GlyphShapes> {
         let matrix = self.matrix(&glyph.place);
         let outlines = Outlines::Glyph(Arc::clone(&glyph.outline));
@@ -185,7 +186,7 @@ impl Placement {
             if steps == (0, 0) {
                 return Some(fill.clone());
             }
-            let outlines = Outlines::border(&glyph.outline, (powers, steps));
+            let outlines = Outlines::border(&glyph.outline, (powers, steps), kept);
             let smaller = |power: i32| 2.0_f64.powi(-power);
             let unit = (smaller(powers.0), smaller(powers.1));
             let matrix = Matrix::scale(unit, (0.0, 0.0)).then(&matrix);

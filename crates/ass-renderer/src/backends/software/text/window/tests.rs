@@ -6,6 +6,7 @@ use tiny_skia::{PathBuilder, Point};
 
 use super::{RunEffects, Window};
 use crate::backends::coverage::ops::Positioned;
+use crate::backends::software::text::glyph_mask::GlyphMasks;
 use crate::backends::software::text::placement::{FirstGlyph, Placement};
 use crate::backends::software::text::run_masks::RunMasks;
 use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
@@ -73,7 +74,14 @@ fn masks((x, y): (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
     let placement = Placement::new(&run, &shaped, (x, y), 1.0, [Ok(first)]);
     let placement = placement.expect("outlines").expect("a glyph that is drawn");
     let window = Window::new(&run, placement.pixel, frame);
-    let masks = RunMasks::new(&[wheel], None, &run, &placement, &window);
+    let masks = RunMasks::new(
+        &[wheel],
+        None,
+        &run,
+        &placement,
+        &window,
+        &mut GlyphMasks::default(),
+    );
     (masks, placement.pixel)
 }
 

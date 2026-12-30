@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tiny_skia::{PathBuilder, Point, Rect};
 
-use super::{nearest_eighth, FirstGlyph, GlyphShape, Placement};
+use super::{nearest_eighth, FirstGlyph, GlyphMasks, GlyphShape, Placement};
 use crate::backends::software::text::effects::RunEffects;
 use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::pipeline::shaping::ShapedText;
@@ -77,7 +77,9 @@ fn edges(shape: &GlyphShape) -> (f32, f32) {
 
 /// The left and top edges of a glyph on the screen.
 fn corner(placement: &Placement, glyph: &PlacedOutline) -> (f32, f32) {
-    let shapes = placement.shapes(glyph, None).expect("shapes");
+    let shapes = placement
+        .shapes(glyph, None, &mut GlyphMasks::default())
+        .expect("shapes");
     let ((x, y), (left, top)) = (placement.pixel, edges(&shapes.fill));
     (x as f32 + left, y as f32 + top)
 }
@@ -160,7 +162,8 @@ fn a_run_far_outside_is_not_placed() {
 fn borders_grow_in_steps() {
     let here = placement(&[], (20.0, 30.0));
     let left = |width: f32| {
-        let shapes = here.shapes(&glyph(0.0), Some((width.into(), width.into())));
+        let border = Some((width.into(), width.into()));
+        let shapes = here.shapes(&glyph(0.0), border, &mut GlyphMasks::default());
         edges(&shapes.expect("shapes").border.expect("border")).0
     };
     assert_eq!(left(0.0), 0.0 + left(0.01), "the glyph itself");

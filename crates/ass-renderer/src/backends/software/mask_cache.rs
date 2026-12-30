@@ -6,12 +6,12 @@
 //! draws all at once.
 
 use std::hash::Hash;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use ahash::AHashMap;
 
 /// A mask and the bytes it takes.
-type Entry<V> = (Rc<V>, usize);
+type Entry<V> = (Arc<V>, usize);
 
 pub(super) struct MaskCache<K, V> {
     newer: AHashMap<K, Entry<V>>,
@@ -34,17 +34,17 @@ impl<K: Eq + Hash, V> MaskCache<K, V> {
     }
 
     /// The mask for `key`, if it is still kept.
-    pub(super) fn get(&mut self, key: &K) -> Option<Rc<V>> {
+    pub(super) fn get(&mut self, key: &K) -> Option<Arc<V>> {
         if let Some((mask, _)) = self.newer.get(key) {
-            return Some(Rc::clone(mask));
+            return Some(Arc::clone(mask));
         }
         let (key, (mask, size)) = self.older.remove_entry(key)?;
-        self.store(key, Rc::clone(&mask), size);
+        self.store(key, Arc::clone(&mask), size);
         Some(mask)
     }
 
     /// Keep `mask`, of `size` bytes, for `key`.
-    pub(super) fn store(&mut self, key: K, mask: Rc<V>, size: usize) {
+    pub(super) fn store(&mut self, key: K, mask: Arc<V>, size: usize) {
         if self.bytes.saturating_add(size) > self.half {
             self.older = std::mem::take(&mut self.newer);
             self.bytes = 0;
@@ -58,7 +58,7 @@ impl<K: Eq + Hash, V> MaskCache<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MaskCache, Rc};
+    use super::{Arc, MaskCache};
 
     /// The keys from 0 to 9 that `cache` still has a mask for.
     fn kept(cache: &MaskCache<u8, u8>) -> Vec<u8> {
@@ -70,11 +70,11 @@ mod tests {
     fn the_masks_used_last_are_kept() {
         let mut cache = MaskCache::new(20);
         for key in 0..4 {
-            cache.store(key, Rc::new(key), 4);
+            cache.store(key, Arc::new(key), 4);
         }
         assert_eq!(kept(&cache), [0, 1, 2, 3]);
         assert_eq!(cache.get(&0).as_deref(), Some(&0));
-        cache.store(4, Rc::new(4), 4);
+        cache.store(4, Arc::new(4), 4);
         assert_eq!(kept(&cache), [0, 2, 3, 4]);
         assert!(cache.get(&1).is_none());
     }
@@ -83,7 +83,7 @@ mod tests {
     fn the_cache_stays_within_its_memory_limit() {
         let mut cache = MaskCache::new(100);
         for round in 0..50_u8 {
-            cache.store(round % 10, Rc::new(round), usize::from(round % 7) * 8);
+            cache.store(round % 10, Arc::new(round), usize::from(round % 7) * 8);
             let halves = [&cache.newer, &cache.older];
             let sizes = halves.map(|half| half.values().map(|(_, size)| size).sum::<usize>());
             assert!(sizes[0] == cache.bytes && sizes.iter().all(|size| *size <= 50));
@@ -93,18 +93,18 @@ mod tests {
     #[test]
     fn a_mask_stored_again_replaces_the_first() {
         let mut cache = MaskCache::new(20);
-        cache.store(1, Rc::new(5), 6);
-        cache.store(1, Rc::new(6), 3);
+        cache.store(1, Arc::new(5), 6);
+        cache.store(1, Arc::new(6), 3);
         assert_eq!((cache.get(&1).as_deref(), cache.bytes), (Some(&6), 3));
     }
 
     #[test]
     fn a_mask_beyond_the_limit_is_kept_alone() {
         let mut cache = MaskCache::new(20);
-        cache.store(1, Rc::new(1), 50);
+        cache.store(1, Arc::new(1), 50);
         assert!(cache.get(&1).is_some());
-        cache.store(2, Rc::new(2), 1);
-        cache.store(3, Rc::new(3), 10);
+        cache.store(2, Arc::new(2), 1);
+        cache.store(3, Arc::new(3), 10);
         assert_eq!(kept(&cache), [2, 3]);
     }
 }

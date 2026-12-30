@@ -4,8 +4,6 @@
 //! and the same eighth of a pixel. As in libass (`get_bitmap_glyph`), it is
 //! only rasterized once for all of them, and so is a border around it.
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use tiny_skia::Path;
@@ -35,23 +33,41 @@ type BorderKey = (u64, BorderSteps);
 /// The outlines of the two sides of a border.
 type Sides = [Option<Path>; 2];
 
+/// The masks and the borders made last.
+pub(super) struct GlyphMasks {
+    masks: MaskCache<MaskKey, Option<Positioned>>,
+    borders: MaskCache<BorderKey, Sides>,
+}
+
+impl Default for GlyphMasks {
+    fn default() -> Self {
+        Self {
+            masks: MaskCache::new(MAX_BYTES),
+            borders: MaskCache::new(MAX_OUTLINE_BYTES),
+        }
+    }
+}
+
 /// The outlines that a mask covers the inside of.
 #[derive(Clone)]
 pub(super) enum Outlines {
     Glyph(Arc<SourceOutline>),
-    Border(BorderKey, Rc<Sides>),
+    Border(BorderKey, Arc<Sides>),
 }
 
 impl Outlines {
-    /// The border around `outline`.
-    pub(super) fn border(outline: &SourceOutline, steps: BorderSteps) -> Self {
+    /// The border around `outline`, from the `kept` ones or made now.
+    pub(super) fn border(
+        outline: &SourceOutline,
+        steps: BorderSteps,
+        kept: &mut GlyphMasks,
+    ) -> Self {
         let key = (outline.id(), steps);
-        let cached = BORDERS.with(|cache| cache.borrow_mut().get(&key));
-        let sides = cached.unwrap_or_else(|| {
-            let sides = Rc::new(border_outlines(outline.path(), steps.0, steps.1));
+        let sides = kept.borders.get(&key).unwrap_or_else(|| {
+            let sides = Arc::new(border_outlines(outline.path(), steps.0, steps.1));
             let points = sides.iter().flatten().map(Path::len).sum::<usize>();
             let size = size_of_val(&key) + size_of_val(&*sides) + points * POINT_BYTES;
-            BORDERS.with(|cache| cache.borrow_mut().store(key, Rc::clone(&sides), size));
+            kept.borders.store(key, Arc::clone(&sides), size);
             sides
         });
         Self::Border(key, sides)
@@ -115,8 +131,8 @@ impl GlyphShape {
         (x + left, y + top, x + right + 1, y + bottom + 1)
     }
 
-    /// The mask of the shape, from the cache or rasterized now.
-    pub(super) fn mask(&self) -> Option<Positioned> {
+    /// The mask of the shape, from the `kept` ones or rasterized now.
+    pub(super) fn mask(&self, kept: &mut GlyphMasks) -> Option<Positioned> {
         let (outline, border) = match &self.outlines {
             Outlines::Glyph(outline) => (outline.id(), None),
             Outlines::Border((outline, steps), _) => (*outline, Some(*steps)),
@@ -127,15 +143,14 @@ impl GlyphShape {
             map: self.map,
             part: self.part,
         };
-        let cached = MASKS.with(|cache| cache.borrow_mut().get(&key));
-        let mask = cached.unwrap_or_else(|| {
-            let mask = Rc::new(self.rasterized(None));
+        let mask = kept.masks.get(&key).unwrap_or_else(|| {
+            let mask = Arc::new(self.rasterized(None));
             let pixels = mask
                 .as_ref()
                 .as_ref()
                 .map_or(0, |(tile, ..)| tile.data.len());
             let size = size_of_val(&key) + size_of_val(&*mask) + pixels;
-            MASKS.with(|cache| cache.borrow_mut().store(key, Rc::clone(&mask), size));
+            kept.masks.store(key, Arc::clone(&mask), size);
             mask
         });
         let (tile, x, y) = mask.as_ref().clone()?;
@@ -166,20 +181,13 @@ impl GlyphShape {
     }
 }
 
-std::thread_local! {
-    static MASKS: RefCell<MaskCache<MaskKey, Option<Positioned>>> =
-        RefCell::new(MaskCache::new(MAX_BYTES));
-    static BORDERS: RefCell<MaskCache<BorderKey, Sides>> =
-        RefCell::new(MaskCache::new(MAX_OUTLINE_BYTES));
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
     use tiny_skia::{PathBuilder, Rect};
 
-    use super::{Extent, GlyphShape, Outlines, Positioned, SourceOutline, StepMap};
+    use super::{Extent, GlyphMasks, GlyphShape, Outlines, Positioned, SourceOutline, StepMap};
 
     /// A square of 80 units, 10 steps from its middle to where its sides are
     /// with their room.
@@ -205,7 +213,9 @@ mod tests {
     #[test]
     fn a_glyph_whole_pixels_away_has_the_same_mask() {
         let (outline, map) = square();
-        let mask = |place| shape(Outlines::Glyph(Arc::clone(&outline)), map, place).mask();
+        let mut kept = GlyphMasks::default();
+        let mut mask =
+            |place| shape(Outlines::Glyph(Arc::clone(&outline)), map, place).mask(&mut kept);
         let here = mask((5, -3)).expect("mask");
         let there = mask((5 + 16, -3 - 8)).expect("mask");
         assert!(is_same_mask(&here, &there));
@@ -216,14 +226,16 @@ mod tests {
     #[test]
     fn a_border_is_kept_for_its_steps() {
         let (outline, map) = square();
-        let mask = |steps| {
-            let border = Outlines::border(&outline, ((0, 0), (steps, steps)));
-            shape(border, map, (0, 0)).mask().expect("mask")
+        let mut kept = GlyphMasks::default();
+        let mut mask = |steps| {
+            let border = Outlines::border(&outline, ((0, 0), (steps, steps)), &mut kept);
+            shape(border, map, (0, 0)).mask(&mut kept).expect("mask")
         };
-        assert!(is_same_mask(&mask(3), &mask(3)));
-        assert!(!is_same_mask(&mask(3), &mask(4)));
-        let glyph = shape(Outlines::Glyph(Arc::clone(&outline)), map, (0, 0)).mask();
-        assert!(!is_same_mask(&mask(3), &glyph.expect("mask")));
+        let masks = [mask(3), mask(3), mask(4)];
+        assert!(is_same_mask(&masks[0], &masks[1]));
+        assert!(!is_same_mask(&masks[0], &masks[2]));
+        let glyph = shape(Outlines::Glyph(Arc::clone(&outline)), map, (0, 0)).mask(&mut kept);
+        assert!(!is_same_mask(&masks[0], &glyph.expect("mask")));
     }
 
     #[test]
@@ -232,7 +244,7 @@ mod tests {
         let shape = shape(Outlines::Glyph(outline), map, (80, 160));
         let (left, top, right, bottom) = shape.area();
         assert!(left <= 9 && top <= 19 && right >= 11 && bottom >= 21);
-        let (whole, x, y) = shape.mask().expect("mask");
+        let (whole, x, y) = shape.mask(&mut GlyphMasks::default()).expect("mask");
         let (part, part_x, part_y) = shape.mask_within((10, 20, 11, 21)).expect("mask");
         assert_eq!((part.width, part.height, part_x, part_y), (1, 1, 10, 20));
         let at = (20 - y) * whole.width as i32 + 10 - x;

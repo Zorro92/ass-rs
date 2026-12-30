@@ -8,8 +8,7 @@
 //! rasterized once. So is a run whose blur is animated: its sharp masks are
 //! kept as well.
 
-use std::cell::{OnceCell, RefCell};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
 use crate::backends::software::mask_cache::MaskCache;
@@ -20,7 +19,7 @@ use crate::pipeline::shaping::{TextFlow, TextLines};
 use crate::pipeline::TextData;
 
 use super::effects::RunEffects;
-use super::glyph_mask::GlyphShape;
+use super::glyph_mask::{GlyphMasks, GlyphShape};
 use super::placement::{Placement, PlacementKey};
 use super::window::Window;
 
@@ -127,12 +126,12 @@ pub(super) struct RunMasks {
     /// can be drawn.
     is_boxed: bool,
     /// `border` with the fill cut out of it, once it is needed.
-    cut_border: OnceCell<Option<Positioned>>,
+    cut_border: OnceLock<Option<Positioned>>,
     /// The last shadow that was moved by part of a pixel.
-    shadow: RefCell<Option<MovedShadow>>,
+    shadow: Mutex<Option<MovedShadow>>,
     /// How far from the middle of the first glyph the glyphs start, once a
     /// karaoke sweep needs it.
-    pub(super) left: OnceCell<f64>,
+    pub(super) left: OnceLock<f64>,
     /// The part that was rasterized of a run too large for whole masks.
     pub(super) cut: Option<PixelArea>,
 }
@@ -140,30 +139,32 @@ pub(super) struct RunMasks {
 impl RunMasks {
     /// Rasterize the sharp masks of `glyphs`, with `boxes` in place of their
     /// border if there are any, or what shows of them in the `window` if they
-    /// are large.
+    /// are large. Glyphs come from the `kept` ones if they can.
     pub(super) fn new(
         glyphs: &[PlacedOutline],
         boxes: Option<&[PlacedOutline]>,
         run: &RunEffects,
         placement: &Placement,
         window: &Window,
+        kept: &mut GlyphMasks,
     ) -> Self {
         let width = run.border.map(|(_, across, down)| (across, down));
         let is_boxed = boxes.is_some();
         let width = width.filter(|_| !is_boxed);
-        let shapes = |glyphs: &[PlacedOutline]| -> Vec<_> {
-            let shapes = glyphs.iter().map(|glyph| placement.shapes(glyph, width));
+        let mut shapes = |glyphs: &[PlacedOutline]| -> Vec<_> {
+            let shapes = glyphs.iter();
+            let shapes = shapes.map(|glyph| placement.shapes(glyph, width, kept));
             shapes.flatten().collect()
         };
-        let boxes = boxes.map(shapes).unwrap_or_default();
+        let boxes = boxes.map(&mut shapes).unwrap_or_default();
         let shapes = shapes(glyphs);
         let fills = shapes.iter().map(|shapes| &shapes.fill);
         let borders = shapes.iter().filter_map(|shapes| shapes.border.as_ref());
         let borders = borders.chain(boxes.iter().map(|shapes| &shapes.fill));
         let cut = window.cut(fills.clone().chain(borders.clone()));
         Self {
-            fill: composed(fills, cut),
-            border: composed(borders, cut),
+            fill: composed(fills, cut, kept),
+            border: composed(borders, cut, kept),
             is_bordered: width.is_some(),
             is_boxed,
             cut,
@@ -233,7 +234,7 @@ impl RunMasks {
         let (tile, left, top) = if part == (0, 0) {
             source.clone()
         } else {
-            let mut last = self.shadow.borrow_mut();
+            let mut last = self.shadow.lock().unwrap_or_else(PoisonError::into_inner);
             let is_same =
                 |moved: &MovedShadow| (moved.part, moved.under_fill) == (part, under_fill);
             if !last.as_ref().is_some_and(is_same) {
@@ -256,9 +257,10 @@ impl RunMasks {
 fn composed<'a>(
     shapes: impl Iterator<Item = &'a GlyphShape>,
     cut: Option<PixelArea>,
+    kept: &mut GlyphMasks,
 ) -> Option<Positioned> {
     let Some(cut) = cut else {
-        let masks: Vec<_> = shapes.filter_map(GlyphShape::mask).collect();
+        let masks: Vec<_> = shapes.filter_map(|shape| shape.mask(kept)).collect();
         return ops::sum(&masks);
     };
     let mut masks = Vec::new();
@@ -278,22 +280,26 @@ fn shadow_offset(offset: f64) -> (i32, u8) {
     (eighths >> 3, (eighths & 7) as u8 * 8)
 }
 
-std::thread_local! {
-    static RUN_MASKS: RefCell<MaskCache<RunKey, RunMasks>> =
-        RefCell::new(MaskCache::new(MAX_BYTES));
+/// The masks of the runs drawn last.
+pub(super) struct RunCache(MaskCache<RunKey, RunMasks>);
+
+impl Default for RunCache {
+    fn default() -> Self {
+        Self(MaskCache::new(MAX_BYTES))
+    }
 }
 
-/// The cached masks for `key`, if any that hold what shows in the `window`.
-pub(super) fn cached(key: &RunKey, window: &Window) -> Option<Rc<RunMasks>> {
-    RUN_MASKS
-        .with(|cache| cache.borrow_mut().get(key))
-        .filter(|masks| window.shows(masks.cut))
-}
+impl RunCache {
+    /// The masks for `key`, if any that hold what shows in the `window`.
+    pub(super) fn get(&mut self, key: &RunKey, window: &Window) -> Option<Arc<RunMasks>> {
+        self.0.get(key).filter(|masks| window.shows(masks.cut))
+    }
 
-/// Keep `masks` for `key`.
-pub(super) fn store(key: RunKey, masks: &Rc<RunMasks>) {
-    let size = key.size() + masks.max_size();
-    RUN_MASKS.with(|cache| cache.borrow_mut().store(key, Rc::clone(masks), size));
+    /// Keep `masks` for `key`.
+    pub(super) fn store(&mut self, key: RunKey, masks: &Arc<RunMasks>) {
+        let size = key.size() + masks.max_size();
+        self.0.store(key, Arc::clone(masks), size);
+    }
 }
 
 #[cfg(test)]
@@ -303,7 +309,7 @@ mod tests {
 
     use tiny_skia::{PathBuilder, Rect};
 
-    use super::{composed, shadow_offset, GlyphShape};
+    use super::{composed, shadow_offset, GlyphMasks, GlyphShape};
     use crate::backends::software::text::glyph_mask::Outlines;
     use crate::backends::software::text::step_map::StepMap;
     use crate::pipeline::outline::SourceOutline;
@@ -322,7 +328,7 @@ mod tests {
         let coverage = |cut| {
             let drawn = Cell::new(0);
             let shapes = shapes.iter().inspect(|_| drawn.set(drawn.get() + 1));
-            let (tile, ..) = composed(shapes, cut).expect("mask");
+            let (tile, ..) = composed(shapes, cut, &mut GlyphMasks::default()).expect("mask");
             (
                 drawn.get(),
                 tile.data.iter().all(|&coverage| coverage == 255),
