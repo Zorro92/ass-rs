@@ -13,6 +13,7 @@ use super::charmap::Charmap;
 use super::faces::LoadedFace;
 use super::hinted_advance::HintedAdvances;
 use super::ink::glyph_ink;
+use super::joiners::joiners_around;
 use super::legacy_layout::{legacy_units, GlyphUnits};
 use super::script_language::run_language;
 use super::vertical::{turns, vertical_advance};
@@ -98,12 +99,13 @@ impl<'a> SizedFace<'a> {
     ) {
         let (advances, size) = (self.advances, self.size);
         let cluster_offset = u32::try_from(piece.range.start).unwrap_or(u32::MAX);
-        let text = &text[piece.range.clone()];
         let units = if self.charmap.is_legacy() {
+            let text = &text[piece.range.clone()];
             legacy_units(&self.ttf, self.charmap, text, piece.direction)
         } else {
             self.harfbuzz_run(text, piece, with)
         };
+        let text = &text[piece.range.clone()];
         let mut letter = (u32::MAX, 0);
         for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
             let turned = with.vertical
@@ -152,11 +154,14 @@ impl<'a> SizedFace<'a> {
         }
     }
 
-    /// Glyphs, clusters and positions in font units of `text`, shaped by
-    /// rustybuzz in the direction and script of `piece`.
+    /// Glyphs, clusters and positions in font units of a `piece` of `text`,
+    /// shaped by rustybuzz in its direction and script.
     fn harfbuzz_run(&self, text: &str, piece: &TextPiece, with: &RunFeatures) -> Vec<GlyphUnits> {
         let mut buffer = UnicodeBuffer::new();
-        buffer.push_str(text);
+        let [before, after] = joiners_around(text, &piece.range);
+        buffer.set_pre_context(before);
+        buffer.push_str(&text[piece.range.clone()]);
+        buffer.set_post_context(after);
         buffer.set_direction(piece.direction);
         if let Some(script) = piece.script {
             buffer.set_script(script);

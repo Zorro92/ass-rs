@@ -91,6 +91,38 @@ pub(super) fn build_with_language_forms(
     assemble(&tables)
 }
 
+/// A font with one glyph more than its `forms`, besides the empty one. Each form
+/// is the tag of a feature, a glyph, and the glyph drawn for it.
+pub(super) fn build_with_forms(
+    map: &[(u16, u16)],
+    names: &[Name<'_>],
+    forms: &[([u8; 4], u16, u16)],
+) -> Vec<u8> {
+    let words = |words: &[u16]| -> Vec<u8> { words.iter().flat_map(|w| w.to_be_bytes()).collect() };
+    let count = forms.len() as u16;
+    let scripts = 18 + 2 * count;
+    let features = 2 + 12 * count;
+    let mut gsub = words(&[1, 0, 10, 10 + scripts, 10 + scripts + features, 1]);
+    gsub.extend(b"DFLT");
+    gsub.extend(words(&[8, 4, 0, 0, 0xFFFF, count]));
+    gsub.extend(words(&(0..count).collect::<Vec<_>>()));
+    gsub.extend(words(&[count]));
+    for (at, (tag, ..)) in (0..).zip(forms) {
+        gsub.extend(tag);
+        gsub.extend(words(&[2 + 6 * count + 6 * at]));
+    }
+    gsub.extend((0..count).flat_map(|at| words(&[0, 1, at])));
+    gsub.extend(words(&[count]));
+    gsub.extend((0..count).flat_map(|at| words(&[2 + 2 * count + 22 * at])));
+    for (_, from, to) in forms {
+        gsub.extend(words(&[1, 0, 1, 8, 2, 8, 1, *to, 1, 1, *from]));
+    }
+    let mut tables = tables(count + 2, &[(3, 1, map)], names, None, &[]);
+    tables.push((*b"GSUB", gsub));
+    tables.sort_unstable_by_key(|(tag, _)| *tag);
+    assemble(&tables)
+}
+
 type Table = ([u8; 4], Vec<u8>);
 
 fn tables(

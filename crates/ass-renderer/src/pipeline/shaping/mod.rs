@@ -21,6 +21,7 @@ mod glyph_size;
 mod hinted_advance;
 mod ink;
 pub(crate) mod instances;
+mod joiners;
 mod legacy_layout;
 mod mark_position;
 mod run_width;
