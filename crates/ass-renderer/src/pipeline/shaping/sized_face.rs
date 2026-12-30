@@ -246,6 +246,7 @@ mod tests {
     use super::{RunFeatures, SizedFace, TextPiece};
     use crate::pipeline::font_set::FontSet;
     use harfrust::{Direction, Script};
+    #[cfg(feature = "hinting")]
     use ttf_parser::GlyphId;
 
     /// Family and PostScript names, which fontdb needs to load a face.
