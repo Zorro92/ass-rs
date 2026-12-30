@@ -83,7 +83,8 @@ fn resolve(text: &str, base: Option<Level>) -> BidiInfo<'_> {
 
 /// Split the line `line` of `text` into directional runs in display order (left
 /// to right on screen), resolving the text with a left-to-right base direction.
-/// A number in Arabic digits is a run of its own.
+/// A number in Arabic digits is a run of its own. As in libass, a run goes on after
+/// a newline that is in it.
 pub(super) fn visual_runs(text: &str, line: Range<usize>) -> Vec<DirectionalRun> {
     let info = resolve(text, Some(Level::ltr()));
     line_runs(&info, &line)
@@ -98,14 +99,23 @@ pub(crate) fn visual_lines(text: &str, lines: &[Range<usize>]) -> Vec<Vec<Direct
 }
 
 fn line_runs(info: &BidiInfo<'_>, line: &Range<usize>) -> Vec<DirectionalRun> {
-    let mut runs = Vec::new();
+    let mut runs: Vec<DirectionalRun> = Vec::new();
+    let mut newline = None;
     for paragraph in &info.paragraphs {
         let range = &paragraph.range;
         let line = range.start.max(line.start)..range.end.min(line.end);
         if line.is_empty() {
             continue;
         }
-        let (levels, level_runs) = info.visual_runs(paragraph, line);
+        let end = line.end;
+        let (levels, mut level_runs) = info.visual_runs(paragraph, line);
+        let goes_on = |run: &Range<usize>| newline == Some((run.start, levels[run.start]));
+        if level_runs.first().is_some_and(goes_on) {
+            if let Some(last) = runs.last_mut().filter(|run| !run.rtl) {
+                last.range.end = level_runs.remove(0).end;
+            }
+        }
+        newline = Some((end, levels[end - 1]));
         runs.extend(level_runs.into_iter().map(|range| DirectionalRun {
             rtl: levels[range.start].is_rtl(),
             range,
@@ -118,16 +128,14 @@ fn line_runs(info: &BidiInfo<'_>, line: &Range<usize>) -> Vec<DirectionalRun> {
 /// in the order of the text. Each paragraph has the direction of its first
 /// character that has one.
 pub(super) fn level_runs(text: &str) -> Vec<(Range<usize>, u8)> {
+    let mut start = 0;
     let info = resolve(text, None);
-    let mut runs: Vec<(Range<usize>, u8)> = Vec::new();
-    for paragraph in &info.paragraphs {
-        let mut start = paragraph.range.start;
-        for run in info.levels[paragraph.range.clone()].chunk_by(|a, b| a == b) {
-            runs.push((start..start + run.len(), run[0].number()));
-            start += run.len();
-        }
-    }
-    runs
+    let runs = info.levels.chunk_by(|a, b| a == b).map(|run| {
+        let range = start..start + run.len();
+        start = range.end;
+        (range, run[0].number())
+    });
+    runs.collect()
 }
 
 /// Split `text` into its characters, each with its own direction.

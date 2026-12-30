@@ -146,6 +146,16 @@ mod tests {
         assert_eq!(order("ab\nאב! ג", 0..8), "ab\n!בא");
     }
 
+    /// They are part of the newline before them, like marks after any other
+    /// character, unless no letter says which script both are in.
+    #[test]
+    fn marks_after_a_newline_are_not_drawn() {
+        assert_eq!(order("ab\n\u{301}cd", 3..7), "cd");
+        assert_eq!(order("\n\u{36F}a", 1..4), "a");
+        assert_eq!(order("\n\u{36F}", 1..3), "\u{36F}");
+        assert_eq!(order("אב\n\u{301}cd", 5..9), "cd");
+    }
+
     /// Glyph 1 is the letter alone, 2 at the end of a word, 3 at its start and 4
     /// inside.
     #[test]
