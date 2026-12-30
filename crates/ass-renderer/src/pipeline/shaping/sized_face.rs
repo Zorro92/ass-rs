@@ -176,6 +176,18 @@ impl<'a> SizedFace<'a> {
         }
     }
 
+    /// The glyph `id` in place of `glyph`, with its own advance and ink.
+    pub(super) fn measured(&self, id: GlyphId, glyph: &ShapedGlyph) -> ShapedGlyph {
+        let own = self.ttf.glyph_hor_advance(id).map_or(0, i32::from);
+        let part = self.letter_glyph(id, [0, 0, own, 0], glyph.turned);
+        ShapedGlyph {
+            glyph_id: id.0.into(),
+            x_advance: self.size.x(part.hinted),
+            ink: glyph_ink(self, id, glyph.turned, glyph.synthetic),
+            ..glyph.clone()
+        }
+    }
+
     /// The advance of `glyph` in 64ths of a pixel at the shaping size, if the
     /// auto-hinter hints it.
     fn auto_hinted_advance(&self, glyph: GlyphId) -> Option<i64> {

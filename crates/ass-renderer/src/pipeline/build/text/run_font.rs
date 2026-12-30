@@ -5,7 +5,9 @@
 use super::types::TextDefaults;
 use super::Scales;
 use crate::pipeline::font_set::FontSet;
-use crate::pipeline::shaping::{shape_text_cached, GlyphSize, RunText, ShapeStyle, ShapedText};
+use crate::pipeline::shaping::{
+    shape_text_cached, GlyphSize, RunText, ShapeStyle, ShapedGlyph, ShapedText,
+};
 use crate::pipeline::tag_processor::ProcessedTags;
 use crate::pipeline::text_segmenter::TextSegment;
 use crate::utils::{to_64ths, RenderError};
@@ -88,10 +90,21 @@ impl<'a> RunFont<'a> {
             flow: run.flow.as_ref(),
         };
         let mut shaped = self.shape(text, fonts)?;
-        if run.ends_italics {
-            shaped.make_room_for_last_letter(&run.text, self.spacing);
+        if let Some(letter) = run.roomy_letter {
+            shaped.make_room_for_letter(letter, self.spacing);
         }
         Ok(shaped)
+    }
+
+    /// The glyph that the character `ch` has by itself, which is part of the
+    /// letter that starts with `whole`.
+    pub(super) fn part(
+        &self,
+        whole: &ShapedGlyph,
+        ch: char,
+        fonts: &FontSet,
+    ) -> Result<ShapedGlyph, RenderError> {
+        whole.of_part(ch, self.style, fonts)
     }
 
     /// The width `shaped` takes up on its line.

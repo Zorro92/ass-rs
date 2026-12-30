@@ -21,9 +21,9 @@ pub struct TextSegment {
     pub end: usize,
     /// Active tags for this segment
     pub tags: ProcessedTags,
-    /// Whether upright text follows the last letter, which is italic, so that
-    /// the letter needs room for its slant.
-    pub ends_italics: bool,
+    /// Where the letter is in `text` that takes as much room as it covers,
+    /// because upright text follows its slant.
+    pub roomy_letter: Option<usize>,
     /// Where in `text` a fade starts and its alpha. As in libass, the text
     /// on the same line still looks like the start of the segment.
     pub later_fade: Option<(usize, i32)>,
@@ -43,6 +43,7 @@ impl TextSegment {
     /// and a fade does that started in the part dropped.
     pub(crate) fn cut_start(&mut self, len: usize) {
         self.text.drain(..len);
+        self.roomy_letter = self.roomy_letter.and_then(|at| at.checked_sub(len));
         self.tags.karaoke = self.tags.karaoke.map(KaraokeData::followed);
         if let Some((at, fade)) = self.later_fade.take() {
             if at <= len {
@@ -63,10 +64,12 @@ impl TextSegment {
         }
         let len = at - line_start;
         rest.text.drain(..len);
+        rest.roomy_letter = rest.roomy_letter.and_then(|at| at.checked_sub(len));
         if let Some((fade_start, _)) = &mut rest.later_fade {
             *fade_start = fade_start.saturating_sub(len);
         }
         self.text.truncate(at);
+        self.roomy_letter = self.roomy_letter.filter(|&letter| letter < at);
         self.later_fade = self.later_fade.filter(|&(start, _)| start < at);
         rest
     }
@@ -74,8 +77,9 @@ impl TextSegment {
     /// Start a new line at the byte `at` of the text.
     pub(crate) fn break_line(&mut self, at: usize) {
         self.text.insert(at, '\n');
-        if let Some((fade_start, _)) = &mut self.later_fade {
-            *fade_start += usize::from(*fade_start >= at);
+        let fade_start = self.later_fade.as_mut().map(|(start, _)| start);
+        for place in fade_start.into_iter().chain(&mut self.roomy_letter) {
+            *place += usize::from(*place >= at);
         }
     }
 
@@ -134,7 +138,7 @@ pub fn segment_text_with_tags(
                         start: segment_start,
                         end: pos,
                         tags: reader.tags.clone(),
-                        ends_italics: false,
+                        roomy_letter: None,
                         later_fade: None,
                         flow: None,
                     });
@@ -151,7 +155,7 @@ pub fn segment_text_with_tags(
                 start: pos,
                 end,
                 tags: reader.tags.clone(),
-                ends_italics: false,
+                roomy_letter: None,
                 later_fade: None,
                 flow: None,
             });
@@ -173,7 +177,7 @@ pub fn segment_text_with_tags(
             start: segment_start,
             end: text.len(),
             tags: last_tags.clone(),
-            ends_italics: false,
+            roomy_letter: None,
             later_fade: None,
             flow: None,
         });

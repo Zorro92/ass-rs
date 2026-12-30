@@ -41,14 +41,11 @@ impl ShapedText {
         spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
-    /// Let the last letter of `text`, which was shaped, take as much room as
-    /// its outline covers if its advance and `spacing` are less, and move what
-    /// follows along. Like libass, leave a letter alone that is part of a
-    /// ligature or carries marks of its own.
-    pub fn make_room_for_last_letter(&mut self, text: &str, spacing: f32) {
-        let Some((start, _)) = text.char_indices().rfind(|(_, ch)| !ch.is_whitespace()) else {
-            return;
-        };
+    /// Let the letter that starts at the byte `start` of the text take as much
+    /// room as its outline covers if its advance and `spacing` are less, and
+    /// move what follows along. Like libass, leave the text alone when a
+    /// character starts there that is part of another letter.
+    pub fn make_room_for_letter(&mut self, start: usize, spacing: f32) {
         let in_letter = |glyph: &ShapedGlyph| usize::try_from(glyph.cluster) == Ok(start);
         let Some(first) = self.glyphs.iter().position(in_letter) else {
             return;

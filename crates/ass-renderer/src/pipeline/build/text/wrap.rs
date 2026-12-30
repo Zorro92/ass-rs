@@ -3,17 +3,16 @@
 //! counts with the width it has in its own run.
 
 #[cfg(feature = "nostd")]
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
-use std::{collections::BTreeMap, vec::Vec};
+use std::vec::Vec;
 
+use super::characters::Character;
 use super::line_breaks::{wrapped_starts, Cell, CellKind};
 use super::run_font::RunFont;
 use super::types::TextDefaults;
 use super::Scales;
 use crate::pipeline::drawing::DrawingShape;
-use crate::pipeline::font_set::FontSet;
-use crate::pipeline::shaping::ShapedGlyph;
 use crate::pipeline::text_segmenter::TextSegment;
 use crate::utils::RenderError;
 
@@ -38,53 +37,19 @@ impl Row {
         self.ends.push(end);
     }
 
-    /// Add the characters of `run`, the run `index` of the event. `lined`
-    /// says whether a line is drawn along them. A character that is part of
-    /// the one before it, such as the end of a ligature, has the outline it
-    /// has on its own but takes no room.
-    fn push_text(
-        &mut self,
-        index: usize,
-        run: &TextSegment,
-        font: &RunFont<'_>,
-        lined: bool,
-        fonts: &FontSet,
-    ) -> Result<(), RenderError> {
-        let shaped = font.shape_run(run, fonts)?;
-        let clusters: BTreeMap<usize, &[ShapedGlyph]> = shaped
-            .glyphs
-            .chunk_by(|a, b| a.cluster == b.cluster)
-            .map(|glyphs| (glyphs[0].cluster as usize, glyphs))
-            .collect();
-        for (at, ch) in run.text.char_indices() {
-            let kind = match ch {
+    /// Add the `characters` of the run `index` of the event with `spacing`
+    /// after each.
+    fn push_text(&mut self, index: usize, characters: &[Character], spacing: f32) {
+        for character in characters {
+            let kind = match character.ch {
                 ' ' => CellKind::Space,
                 '\n' => CellKind::Newline,
                 _ => CellKind::Letter,
             };
-            let own = clusters.get(&at).copied().unwrap_or_default();
-            let (left, right) = match own.first() {
-                Some(glyph) => glyph_edges(glyph, lined),
-                None => font
-                    .shape(&*ch.encode_utf8(&mut [0; 4]), fonts)?
-                    .glyphs
-                    .first()
-                    .map_or((0.0, 0.0), |glyph| glyph_edges(glyph, lined)),
-            };
-            self.push(kind, (left, right), (index, at + ch.len_utf8()));
-            let advances = own.iter().map(|glyph| units(glyph.x_advance));
-            self.pen += advances.sum::<i64>() + units(font.spacing);
+            let end = character.start + character.ch.len_utf8();
+            self.push(kind, character.ink, (index, end));
+            self.pen += units(character.advance) + units(spacing);
         }
-        Ok(())
-    }
-}
-
-/// Left and right edge of `glyph`, with the line along it when it is `lined`.
-fn glyph_edges(glyph: &ShapedGlyph, lined: bool) -> (f32, f32) {
-    let line = lined.then_some((0.0, glyph.x_advance));
-    match (glyph.ink, line) {
-        (Some(ink), Some(line)) => (ink.0.min(line.0), ink.1.max(line.1)),
-        (ink, line) => ink.or(line).unwrap_or_default(),
     }
 }
 
@@ -117,10 +82,8 @@ impl super::super::SoftwarePipeline {
                 continue;
             }
             let font = RunFont::resolve(&run.tags, defaults, scales);
-            let format = &run.tags.formatting;
-            let lined = format.underline.unwrap_or(defaults.underline)
-                || format.strikeout.unwrap_or(defaults.strikeout);
-            row.push_text(index, run, &font, lined, &self.fonts)?;
+            let characters = font.characters(run, defaults, &self.fonts)?;
+            row.push_text(index, &characters, font.spacing);
         }
         for start in wrapped_starts(&row.cells, max_width, balance)
             .into_iter()

@@ -61,7 +61,7 @@ pub(super) fn face_runs(
 
 /// Characters HarfBuzz treats as default-ignorable, which libass leaves out
 /// of font selection.
-fn is_ignorable(ch: char) -> bool {
+pub(super) fn is_ignorable(ch: char) -> bool {
     matches!(
         u32::from(ch),
         0x00AD

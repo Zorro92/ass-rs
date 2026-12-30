@@ -18,6 +18,7 @@ use crate::renderer::RenderContext;
 use crate::utils::{to_64ths, EventTimes, FrameTime, RenderError};
 
 mod border;
+mod characters;
 mod clip;
 mod colors;
 mod defaults;
@@ -43,7 +44,6 @@ use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
 use directions::{cut_directions, order_line, AUTOMATIC};
 use event_room::event_room;
-use italic_end::mark_italic_ends;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
@@ -120,7 +120,7 @@ impl super::SoftwarePipeline {
         if is_flowing {
             segments = cut_directions(segments);
         }
-        mark_italic_ends(&mut segments, &defaults);
+        self.mark_italic_ends(&mut segments, &defaults, &scales)?;
 
         // The room between the margins.
         let right = scales.play_res.0 - f64::from(margins.right);

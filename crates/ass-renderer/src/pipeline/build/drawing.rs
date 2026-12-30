@@ -37,7 +37,7 @@ impl super::SoftwarePipeline {
             (scales.across(scale_x), scales.down(scale_y)),
             tags.baseline_offset.unwrap_or(0.0),
         );
-        if run.ends_italics {
+        if run.roomy_letter.is_some() {
             shape.advance = shape.advance.max(to_64ths(shape.ink().1.into()) as f32);
         }
         Some(shape)

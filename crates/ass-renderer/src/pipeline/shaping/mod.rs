@@ -25,6 +25,7 @@ mod hinted_advance;
 mod ink;
 pub(crate) mod instances;
 mod joiners;
+mod letter_part;
 mod mark_offsets;
 mod run_width;
 mod script_language;

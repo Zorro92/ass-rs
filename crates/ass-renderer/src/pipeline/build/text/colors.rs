@@ -11,7 +11,6 @@ use crate::pipeline::{
     text_segmenter::TextSegment,
 };
 
-use super::italic_end::has_letters;
 use super::types::TextDefaults;
 
 /// Split the event's tagged segments into logical lines on explicit `\N`
@@ -44,7 +43,7 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
                         start: segment.start,
                         end: segment.start,
                         tags: segment.tags.clone(),
-                        ends_italics: false,
+                        roomy_letter: None,
                         later_fade: None,
                         flow: None,
                     });
@@ -57,8 +56,7 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
                     piece.cut_start(start);
                 }
                 piece.text.truncate(part.len());
-                let rest = segment.text.get(next_line..).unwrap_or_default();
-                piece.ends_italics &= !has_letters(rest);
+                piece.roomy_letter = piece.roomy_letter.filter(|&letter| letter < part.len());
                 current_line_segments.push(piece);
             }
         }
