@@ -247,9 +247,17 @@ fn composed<'a>(
     shapes: impl Iterator<Item = &'a GlyphShape>,
     cut: Option<PixelArea>,
 ) -> Option<Positioned> {
-    let masks: Vec<_> = shapes
-        .filter_map(|shape| cut.map_or_else(|| shape.mask(), |cut| shape.mask_within(cut)))
-        .collect();
+    let Some(cut) = cut else {
+        let masks: Vec<_> = shapes.filter_map(GlyphShape::mask).collect();
+        return ops::sum(&masks);
+    };
+    let mut masks = Vec::new();
+    for mask in shapes.filter_map(|shape| shape.mask_within(cut)) {
+        if ops::covers(&mask, cut) {
+            return Some(mask);
+        }
+        masks.push(mask);
+    }
     ops::sum(&masks)
 }
 
@@ -280,7 +288,40 @@ pub(super) fn store(key: RunKey, masks: &Rc<RunMasks>) {
 
 #[cfg(test)]
 mod tests {
-    use super::shadow_offset;
+    use std::cell::Cell;
+    use std::sync::Arc;
+
+    use tiny_skia::{PathBuilder, Rect};
+
+    use super::{composed, shadow_offset, GlyphShape};
+    use crate::backends::software::text::glyph_mask::Outlines;
+    use crate::backends::software::text::step_map::StepMap;
+    use crate::pipeline::outline::SourceOutline;
+
+    #[test]
+    fn nothing_is_drawn_after_a_shape_that_fills_the_area() {
+        let square = Rect::from_xywh(0.0, 0.0, 64.0, 64.0).expect("square");
+        let outline = SourceOutline::new(&PathBuilder::from_rect(square)).expect("outline");
+        let outlines = Outlines::Glyph(Arc::new(outline));
+        let extent = outlines.extent().expect("extent");
+        let map = StepMap {
+            turn: [[80, 0], [0, 80]],
+            tilt: [0, 0],
+        };
+        let shapes = vec![GlyphShape::new(outlines, extent, map, (0, 0)); 3];
+        let coverage = |cut| {
+            let drawn = Cell::new(0);
+            let shapes = shapes.iter().inspect(|_| drawn.set(drawn.get() + 1));
+            let (tile, ..) = composed(shapes, cut).expect("mask");
+            (
+                drawn.get(),
+                tile.data.iter().all(|&coverage| coverage == 255),
+            )
+        };
+        assert_eq!(coverage(Some((-1, -1, 2, 2))), (1, true));
+        assert_eq!(coverage(Some((-1, -1, 90, 2))), (3, false));
+        assert_eq!(coverage(None), (3, false));
+    }
 
     #[test]
     fn a_shadow_offset_is_a_whole_number_of_eighths() {

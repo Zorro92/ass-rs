@@ -5,7 +5,7 @@ use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use super::CoverageTile;
+use super::{CoverageTile, PixelArea};
 
 /// A coverage tile plus the `(x, y)` of its top-left corner.
 pub type Positioned = (CoverageTile, i32, i32);
@@ -69,6 +69,16 @@ pub fn sum(tiles: &[Positioned]) -> Option<Positioned> {
         data,
     };
     Some((tile, left, top))
+}
+
+/// Whether `tile` fills the whole of `area`, so that nothing can be added to it.
+pub(crate) fn covers((tile, x, y): &Positioned, area: PixelArea) -> bool {
+    let end = |start: i32, size: u32| i64::from(start) + i64::from(size);
+    let is_around = *x <= area.0
+        && *y <= area.1
+        && end(*x, tile.width) >= i64::from(area.2)
+        && end(*y, tile.height) >= i64::from(area.3);
+    is_around && tile.data.iter().all(|&coverage| coverage == 255)
 }
 
 /// Per-pixel maximum of two positioned tiles over their combined bounds.
@@ -193,7 +203,7 @@ pub fn shift((tile, x, y): &Positioned, part: (u8, u8)) -> Positioned {
 
 #[cfg(test)]
 mod tests {
-    use super::{cut_fill, pad, shift, sum, union, Arc, CoverageTile};
+    use super::{covers, cut_fill, pad, shift, sum, union, Arc, CoverageTile};
 
     fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
         CoverageTile {
@@ -214,6 +224,18 @@ mod tests {
         let (twice, x, y) = super::sum(&[full.clone(), full]).expect("tile");
         assert_eq!((twice.data.as_slice(), x, y), ([255].as_slice(), 4, -3));
         assert!(super::sum(&[]).is_none());
+    }
+
+    #[test]
+    fn a_full_tile_covers_what_it_is_around() {
+        let full = (tile(3, 2, &[255; 6]), -1, 4);
+        assert!(covers(&full, (-1, 4, 2, 6)));
+        assert!(covers(&full, (0, 5, 1, 6)));
+        for area in [(-2, 4, 2, 6), (-1, 3, 2, 6), (-1, 4, 3, 6), (-1, 4, 2, 7)] {
+            assert!(!covers(&full, area), "{area:?}");
+        }
+        let holed = (tile(3, 2, &[255, 255, 255, 255, 254, 255]), -1, 4);
+        assert!(!covers(&holed, (-1, 4, 2, 6)));
     }
 
     #[test]
