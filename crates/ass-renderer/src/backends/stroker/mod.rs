@@ -96,7 +96,7 @@ pub(crate) fn border_outlines(
         let down = f64::from(top.abs().max(bottom.abs())) * factors.1;
         across.max(down) > f64::from(MAX_PLACE)
     };
-    if path.bounds().map_or(true, is_far) {
+    if path.bounds().is_none_or(is_far) {
         return [None, None];
     }
     let along = |place: i32, factor: f64| (f64::from(place) * factor).floor() as i32;
