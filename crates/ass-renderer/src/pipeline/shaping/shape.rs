@@ -7,15 +7,16 @@ use core::ops::Range;
 
 use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
-use harfrust::Direction;
+use fontdb::ID as FontId;
+use harfrust::{Buffer, Direction};
 
 use super::bidi::{single_runs, visual_runs, DirectionalRun};
 use super::charmap::Charmap;
-use super::face_runs::face_runs;
+use super::face_runs::{face_runs, FaceRun};
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char};
 use super::ink::ink_extents;
-use super::script_runs::{script_runs, script_runs_from};
+use super::script_runs::{script_runs, script_runs_from, ScriptRun};
 use super::shaped_run::{FaceHeight, ShapedRun};
 use super::shaped_texts::ShapeKey;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
@@ -62,7 +63,7 @@ pub fn shape_text_cached<'t>(
 ///
 /// Each character is drawn from the first font that has it, as libass picks
 /// fonts: the requested family, then the default family, then a system
-/// fallback font. Runs of one face and script are shaped together, in bidi
+/// fallback font. Runs of one face and script are shaped together and put in bidi
 /// display order. A piece of a text whose direction was worked out as a whole
 /// is in one direction, and letter spacing doesn't take its letters apart.
 /// A family starting with `@` lays its glyphs out for vertical text (see
@@ -153,27 +154,9 @@ pub(super) fn shape_run(
         && directions
             .iter()
             .any(|(_, direction)| *direction == Direction::RightToLeft);
-    for (range, direction) in directions {
-        let mut pieces = Vec::new();
-        for script in &scripts {
-            let Some(range) = overlap(&range, &script.range) else {
-                continue;
-            };
-            pieces.extend(runs.iter().filter_map(|run| {
-                let piece = TextPiece {
-                    range: overlap(&range, &run.range)?,
-                    direction,
-                    script: script.script,
-                };
-                Some((piece, run.face))
-            }));
-        }
-        if direction == Direction::RightToLeft {
-            pieces.reverse();
-        }
-        for (piece, id) in pieces {
-            face_of(id).shape_run(text, &piece, &with, &mut glyphs, &mut cursor)?;
-        }
+    let pieces = displayed_pieces(directions, &scripts, &runs);
+    for (face, piece, shaped) in &shape_as_read(text, pieces, &with, face_of)? {
+        face.place(text, piece, shaped, vertical, &mut glyphs, &mut cursor);
     }
     let width = cursor.0;
 
@@ -214,6 +197,57 @@ pub(super) fn shape_run(
         heights,
         is_mixed,
     })
+}
+
+/// The parts of a text that are each in one of its `directions` and `scripts` and
+/// one of the faces of its `runs`, from left to right on screen.
+fn displayed_pieces(
+    directions: Vec<(Range<usize>, Direction)>,
+    scripts: &[ScriptRun],
+    runs: &[FaceRun],
+) -> Vec<(TextPiece, FontId)> {
+    let mut displayed = Vec::new();
+    for (range, direction) in directions {
+        let start = displayed.len();
+        for script in scripts {
+            let Some(range) = overlap(&range, &script.range) else {
+                continue;
+            };
+            displayed.extend(runs.iter().filter_map(|run| {
+                let piece = TextPiece {
+                    range: overlap(&range, &run.range)?,
+                    direction,
+                    script: script.script,
+                };
+                Some((piece, run.face))
+            }));
+        }
+        if direction == Direction::RightToLeft {
+            displayed[start..].reverse();
+        }
+    }
+    displayed
+}
+
+/// The faces and the glyphs of the `displayed` pieces of `text`. They are shaped in
+/// the order in which they are read, as in libass.
+fn shape_as_read<'f, 'd: 'f>(
+    text: &str,
+    displayed: Vec<(TextPiece, FontId)>,
+    with: &RunFeatures<'_>,
+    face_of: impl Fn(FontId) -> &'f SizedFace<'d>,
+) -> Result<Vec<(&'f SizedFace<'d>, TextPiece, Buffer)>, RenderError> {
+    let mut pieces: Vec<_> = displayed.into_iter().enumerate().collect();
+    pieces.sort_unstable_by_key(|(_, (piece, _))| piece.range.start);
+    let shape = |(place, (piece, id))| {
+        let face = face_of(id);
+        let shaped = face.shape(text, &piece, with)?;
+        Ok((place, (face, piece, shaped)))
+    };
+    let shaped = pieces.into_iter().map(shape);
+    let mut shaped = shaped.collect::<Result<Vec<_>, RenderError>>()?;
+    shaped.sort_unstable_by_key(|(place, _)| *place);
+    Ok(shaped.into_iter().map(|(_, piece)| piece).collect())
 }
 
 /// The part of `a` that lies in `b`, if any.

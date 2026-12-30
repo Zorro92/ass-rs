@@ -103,25 +103,25 @@ impl<'a> SizedFace<'a> {
         })
     }
 
-    /// Shape a `piece` of `text` and append its glyphs at `cursor`, advancing
-    /// it. Clusters index the whole text. Fonts count up and pixels down, so
-    /// vertical offsets and advances change sign. In an `@` font the glyphs of
-    /// characters from U+02F1 up are turned.
-    pub(super) fn shape_run(
+    /// Append the glyphs of a `piece` of `text` as they were `shaped`, at `cursor`,
+    /// advancing it. Clusters index the whole text. Fonts count up and pixels down,
+    /// so vertical offsets and advances change sign. In an `@` font (`vertical`) the
+    /// glyphs of characters from U+02F1 up are turned.
+    pub(super) fn place(
         &self,
         text: &str,
         piece: &TextPiece,
-        with: &RunFeatures,
+        shaped: &Buffer,
+        vertical: bool,
         glyphs: &mut Vec<ShapedGlyph>,
         cursor: &mut (f32, f32),
-    ) -> Result<(), RenderError> {
+    ) {
         let size = self.size;
-        let buffer = self.harfbuzz_run(text, piece, with)?;
         let text = &text[piece.range.clone()];
-        for (info, at) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
+        for (info, at) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
             let start = info.cluster as usize;
             let letter = text.get(start..).and_then(|rest| rest.chars().next());
-            let turned = with.vertical && letter.is_some_and(turns);
+            let turned = vertical && letter.is_some_and(turns);
             let id = own_id(info.glyph_id.into()).unwrap_or_default();
             let (x_offset, y_offset) = (size.x(at.x_offset.into()), -size.y(at.y_offset.into()));
             let (x_advance, y_advance) =
@@ -148,7 +148,6 @@ impl<'a> SizedFace<'a> {
             cursor.0 += x_advance;
             cursor.1 += y_advance;
         }
-        Ok(())
     }
 
     /// The glyph `id` in place of `glyph`, with its own advance and ink.
@@ -203,7 +202,7 @@ impl<'a> SizedFace<'a> {
 
     /// The glyphs that HarfBuzz makes of a `piece` of `text` and where it puts
     /// them, in 64ths of a pixel at the shaping size.
-    fn harfbuzz_run(
+    pub(super) fn shape(
         &self,
         text: &str,
         piece: &TextPiece,
@@ -278,8 +277,8 @@ mod tests {
             script: (direction == Direction::RightToLeft).then_some(Script::ARABIC),
         };
         let text = format!("1234567{text}");
-        face.shape_run(&text, &piece, &with, &mut glyphs, &mut cursor)
-            .expect("shape");
+        let shaped = face.shape(&text, &piece, &with).expect("shape");
+        face.place(&text, &piece, &shaped, false, &mut glyphs, &mut cursor);
         assert!((cursor.0 - glyphs.iter().map(|g| g.x_advance).sum::<f32>() - 5.0).abs() < 1e-4);
         glyphs
     }
