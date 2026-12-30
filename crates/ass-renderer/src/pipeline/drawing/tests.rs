@@ -56,6 +56,15 @@ fn an_open_contour_goes_on_from_its_end() {
 }
 
 #[test]
+fn a_drawing_without_points_takes_up_a_64th() {
+    let side = 1.0 / 64.0;
+    for commands in ["", "m", "M 0 0 L 100 0 100 60", "hello"] {
+        assert_eq!(room(commands), [0.0, 0.0, side, side], "{commands}");
+        assert_eq!(DrawingOutline::parse(commands).outline, None);
+    }
+}
+
+#[test]
 fn every_point_takes_up_room() {
     assert_eq!(
         room("m 10 10 l 20 10 20 20 m 50 60"),
@@ -63,7 +72,6 @@ fn every_point_takes_up_room() {
     );
     assert_eq!(room("m 0 0 b 0 40 40 40 40 0"), [0.0, 0.0, 40.0, 40.0]);
     assert_eq!(room("m -5 3"), [-5.0, 3.0, -5.0, 3.0]);
-    assert_eq!(room("hello"), [0.0; 4]);
 }
 
 #[test]

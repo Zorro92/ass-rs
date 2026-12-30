@@ -22,7 +22,8 @@ pub struct DrawingOutline {
     /// drawn.
     pub outline: Option<Arc<SourceOutline>>,
     /// The room the drawing takes up in its line, in drawing units: all of its
-    /// points count, drawn or not. It is empty for a drawing without points.
+    /// points count, drawn or not. A drawing without points is a 64th of a unit
+    /// wide and high.
     pub bounds: Rect,
 }
 
@@ -51,16 +52,17 @@ impl DrawingOutline {
     }
 }
 
-/// The smallest rectangle around the points.
+/// The smallest rectangle around the points. Without any, libass takes the
+/// largest number from the smallest one, which overflows to a size of 1.
 fn bounds(tokens: &[Token]) -> Option<Rect> {
-    let xs = tokens.iter().map(|token| token.place.0);
-    let ys = tokens.iter().map(|token| token.place.1);
-    Rect::from_ltrb(
-        units(xs.clone().min()?.into()),
-        units(ys.clone().min()?.into()),
-        units(xs.max()?.into()),
-        units(ys.max()?.into()),
-    )
+    let sides = |axis: fn(&Token) -> i32| {
+        let places = tokens.iter().map(axis);
+        let ends = (places.clone().min(), places.max());
+        (ends.0.unwrap_or(0).into(), ends.1.unwrap_or(1).into())
+    };
+    let (left, right) = sides(|token| token.place.0);
+    let (top, bottom) = sides(|token| token.place.1);
+    Rect::from_ltrb(units(left), units(top), units(right), units(bottom))
 }
 
 /// 64ths of a drawing unit as units.
