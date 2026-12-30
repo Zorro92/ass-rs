@@ -123,4 +123,8 @@ fn an_edited_format_or_section_is_redrawn() {
     let edited = script.replace("Name, MarginL, MarginR, MarginV, Effect, Text", swapped);
     assert_redrawn(&script, &edited);
     assert_redrawn(SCRIPT, &SCRIPT.replace("[V4+ Styles]", "[V4 Styles] "));
+    let unnamed = SCRIPT
+        .replace("End, Style, Name", "End, Style, Speaker")
+        .replace("10.00,Default,", "10.00,,");
+    assert_redrawn(&unnamed, &unnamed.replace("End, Style", "End, Other"));
 }

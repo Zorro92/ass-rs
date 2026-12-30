@@ -77,6 +77,7 @@ pub(crate) fn hash_settings(script: &Script<'_>, hasher: &mut impl Hasher) {
     ScriptResolution::from_script(script).hash(hasher);
     is_ssa_script(script).hash(hasher);
     script.styles_format().hash(hasher);
+    script.events_format().hash(hasher);
     for section in script.sections() {
         match section {
             Section::ScriptInfo(info) => info.hash(hasher),

@@ -21,6 +21,8 @@ pub(super) struct StyleSheet {
     /// The script's style `Default`, or else the one libass has built in.
     default: OwnedStyle,
     others: AHashMap<String, OwnedStyle>,
+    /// The style of all events of a script whose events have no field for one.
+    unstyled: Option<OwnedStyle>,
 }
 
 impl Default for StyleSheet {
@@ -28,6 +30,7 @@ impl Default for StyleSheet {
         Self {
             default: OwnedStyle::built_in(),
             others: AHashMap::new(),
+            unstyled: None,
         }
     }
 }
@@ -36,7 +39,10 @@ impl StyleSheet {
     pub(super) fn of_script(script: &Script) -> Self {
         let format = script.styles_format().unwrap_or_default();
         let ssa = is_ssa_script(script);
-        let mut sheet = Self::default();
+        let mut sheet = Self {
+            unstyled: lacks_style_field(script).then(OwnedStyle::built_in),
+            ..Self::default()
+        };
         for section in script.sections() {
             let Section::Styles(styles) = section else {
                 continue;
@@ -75,10 +81,13 @@ impl StyleSheet {
     /// nothing, `Default` can be written in any case, and an unknown name stands
     /// for `Default` too.
     pub(super) fn of_event(&self, name: &str) -> &OwnedStyle {
-        self.others
-            .get(name.trim_start_matches('*'))
-            .filter(|style| !style.name.eq_ignore_ascii_case(DEFAULT))
-            .unwrap_or(&self.default)
+        let named = || {
+            self.others
+                .get(name.trim_start_matches('*'))
+                .filter(|style| !style.name.eq_ignore_ascii_case(DEFAULT))
+        };
+        let style = self.unstyled.as_ref().or_else(named);
+        style.unwrap_or(&self.default)
     }
 }
 
@@ -91,4 +100,15 @@ fn given_fields<'a>(script: &Script, style: &Style, format: &'a [&'a str]) -> &'
         line.split(',').count() - usize::from(line.ends_with(','))
     });
     &format[..values.min(format.len())]
+}
+
+/// Whether the format of the events names no style before their text, which is
+/// always the last field.
+fn lacks_style_field(script: &Script) -> bool {
+    script.events_format().is_some_and(|format| {
+        !format
+            .iter()
+            .take_while(|field| !field.eq_ignore_ascii_case("Text"))
+            .any(|field| field.eq_ignore_ascii_case("Style"))
+    })
 }

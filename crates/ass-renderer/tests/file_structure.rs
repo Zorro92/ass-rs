@@ -123,3 +123,18 @@ fn a_style_line_can_end_early() {
     assert!(comma == whole);
     assert!(short != frame(&[INFO, STYLES, EVENTS, FIRST]));
 }
+
+/// Nor do they take the script's own style `Default` then.
+#[test]
+fn events_without_a_style_field_have_the_built_in_style() {
+    let built_in = STYLES.replace(
+        "Default,Arial,30,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1",
+        "Default,Arial,18,&H00FFFFFF,&H00FFFF00,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,3,2,20,20,20,0",
+    );
+    assert!(built_in != STYLES);
+    let plain = frame(&[INFO, &built_in, EVENTS, FIRST]);
+    for format in ["Start, End, Text", "Start, End, Text, Style"] {
+        let events = format!("[Events]\nFormat: {format}\nDialogue: 0:00:00.00,0:00:10.00,First\n");
+        assert!(frame(&[INFO, STYLES, &events]) == plain, "{format}");
+    }
+}
