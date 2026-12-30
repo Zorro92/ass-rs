@@ -154,6 +154,15 @@ pub(super) fn build_with_stacked_marks(
     assemble(&tables)
 }
 
+/// Give `font` this ascender instead of 800.
+pub(super) fn set_ascender(font: &mut [u8], ascender: i16) {
+    let is_record = |bytes: &[u8]| bytes == b"hhea";
+    let record = font.windows(4).position(is_record).expect("hhea");
+    let offset = font[record + 8..record + 12].try_into().expect("offset");
+    let at = u32::from_be_bytes(offset) as usize + 4;
+    font[at..at + 2].copy_from_slice(&ascender.to_be_bytes());
+}
+
 type Table = ([u8; 4], Vec<u8>);
 
 fn tables(

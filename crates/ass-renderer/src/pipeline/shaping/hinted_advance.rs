@@ -107,6 +107,11 @@ impl HintedAdvances {
         (units as f32 * (em as f32 / units_per_em as f32)).round() as i64
     }
 
+    /// How many 65536ths of a 64th of a pixel at the shaping size a font unit is.
+    pub(super) const fn factor(self) -> i64 {
+        self.exact
+    }
+
     /// `units` in 64ths of a pixel at the shaping size.
     pub(super) fn exact(self, units: i32) -> i64 {
         scale(units, self.exact)

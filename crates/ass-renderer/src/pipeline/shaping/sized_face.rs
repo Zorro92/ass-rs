@@ -179,8 +179,9 @@ impl<'a> SizedFace<'a> {
     /// The advance of `glyph` in 64ths of a pixel at the shaping size, if the
     /// auto-hinter hints it.
     fn auto_hinted_advance(&self, glyph: GlyphId) -> Option<i64> {
-        let em = self.advances.exact(self.ttf.units_per_em().into());
-        self.auto_hinters?.advance(self.face, &self.ttf, em, glyph)
+        let factor = self.advances.factor();
+        self.auto_hinters?
+            .advance(self.face, &self.ttf, factor, glyph)
     }
 
     /// Glyphs, clusters and positions in font units of a `piece` of `text`,
@@ -217,7 +218,7 @@ impl<'a> SizedFace<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::faces::LoadedFace;
-    use super::super::test_font::{build, build_with_boxes, build_with_forms, Name};
+    use super::super::test_font::{build, build_with_boxes, build_with_forms, set_ascender, Name};
     use super::super::{GlyphSize, ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace, TextPiece};
     use crate::pipeline::font_set::FontSet;
@@ -331,6 +332,20 @@ mod tests {
         let glyphs = shape(font, "onlא7中", Direction::LeftToRight, 256.0);
         let advances: Vec<_> = glyphs.iter().map(|g| g.x_advance).collect();
         assert_eq!(advances, [51.0, 76.0, 103.0, 128.0, 154.0, 179.0]);
+    }
+
+    /// The n is 24 pixels wide in FreeType. It would be 23 if the em were rounded
+    /// to a whole 64th of a pixel, which it is 7553.7 of here.
+    #[cfg(feature = "auto-hinting")]
+    #[test]
+    fn auto_hinted_letters_have_their_exact_size() {
+        let map = [('n' as u16, 1), ('o' as u16, 2)];
+        let boxes = [[0; 4], [32, 0, 134, 415], [27, 0, 128, 466]];
+        let mut font = build_with_boxes(3, &[(3, 1, &map)], NAMES, None, &boxes);
+        set_ascender(&mut font, 1969);
+        let glyphs = shape(font, "no", Direction::LeftToRight, 256.0);
+        let advances: Vec<_> = glyphs.iter().map(|g| g.x_advance).collect();
+        assert_eq!(advances, [24.0, 35.0]);
     }
 
     #[test]
