@@ -2,9 +2,10 @@
 //! and none stored in a legacy encoding.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
-
+use alloc::{string::String, sync::Arc, vec::Vec};
 use std::path::Path;
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
 
 use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, FaceInfo, Source, ID};
@@ -23,39 +24,56 @@ pub(super) enum NameMatch {
 }
 
 /// The names of the faces of a font database.
-pub(crate) struct NameIndex(AHashMap<ID, FaceNames>);
+pub(crate) struct NameIndex(AHashMap<ID, Arc<FaceNames>>);
 
 impl NameIndex {
-    /// Read the names of every face, opening each font file once.
+    /// Read the names of every face.
     pub(crate) fn of(database: &FontDatabase) -> Self {
-        let mut files: AHashMap<&Path, Vec<&FaceInfo>> = AHashMap::new();
-        let mut faces: Vec<Vec<&FaceInfo>> = Vec::new();
-        for face in database.faces() {
-            match &face.source {
-                Source::File(path) | Source::SharedFile(path, _) => {
-                    files.entry(path).or_default().push(face);
-                }
-                Source::Binary(_) => faces.push(Vec::from([face])),
-            }
-        }
-        faces.extend(files.into_values());
-        let read = |faces: Vec<&FaceInfo>| -> Vec<_> {
-            let names = |data: &[u8]| -> Vec<_> {
-                let name = |face: &&FaceInfo| (face.id, FaceNames::of(data, face));
-                faces.iter().map(name).collect()
-            };
-            let first = faces[0].id;
-            database
-                .with_face_data(first, |data, _| names(data))
-                .unwrap_or_else(|| names(&[]))
-        };
-        Self(faces.into_iter().flat_map(read).collect())
+        Self(read_names(database, database.faces()).collect())
+    }
+
+    /// The names of the faces of `database`, whose last ones are the faces of
+    /// `last` with the names `names`. Only the names of the others are read.
+    pub(crate) fn ending_with(database: &FontDatabase, last: &FontDatabase, names: &Self) -> Self {
+        let count = database.len().saturating_sub(last.len());
+        let copies = database.faces().skip(count).zip(last.faces());
+        let copied =
+            copies.filter_map(|(copy, face)| Some((copy.id, names.0.get(&face.id)?.clone())));
+        let others = read_names(database, database.faces().take(count));
+        Self(copied.chain(others).collect())
     }
 
     /// Whether `face` has the name `name`, in any case.
     pub(super) fn find(&self, face: &FaceInfo, name: &str) -> Option<NameMatch> {
         self.0.get(&face.id)?.find(face, name)
     }
+}
+
+/// Read the names of `faces` of `database`, opening each font file once.
+fn read_names<'a>(
+    database: &'a FontDatabase,
+    faces: impl Iterator<Item = &'a FaceInfo>,
+) -> impl Iterator<Item = (ID, Arc<FaceNames>)> + 'a {
+    let mut files: AHashMap<&Path, Vec<&FaceInfo>> = AHashMap::new();
+    let mut groups: Vec<Vec<&FaceInfo>> = Vec::new();
+    for face in faces {
+        match &face.source {
+            Source::File(path) | Source::SharedFile(path, _) => {
+                files.entry(path).or_default().push(face);
+            }
+            Source::Binary(_) => groups.push(Vec::from([face])),
+        }
+    }
+    groups.extend(files.into_values());
+    groups.into_iter().flat_map(|group| -> Vec<_> {
+        let names = |data: &[u8]| -> Vec<_> {
+            let name = |face: &&FaceInfo| (face.id, Arc::new(FaceNames::of(data, face)));
+            group.iter().map(name).collect()
+        };
+        database
+            .with_face_data(group[0].id, |data, _| names(data))
+            .unwrap_or_else(|| names(&[]))
+    })
 }
 
 #[derive(Default)]
@@ -147,6 +165,7 @@ mod tests {
     use super::super::test_font::{build, Name};
     use super::{windows_names, FontDatabase};
     use crate::pipeline::font_set::FontSet;
+    use std::path::PathBuf;
     use ttf_parser::{name_id, Face};
 
     fn utf16(name: &str) -> Vec<u8> {
@@ -225,19 +244,43 @@ mod tests {
         assert_eq!(found(&fonts, "Open-LightItalic"), Some(0));
     }
 
-    #[test]
-    fn installed_fonts_are_found_by_their_typographic_family_too() {
+    /// Fonts of which the last one is a file with the family `Open Light` and
+    /// the typographic family `Open`.
+    fn with_file(test: &str) -> (FontSet, PathBuf) {
         let names: [Name<'_>; 3] = [
             (3, 1, 1, &utf16("Open Light")),
             (3, 1, 6, &utf16("Open-Light")),
             (3, 1, 16, &utf16("Open")),
         ];
-        let path = std::env::temp_dir().join(format!("ass-names-{}.ttf", std::process::id()));
+        let name = format!("ass-{test}-{}.ttf", std::process::id());
+        let path = std::env::temp_dir().join(name);
         std::fs::write(&path, build(2, &[], &names)).expect("write");
         let mut database = FontDatabase::new();
-        database.load_font_data(build(2, &[], &[(1, 0, 1, b"First"), (1, 0, 6, b"First")]));
+        database.load_font_data(first_font());
         database.load_font_file(&path).expect("load");
-        let fonts = FontSet::new(database);
+        (FontSet::new(database), path)
+    }
+
+    fn first_font() -> Vec<u8> {
+        build(2, &[], &[(1, 0, 1, b"First"), (1, 0, 6, b"First")])
+    }
+
+    /// A script with fonts must not make the names of every installed font be
+    /// read again. Here they would be others the second time.
+    #[test]
+    fn known_names_are_not_read_again_for_a_set_with_more_fonts() {
+        let (fonts, path) = with_file("known");
+        assert!(find_font(&fonts, "Open Light", 400, false).is_ok());
+        std::fs::write(&path, first_font()).expect("write");
+        let more = fonts.with_files_first([first_font(), first_font()]);
+        let last = more.database().faces().last().map(|face| face.id);
+        assert_eq!(find_font(&more, "Open Light", 400, false).ok(), last);
+        std::fs::remove_file(&path).expect("remove");
+    }
+
+    #[test]
+    fn installed_fonts_are_found_by_their_typographic_family_too() {
+        let (fonts, path) = with_file("typographic");
         let last = fonts.database().faces().last().map(|face| face.id);
         for name in ["Open", "Open Light"] {
             assert_eq!(find_font(&fonts, name, 400, false).ok(), last, "{name}");

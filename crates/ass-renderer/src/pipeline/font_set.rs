@@ -25,6 +25,8 @@ pub struct FontSet {
     database: Arc<FontDatabase>,
     names: Arc<OnceLock<NameIndex>>,
     found: Arc<FoundFaces>,
+    /// The set this one is made of. Its fonts are the last ones here.
+    base: Option<Arc<FontSet>>,
     id: u64,
 }
 
@@ -35,6 +37,7 @@ impl FontSet {
             database: Arc::new(database),
             names: Arc::default(),
             found: Arc::default(),
+            base: None,
             id: new_id(),
         }
     }
@@ -49,6 +52,7 @@ impl FontSet {
             database: Arc::default(),
             names: Arc::default(),
             found: Arc::default(),
+            base: None,
             id: SYSTEM_ID,
         };
         SYSTEM.get_or_init(fonts).clone()
@@ -68,7 +72,10 @@ impl FontSet {
         for face in self.database.faces() {
             database.push_face_info(face.clone());
         }
-        Self::new(database)
+        Self {
+            base: Some(Arc::new(self.clone())),
+            ..Self::new(database)
+        }
     }
 
     /// The fonts.
@@ -82,12 +89,16 @@ impl FontSet {
         self.id = new_id();
         self.names = Arc::default();
         self.found = Arc::default();
+        self.base = None;
         Arc::make_mut(&mut self.database)
     }
 
     /// The names of the fonts, which are read the first time they are needed.
     pub(crate) fn names(&self) -> &NameIndex {
-        self.names.get_or_init(|| NameIndex::of(&self.database))
+        self.names.get_or_init(|| match &self.base {
+            Some(base) => NameIndex::ending_with(&self.database, &base.database, base.names()),
+            None => NameIndex::of(&self.database),
+        })
     }
 
     /// The fonts that were looked up in this set so far.
