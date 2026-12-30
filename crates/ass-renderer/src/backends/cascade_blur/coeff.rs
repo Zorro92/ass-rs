@@ -143,3 +143,33 @@ pub(super) fn find_best_method(r2: f64) -> Method {
         coeff,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{find_best_method, Method};
+
+    /// What libass's `find_best_method` chooses for some variances: each
+    /// radius, and 0.5, where the way to choose changes.
+    #[test]
+    fn methods_are_the_ones_libass_chooses() {
+        let chosen = [
+            (0.2, 0, 4, [6375, 45, 0, 0, 0, 0, 0, 0]),
+            (0.5, 0, 4, [13601, 676, 4, 0, 0, 0, 0, 0]),
+            (1.5, 0, 4, [15297, 5628, 1064, 104, 0, 0, 0, 0]),
+            (4.0, 0, 6, [11542, 7934, 4249, 1774, 580, 150, 0, 0]),
+            (5.5, 0, 8, [10181, 7751, 4920, 2604, 1150, 424, 131, 34]),
+            (11.0, 1, 4, [14137, 7034, 2085, 502, 0, 0, 0, 0]),
+            (100.0, 2, 7, [10232, 7726, 4948, 2539, 1200, 349, 192, 0]),
+            (1_000.0, 4, 5, [12764, 7680, 3549, 1003, 350, 0, 0, 0]),
+            (20_000.0, 6, 6, [11441, 7980, 4211, 1873, 521, 219, 0, 0]),
+        ];
+        for (variance, level, radius, coeff) in chosen {
+            let expected = Method {
+                level,
+                radius,
+                coeff,
+            };
+            assert_eq!(find_best_method(variance), expected, "{variance}");
+        }
+    }
+}
