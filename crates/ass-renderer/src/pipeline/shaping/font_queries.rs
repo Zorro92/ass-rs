@@ -2,33 +2,31 @@
 //! libass, the answers are not the font's own numbers but what `FreeType` makes
 //! of its glyphs at the shaping size, in 64ths of a pixel.
 
-use core::cell::RefCell;
-
-use ahash::AHashMap;
 use harfrust::{FontFuncs, GlyphExtents, GlyphId, NominalGlyphs, ShaperFont};
 
 use super::charmap::Charmap;
 use super::sized_face::SizedFace;
+use super::turned_glyphs::Turns;
 use super::vertical::turns;
 
 /// The answers for the text of a run in one face.
 pub(super) struct FontQueries<'a> {
     face: &'a SizedFace<'a>,
     charmap: Charmap<'a>,
-    /// Which glyphs of an `@` font are turned, and so advance by their height.
-    /// That is settled when a glyph is first asked for: it is turned if this is
-    /// for a character that is. A glyph that a rule of the font brings in
-    /// isn't, such as that of a letter which HarfBuzz takes apart before.
-    turned: Option<RefCell<AHashMap<GlyphId, bool>>>,
+    /// Which glyphs of an `@` font are turned: those that are first asked for a
+    /// character that is. A glyph that a rule of the font brings in isn't, such as
+    /// that of a letter which HarfBuzz takes apart before.
+    turns: Option<&'a Turns>,
 }
 
 impl<'a> FontQueries<'a> {
-    /// Answers for `face`, which is one of an `@` font if `vertical`.
-    pub(super) fn new(face: &'a SizedFace<'a>, vertical: bool) -> Self {
+    /// Answers for `face`, whose glyphs `turns` tells about if it is one of an `@`
+    /// font.
+    pub(super) fn new(face: &'a SizedFace<'a>, turns: Option<&'a Turns>) -> Self {
         Self {
             face,
             charmap: Charmap::of(&face.ttf),
-            turned: vertical.then(RefCell::default),
+            turns,
         }
     }
 
@@ -39,13 +37,10 @@ impl<'a> FontQueries<'a> {
         Some(glyph)
     }
 
-    /// Whether `glyph` is turned, which `by_default` says if it wasn't asked for
-    /// before.
-    fn is_turned(&self, glyph: GlyphId, by_default: bool) -> bool {
-        self.turned.as_ref().is_some_and(|turned| {
-            let mut turned = turned.borrow_mut();
-            *turned.entry(glyph).or_insert(by_default)
-        })
+    /// Whether `glyph` is turned, which `now` says if it wasn't asked for before.
+    fn is_turned(&self, glyph: GlyphId, now: bool) -> bool {
+        let glyph = (self.face.id, self.face.size.is_of_font(), glyph);
+        self.turns.is_some_and(|turns| turns.settle(glyph, now))
     }
 }
 

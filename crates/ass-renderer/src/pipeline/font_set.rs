@@ -14,7 +14,7 @@ use super::platform_fonts::PlatformFonts;
 use super::shaping::{
     added_faces::AddedFaces, face_names::NameIndex, faces::FontFiles, fallback::system_family,
     font_file::add_font_file, font_select::FoundFaces, hinter::Hinters, shaped_texts::ShapedTexts,
-    shaping_fonts::ShapingFonts, with_aliases,
+    shaping_fonts::ShapingFonts, turned_glyphs::TurnedGlyphs, with_aliases,
 };
 
 /// Id of the installed fonts, which every renderer shares.
@@ -35,6 +35,7 @@ pub struct FontSet {
     hinters: Arc<Hinters>,
     shaping_fonts: Arc<ShapingFonts>,
     shaped: Arc<ShapedTexts>,
+    turned: Arc<TurnedGlyphs>,
     /// The set this one is made of. Its fonts are the last ones here.
     base: Option<Arc<FontSet>>,
     /// What picks fonts for those that a script asks for in vain.
@@ -54,6 +55,7 @@ impl FontSet {
             hinters: Arc::default(),
             shaping_fonts: Arc::default(),
             shaped: Arc::default(),
+            turned: Arc::default(),
             base: None,
             platform: None,
             id: new_id(),
@@ -76,6 +78,7 @@ impl FontSet {
             hinters: Arc::default(),
             shaping_fonts: Arc::default(),
             shaped: Arc::default(),
+            turned: Arc::default(),
             base: None,
             platform: None,
             id: SYSTEM_ID,
@@ -86,6 +89,7 @@ impl FontSet {
             hinters: Arc::default(),
             shaping_fonts: Arc::default(),
             shaped: Arc::default(),
+            turned: Arc::default(),
             ..SYSTEM.get_or_init(fonts).clone()
         }
     }
@@ -120,6 +124,7 @@ impl FontSet {
             found: Arc::default(),
             added: Arc::default(),
             shaped: Arc::default(),
+            turned: Arc::default(),
             platform: Some(Arc::new(platform)),
             id: new_id(),
             ..self.clone()
@@ -155,6 +160,7 @@ impl FontSet {
         self.hinters = Arc::default();
         self.shaping_fonts = Arc::default();
         self.shaped = Arc::default();
+        self.turned = Arc::default();
         self.base = None;
         Arc::make_mut(&mut self.database)
     }
@@ -195,6 +201,11 @@ impl FontSet {
     /// The texts that were shaped with these fonts last.
     pub(crate) fn shaped(&self) -> &ShapedTexts {
         &self.shaped
+    }
+
+    /// The glyphs of `@` fonts that text needed so far.
+    pub(crate) fn turned(&self) -> &TurnedGlyphs {
+        &self.turned
     }
 
     /// A number that sets with different fonts never share.

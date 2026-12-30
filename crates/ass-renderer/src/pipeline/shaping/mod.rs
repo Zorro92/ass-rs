@@ -55,6 +55,7 @@ pub(crate) mod test_font;
 mod test_variations;
 mod text_flow;
 mod text_lines;
+pub(crate) mod turned_glyphs;
 mod vertical;
 
 pub(crate) use aliases::with_aliases;

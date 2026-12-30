@@ -22,6 +22,7 @@ use super::joiners::joiners_around;
 use super::script_language::run_language;
 use super::shaping_fonts::StyledFont;
 use super::text_flow::PieceFlow;
+use super::turned_glyphs::Turns;
 use super::vertical::{turns, vertical_advance};
 use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle, TextLines};
 
@@ -29,8 +30,8 @@ use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle, Tex
 pub(super) struct RunFeatures<'a> {
     /// The font features to turn on or off.
     pub(super) features: Vec<Feature>,
-    /// Whether the font is an `@` font, whose glyphs are turned.
-    pub(super) vertical: bool,
+    /// Which glyphs of the font are turned, if it is an `@` font.
+    pub(super) turns: Option<Arc<Turns>>,
     /// The language that the script's header names.
     pub(super) language: Option<[u8; 2]>,
     /// The place of the text, if it is a piece of a longer one.
@@ -219,7 +220,7 @@ impl<'a> SizedFace<'a> {
         buffer.set_direction(piece.direction);
         buffer.set_script(piece.script);
         buffer.set_language(run_language(with.language, piece.script));
-        let queries = FontQueries::new(self, with.vertical);
+        let queries = FontQueries::new(self, with.turns.as_deref());
         let em = i32::try_from(self.advances.em()).unwrap_or(i32::MAX);
         let font = ShaperFont::new(&self.font.rules)
             .with_scale(em)
@@ -267,7 +268,7 @@ mod tests {
         let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
         let with = RunFeatures {
             features: Vec::new(),
-            vertical: false,
+            turns: None,
             language: None,
             piece: None,
         };

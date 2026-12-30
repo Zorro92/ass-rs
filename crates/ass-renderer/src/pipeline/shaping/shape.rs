@@ -138,7 +138,7 @@ pub(super) fn shape_run(
 
     let with = RunFeatures {
         features: style.features(vertical),
-        vertical,
+        turns: vertical.then(|| fonts.turned().of((font_family.into(), weight, italic))),
         language: style.language,
         piece,
     };
