@@ -18,13 +18,13 @@ categories = ["multimedia::video", "graphics", "rendering"]
 ass-core = { path = "../ass-core", version = "0.1.2" }
 
 # Text shaping and rendering
-rustybuzz = "0.11"
+rustybuzz = "0.20"
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
 unicode-script = "0.5"
 encoding_rs = { version = "0.8.35", optional = true }
 tiny-skia = "0.11"
-fontdb = "0.16"
-ttf-parser = "0.20"
+fontdb = "0.23"
+ttf-parser = "0.25"
 
 # Safe SIMD (no unsafe in our code) for the A8 compositor, gated behind `simd`.
 wide = { version = "0.7", optional = true }
