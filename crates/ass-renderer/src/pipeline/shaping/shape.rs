@@ -136,7 +136,7 @@ pub(super) fn shape_run(
         .collect::<Result<Vec<_>, _>>()?;
 
     let with = RunFeatures {
-        features: style.features(vertical, is_apart),
+        features: style.features(vertical),
         vertical,
         language: style.language,
         piece,

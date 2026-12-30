@@ -50,12 +50,11 @@ impl Default for ShapeStyle {
 
 impl ShapeStyle {
     /// The font features to shape with, including the vertical forms of an
-    /// `@` font when `vertical`. Characters that are shaped `apart` have no
-    /// kerning.
-    pub(super) fn features(self, vertical: bool, apart: bool) -> Vec<Feature> {
+    /// `@` font when `vertical`.
+    pub(super) fn features(self, vertical: bool) -> Vec<Feature> {
         let feature = |tag, on| Feature::new(Tag::new(tag), u32::from(on), ..);
         let mut features = Vec::with_capacity(5);
-        if !self.kerning || apart {
+        if !self.kerning {
             features.push(feature(b"kern", false));
         }
         if self.spaced {
@@ -75,7 +74,7 @@ mod tests {
     /// Tags and values of the features `style` shapes with.
     fn features(style: ShapeStyle, vertical: bool) -> Vec<(String, u32)> {
         style
-            .features(vertical, style.spaced)
+            .features(vertical)
             .iter()
             .map(|feature| (feature.tag.to_string(), feature.value))
             .collect()
@@ -95,17 +94,16 @@ mod tests {
         assert_eq!(features(style, false), on_off(&[]));
     }
 
+    /// Its characters are shaped alone, but one can have several glyphs, which are
+    /// kerned.
     #[test]
-    fn spaced_text_has_no_kerning_or_ligatures() {
+    fn spaced_text_has_no_ligatures() {
         let style = ShapeStyle {
             kerning: true,
             spaced: true,
             ..ShapeStyle::default()
         };
-        assert_eq!(
-            features(style, false),
-            on_off(&[("kern", 0), ("liga", 0), ("clig", 0)])
-        );
+        assert_eq!(features(style, false), on_off(&[("liga", 0), ("clig", 0)]));
     }
 
     #[test]
