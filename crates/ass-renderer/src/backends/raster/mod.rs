@@ -7,6 +7,7 @@ mod segment;
 mod tree;
 
 use super::coverage::PixelArea;
+use super::whole_path::{Part, Place, WholePath};
 use curves::{point, Point};
 pub(crate) use grid::{has_mask, Grid};
 use segment::Segment;
@@ -31,6 +32,42 @@ impl Rasterizer {
         }
     }
 
+    /// The edges of `path`, which is in 64ths of a pixel, with each of its
+    /// contours closed.
+    pub(crate) fn of(path: &WholePath) -> Self {
+        let mut raster = Self::default();
+        let at = |(x, y): Place| (i64::from(x), i64::from(y));
+        let mut start = (0, 0);
+        let mut pen = start;
+        for part in path.parts() {
+            pen = match part {
+                Part::MoveTo(to) => {
+                    raster.edge(pen, start);
+                    start = at(to);
+                    start
+                }
+                Part::LineTo(to) => {
+                    raster.edge(pen, at(to));
+                    at(to)
+                }
+                Part::QuadTo(a, to) => {
+                    raster.quad_curve([pen, at(a), at(to)]);
+                    at(to)
+                }
+                Part::CubicTo(a, b, to) => {
+                    raster.cubic_curve([pen, at(a), at(b), at(to)]);
+                    at(to)
+                }
+                Part::Close => {
+                    raster.edge(pen, start);
+                    start
+                }
+            };
+        }
+        raster.edge(pen, start);
+        raster
+    }
+
     fn edge(&mut self, start: Point, end: Point) {
         if let Some(line) = Segment::new(start, end) {
             self.lines.push(line);
@@ -44,7 +81,10 @@ impl Rasterizer {
 
     /// Add a quadratic Bézier as the lines that libass draws it with.
     pub fn quad(&mut self, x0: f32, y0: f32, cx: f32, cy: f32, x1: f32, y1: f32) {
-        let curve = [(x0, y0), (cx, cy), (x1, y1)].map(point);
+        self.quad_curve([(x0, y0), (cx, cy), (x1, y1)].map(point));
+    }
+
+    fn quad_curve(&mut self, curve: [Point; 3]) {
         let mut pen = curve[0];
         curves::split_quad(curve, &mut |to| {
             self.edge(pen, to);
@@ -69,7 +109,10 @@ impl Rasterizer {
         x1: f32,
         y1: f32,
     ) {
-        let curve = [(x0, y0), (c1x, c1y), (c2x, c2y), (x1, y1)].map(point);
+        self.cubic_curve([(x0, y0), (c1x, c1y), (c2x, c2y), (x1, y1)].map(point));
+    }
+
+    fn cubic_curve(&mut self, curve: [Point; 4]) {
         let mut pen = curve[0];
         curves::split_cubic(curve, &mut |to| {
             self.edge(pen, to);

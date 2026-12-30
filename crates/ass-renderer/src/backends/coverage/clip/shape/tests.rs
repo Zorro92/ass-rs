@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tiny_skia::{PathBuilder, Rect};
 
 use super::{CoverageTile, RenderBitmap, ShapeMask};
+use crate::backends::whole_path::WholePath;
 
 /// The mask of the rectangle `x0..x1`, `y0..y1` in a 10 by 10 frame.
 fn rectangle(x0: f32, y0: f32, x1: f32, y1: f32) -> ShapeMask {
@@ -13,7 +14,7 @@ fn rectangle(x0: f32, y0: f32, x1: f32, y1: f32) -> ShapeMask {
     let rows = ((y0 as i32).max(0), (y1.ceil() as i32).min(10));
     let area = (columns.0, rows.0, columns.1, rows.1);
     ShapeMask::new(CoverageTile::rasterize_pair(
-        &PathBuilder::from_rect(rect),
+        &WholePath::of(&PathBuilder::from_rect(rect), 64.0),
         None,
         Some(area),
     ))

@@ -20,9 +20,8 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use tiny_skia::Path;
-
-use crate::backends::stroker::{MAX_PLACE, PRECISION};
+use crate::backends::stroker::PRECISION;
+use crate::backends::whole_path::{WholePath, MAX_PLACE};
 use crate::pipeline::outline::UNITS;
 
 use super::glyph_mask::BorderSteps;
@@ -55,12 +54,9 @@ pub(super) struct Extent {
 
 impl Extent {
     /// The box around `outlines`, or `None` without an outline.
-    pub(super) fn of<'a>(outlines: impl IntoIterator<Item = &'a Path>) -> Option<Self> {
-        let sides = |outline: &Path| {
-            let bounds = outline.bounds();
-            [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()].map(f64::from)
-        };
-        let [left, top, right, bottom] = outlines.into_iter().map(sides).reduce(|a, b| {
+    pub(super) fn of<'a>(outlines: impl IntoIterator<Item = &'a WholePath>) -> Option<Self> {
+        let boxes = outlines.into_iter().filter_map(WholePath::bounds);
+        let around = boxes.reduce(|a, b| {
             [
                 a[0].min(b[0]),
                 a[1].min(b[1]),
@@ -68,6 +64,7 @@ impl Extent {
                 a[3].max(b[3]),
             ]
         })?;
+        let [left, top, right, bottom] = around.map(f64::from);
         Some(Self {
             middle: ((left + right) / 2.0, (top + bottom) / 2.0),
             half: ((right - left) / 2.0, (bottom - top) / 2.0),

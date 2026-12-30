@@ -1,31 +1,23 @@
 //! Tests of the steps that a glyph's size and shape change in.
 
-use tiny_skia::{Path, PathBuilder, Rect};
-
 use super::{power_above, whole_steps, Extent, GlyphMap, Matrix};
+use crate::backends::whole_path::WholePath;
 
 /// The map of an outline that is drawn `scale` times as large.
 fn size(scale: f64) -> Matrix {
     Matrix([[scale, 0.0, 0.0], [0.0, scale, 0.0], [0.0, 0.0, 1.0]])
 }
 
-fn rect(width: f32, height: f32) -> Path {
-    let rect = Rect::from_xywh(0.0, 0.0, width, height).expect("rect");
-    PathBuilder::from_rect(rect)
-}
-
 /// What `matrix` makes of `path`, from its middle.
-fn drawn(matrix: Matrix, path: &Path) -> Option<Path> {
+fn drawn(matrix: Matrix, path: &WholePath) -> Option<WholePath> {
     let extent = Extent::of([path])?;
     let steps = GlyphMap::new(&matrix, extent)?.steps()?;
     steps.projection(extent, (0, 0)).outline(path)
 }
 
-/// The edges of what `matrix` makes of a rectangle, from its middle.
-fn edges(matrix: Matrix, (width, height): (f32, f32)) -> Option<[f32; 4]> {
-    let path = rect(width, height);
-    let bounds = drawn(matrix, &path)?.bounds();
-    Some([bounds.left(), bounds.top(), bounds.right(), bounds.bottom()])
+/// The edges of what `matrix` makes of a rectangle, in 64ths from its middle.
+fn edges(matrix: Matrix, (width, height): (i32, i32)) -> Option<[i32; 4]> {
+    drawn(matrix, &WholePath::rect(width, height))?.bounds()
 }
 
 /// The stem of Liberation Sans's "i" at `\fs56`: its box is 19.37 steps
@@ -33,23 +25,23 @@ fn edges(matrix: Matrix, (width, height): (f32, f32)) -> Option<[f32; 4]> {
 #[test]
 fn edges_are_at_whole_steps_of_the_box() {
     let at_56 = size(56.0 / 256.0);
-    let [left, _, right, _] = edges(at_56, (1289.0, 10627.0)).expect("edges");
-    assert_eq!((left, right), (-138.0 / 64.0, 138.0 / 64.0));
-    let exact = edges(size(1.0), (640.0, 512.0)).expect("edges");
-    assert_eq!(exact, [-5.0, -4.0, 5.0, 4.0]);
+    let [left, _, right, _] = edges(at_56, (1289, 10_627)).expect("edges");
+    assert_eq!((left, right), (-138, 138));
+    let exact = edges(size(1.0), (640, 512)).expect("edges");
+    assert_eq!(exact, [-320, -256, 320, 256]);
 }
 
 #[test]
 fn a_half_goes_to_the_even_step() {
-    let [left, ..] = edges(size(1.0), (520.0, 512.0)).expect("edges");
-    assert_eq!(left, -257.0 / 64.0, "40.5 steps become 40");
+    let [left, ..] = edges(size(1.0), (520, 512)).expect("edges");
+    assert_eq!(left, -257, "40.5 steps become 40");
 }
 
 #[test]
 fn only_glyphs_of_some_size_in_front_of_the_camera_are_drawn() {
-    let right = |scale| Some(edges(size(scale), (640.0, 640.0))?[2]);
+    let right = |scale| Some(edges(size(scale), (640, 640))?[2]);
     assert!(
-        right(0.0105) > Some(0.0) && right(0.0103) == Some(0.0),
+        right(0.0105) > Some(0) && right(0.0103) == Some(0),
         "half a step"
     );
     assert!(
@@ -57,7 +49,7 @@ fn only_glyphs_of_some_size_in_front_of_the_camera_are_drawn() {
         "125,000 pixels"
     );
     let behind = Matrix([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]);
-    assert!(edges(behind, (640.0, 640.0)).is_none());
+    assert!(edges(behind, (640, 640)).is_none());
 }
 
 /// The right end is behind the camera, where an edge counts as 16 times
@@ -65,31 +57,27 @@ fn only_glyphs_of_some_size_in_front_of_the_camera_are_drawn() {
 #[test]
 fn what_is_close_to_the_camera_is_cut_off() {
     let steep = Matrix([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-0.2 / 64.0, 0.0, 3.0]]);
-    let [left, _, right, _] = edges(steep, (1280.0, 640.0)).expect("edges");
-    assert!(left < 0.0 && right > 10.0, "{left} to {right}");
-    assert!(right.is_finite());
+    let [left, _, right, _] = edges(steep, (1280, 640)).expect("edges");
+    assert!(left < 0 && right > 640, "{left} to {right}");
 }
 
 #[test]
 fn a_tilted_glyph_is_close_to_where_it_belongs() {
     let tilt = Matrix([[0.9, 0.1, 0.0], [-0.1, 1.1, 0.0], [3e-5, -2e-5, 1.0]]);
-    let path = rect(2560.0, 1920.0);
+    let path = WholePath::rect(2560, 1920);
     let map = GlyphMap::new(&tilt, Extent::of([&path]).expect("box")).expect("map");
     let drawn = drawn(tilt, &path).expect("outline");
     let middle = tilt.apply((1280.0, 960.0));
     let place = map.place((0.0, 0.0)).expect("place");
     let rest = map.rest(place);
     assert!((f64::from(place.0) + rest.0 - middle[0] / middle[2] / 8.0).abs() < 1e-9);
-    for (point, seen) in path.points().iter().zip(drawn.points()) {
-        let [x, y, depth] = tilt.apply((f64::from(point.x), f64::from(point.y)));
+    for (&point, &seen) in path.points().iter().zip(drawn.points()) {
+        let [x, y, depth] = tilt.apply((point.0.into(), point.1.into()));
         let want = (
             x / depth - middle[0] / middle[2],
             y / depth - middle[1] / middle[2],
         );
-        let off = (
-            f64::from(seen.x) * 64.0 - want.0,
-            f64::from(seen.y) * 64.0 - want.1,
-        );
+        let off = (f64::from(seen.0) - want.0, f64::from(seen.1) - want.1);
         assert!(off.0.abs() + off.1.abs() < 16.0, "{point:?} is {off:?} off");
     }
 }
@@ -118,7 +106,7 @@ fn halves_go_to_the_even_step_and_large_numbers_nowhere() {
 fn borders_grow_in_steps_that_suit_the_size() {
     let steps = |scale: f64, width: f64| {
         let map = Matrix([[scale, 0.0, 0.0], [0.0, 0.125, 0.0], [0.0, 0.0, 1.0]]);
-        let extent = Extent::of([&rect(640.0, 640.0)]).expect("box");
+        let extent = Extent::of([&WholePath::rect(640, 640)]).expect("box");
         let map = GlyphMap::new(&map, extent).expect("map");
         map.border_steps((width, width))
     };

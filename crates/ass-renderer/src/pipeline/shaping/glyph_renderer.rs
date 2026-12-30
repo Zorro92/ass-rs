@@ -151,9 +151,10 @@ mod tests {
             let glyph = &shaped.glyphs[0];
             let outline = renderer.outline(glyph, &fonts, TextLines::default());
             let outline = outline.expect("render").expect("ink");
-            outline.path().bounds().width()
+            let [left, _, right, _] = outline.whole().bounds().expect("bounds");
+            right - left
         };
-        assert!(width(20.0.into()) > 2.0 * width(GlyphSize::scaled(0.0, (1.0, 1.0))));
+        assert!(width(20.0.into()) > 2 * width(GlyphSize::scaled(0.0, (1.0, 1.0))));
     }
 
     #[test]

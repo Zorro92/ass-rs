@@ -32,9 +32,7 @@ mod side;
 mod tests;
 mod vector;
 
-use tiny_skia::{Path, PathSegment, Point};
-
-pub(crate) use side::MAX_PLACE;
+use super::whole_path::{self, Part, WholePath, MAX_PLACE};
 use side::{Segment, Side};
 use vector::{Place, Vector, Way};
 
@@ -88,37 +86,36 @@ struct Stroker {
 /// `powers` of two across and down first. The border is `steps` times
 /// [`PRECISION`] units of the outlines wide.
 pub(crate) fn border_outlines(
-    path: &Path,
+    path: &WholePath,
     powers: (i32, i32),
     steps: (i32, i32),
-) -> [Option<Path>; 2] {
+) -> [Option<WholePath>; 2] {
     let factors = (2.0_f64.powi(powers.0), 2.0_f64.powi(powers.1));
-    let bounds = path.bounds();
-    let is_far = |from: f32, to: f32, factor: f64| {
-        f64::from(from.abs().max(to.abs())) * factor > f64::from(MAX_PLACE)
+    let is_far = |[left, top, right, bottom]: [i32; 4]| {
+        let across = f64::from(left.abs().max(right.abs())) * factors.0;
+        let down = f64::from(top.abs().max(bottom.abs())) * factors.1;
+        across.max(down) > f64::from(MAX_PLACE)
     };
-    if is_far(bounds.left(), bounds.right(), factors.0)
-        || is_far(bounds.top(), bounds.bottom(), factors.1)
-    {
+    if path.bounds().map_or(true, is_far) {
         return [None, None];
     }
-    let along = |place: f32, factor: f64| (f64::from(place) * factor).floor() as i32;
-    let at = |point: Point| Place::new(along(point.x, factors.0), along(point.y, factors.1));
+    let along = |place: i32, factor: f64| (f64::from(place) * factor).floor() as i32;
+    let at = |(x, y): whole_path::Place| Place::new(along(x, factors.0), along(y, factors.1));
 
     let mut stroker = Stroker::new(steps);
     let mut is_open = false;
-    for segment in path.segments() {
+    for part in path.parts() {
         let was_open = is_open;
-        is_open = !matches!(segment, PathSegment::MoveTo(_) | PathSegment::Close);
+        is_open = !matches!(part, Part::MoveTo(_) | Part::Close);
         if was_open && !is_open {
             stroker.close_contour();
         }
-        match segment {
-            PathSegment::MoveTo(to) => stroker.last_point = at(to),
-            PathSegment::LineTo(to) => stroker.add_line(at(to), BOTH),
-            PathSegment::QuadTo(control, to) => stroker.add_quadratic(at(control), at(to), BOTH),
-            PathSegment::CubicTo(a, b, to) => stroker.add_cubic([at(a), at(b)], at(to), BOTH),
-            PathSegment::Close => {}
+        match part {
+            Part::MoveTo(to) => stroker.last_point = at(to),
+            Part::LineTo(to) => stroker.add_line(at(to), BOTH),
+            Part::QuadTo(control, to) => stroker.add_quadratic(at(control), at(to), BOTH),
+            Part::CubicTo(a, b, to) => stroker.add_cubic([at(a), at(b)], at(to), BOTH),
+            Part::Close => {}
         }
     }
     if is_open {

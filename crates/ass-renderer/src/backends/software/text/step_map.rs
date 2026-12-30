@@ -19,11 +19,8 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use tiny_skia::{Path, Point};
-
 use crate::backends::coverage::PixelArea;
-use crate::backends::geometry::map_points;
-use crate::backends::stroker::MAX_PLACE;
+use crate::backends::whole_path::{Place, WholePath, MAX_PLACE};
 
 use super::glyph_map::{Extent, MAX_CLOSER, STEP};
 use super::matrix::Matrix;
@@ -97,7 +94,7 @@ pub(super) struct Projection {
 impl Projection {
     /// Where a point of the outline is on the screen in whole 64ths of a pixel,
     /// or `None` when that is too far away.
-    fn place(&self, point: (f64, f64)) -> Option<(f64, f64)> {
+    fn place(&self, point: (f64, f64)) -> Option<Place> {
         let [mut x, mut y, depth] = self.matrix.apply(point);
         if self.is_tilted {
             let nearness = 1.0 / depth.max(LEAST_DEPTH);
@@ -105,15 +102,12 @@ impl Projection {
             y *= nearness;
         }
         let is_near = |place: f64| place.abs() < f64::from(MAX_PLACE);
-        (is_near(x) && is_near(y)).then(|| (x.round_ties_even(), y.round_ties_even()))
+        (is_near(x) && is_near(y)).then(|| (x.round_ties_even() as i32, y.round_ties_even() as i32))
     }
 
-    /// The `outline` on the screen in pixels.
-    pub(super) fn outline(&self, outline: &Path) -> Option<Path> {
-        map_points(outline, |point| {
-            let (x, y) = self.place((point.x.into(), point.y.into()))?;
-            Some(Point::from_xy((x / 64.0) as f32, (y / 64.0) as f32))
-        })
+    /// The `outline` on the screen in 64ths of a pixel.
+    pub(super) fn outline(&self, outline: &WholePath) -> Option<WholePath> {
+        outline.map(|(x, y)| self.place((x.into(), y.into())))
     }
 
     /// The pixels that the box takes with its room, or none when a part of it is
@@ -128,12 +122,11 @@ impl Projection {
             .into_iter()
             .flatten()
             .fold((0, 0, 0, 0), |area, (x, y)| {
-                let (x, y) = (x / 64.0, y / 64.0);
                 (
-                    area.0.min(x.floor() as i32),
-                    area.1.min(y.floor() as i32),
-                    area.2.max(x.ceil() as i32),
-                    area.3.max(y.ceil() as i32),
+                    area.0.min(x >> 6),
+                    area.1.min(y >> 6),
+                    area.2.max((x + 63) >> 6),
+                    area.3.max((y + 63) >> 6),
                 )
             })
     }
@@ -141,14 +134,11 @@ impl Projection {
 
 #[cfg(test)]
 mod tests {
-    use tiny_skia::{PathBuilder, Rect};
-
-    use super::{Extent, StepMap};
+    use super::{Extent, StepMap, WholePath};
 
     /// The box of an outline, 640 units with its room and 320 without.
     fn extent() -> Extent {
-        let rect = Rect::from_xywh(0.0, 0.0, 512.0, 192.0).expect("rect");
-        Extent::of([&PathBuilder::from_rect(rect)]).expect("extent")
+        Extent::of([&WholePath::rect(512, 192)]).expect("extent")
     }
 
     #[test]

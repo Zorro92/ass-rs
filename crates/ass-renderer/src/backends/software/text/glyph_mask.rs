@@ -6,10 +6,9 @@
 
 use std::sync::Arc;
 
-use tiny_skia::Path;
-
 use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
 use crate::backends::stroker::border_outlines;
+use crate::backends::whole_path::WholePath;
 use crate::pipeline::outline::SourceOutline;
 use crate::utils::LimitedCache;
 
@@ -30,7 +29,7 @@ pub(super) type BorderSteps = ((i32, i32), (i32, i32));
 type BorderKey = (u64, BorderSteps);
 
 /// The outlines of the two sides of a border.
-type Sides = [Option<Path>; 2];
+type Sides = [Option<WholePath>; 2];
 
 /// The masks and the borders made last.
 pub(super) struct GlyphMasks {
@@ -63,8 +62,9 @@ impl Outlines {
     ) -> Self {
         let key = (outline.id(), steps);
         let sides = kept.borders.get(&key).unwrap_or_else(|| {
-            let sides = Arc::new(border_outlines(outline.path(), steps.0, steps.1));
-            let points = sides.iter().flatten().map(Path::len).sum::<usize>();
+            let sides = Arc::new(border_outlines(outline.whole(), steps.0, steps.1));
+            let points = sides.iter().flatten().map(|side| side.points().len());
+            let points = points.sum::<usize>();
             let size = size_of_val(&key) + size_of_val(&*sides) + points * POINT_BYTES;
             kept.borders.store(key, Arc::clone(&sides), size);
             sides
@@ -72,9 +72,9 @@ impl Outlines {
         Self::Border(key, sides)
     }
 
-    fn paths(&self) -> impl Iterator<Item = &Path> {
+    fn paths(&self) -> impl Iterator<Item = &WholePath> {
         let paths = match self {
-            Self::Glyph(outline) => [Some(outline.path()), None],
+            Self::Glyph(outline) => [Some(outline.whole()), None],
             Self::Border(_, sides) => [sides[0].as_ref(), sides[1].as_ref()],
         };
         paths.into_iter().flatten()
@@ -170,8 +170,8 @@ impl GlyphShape {
         Some((tile, left + x, top + y))
     }
 
-    /// The outlines on the screen from the pixel of the middle.
-    pub(super) fn drawn(&self) -> impl Iterator<Item = Path> + '_ {
+    /// The outlines on the screen in 64ths from the pixel of the middle.
+    pub(super) fn drawn(&self) -> impl Iterator<Item = WholePath> + '_ {
         let projection = self.map.projection(self.extent, self.part);
         let sides = self.outlines.paths();
         sides.filter_map(move |side| projection.outline(side))

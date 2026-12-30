@@ -12,7 +12,8 @@ use crate::pipeline::outline::SourceOutline;
 
 fn segments(commands: &str) -> Vec<PathSegment> {
     let outline = outline(commands).expect("an outline");
-    outline.path().segments().collect()
+    let path = outline.path().expect("a path");
+    path.segments().collect()
 }
 
 fn outline(commands: &str) -> Option<Arc<SourceOutline>> {

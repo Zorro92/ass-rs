@@ -85,7 +85,7 @@ mod tests {
 
     /// The edges of the outline of `ch` at a font size of 0 in the font that
     /// `db` has for `family`.
-    fn edges(db: Database, family: &str, ch: char, lines: TextLines) -> [f32; 4] {
+    fn edges(db: Database, family: &str, ch: char, lines: TextLines) -> [i32; 4] {
         let fonts = FontSet::new(db);
         let size = GlyphSize::scaled(0.0, (1.0, 1.0));
         let shaped = shape_text(&ch.to_string(), family, size, &fonts).expect("shape");
@@ -93,8 +93,8 @@ mod tests {
         let face = LoadedFace::load(&fonts, glyph.font_id).expect("load");
         let font = face.shaping_font(&fonts).expect("font");
         let outline = source_outline(glyph, &face.ttf().expect("face"), &font, lines);
-        let bounds = outline.expect("outline").path().bounds();
-        [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()]
+        let bounds = outline.expect("outline").whole().bounds();
+        bounds.expect("bounds")
     }
 
     /// A font with a box from (10, 0) to (110, 500) for two characters. Its
@@ -114,14 +114,14 @@ mod tests {
     #[test]
     fn outlines_are_in_font_units_at_a_size_of_zero() {
         let edges = edges(boxes(), "Box", 'A', TextLines::default());
-        assert_eq!(edges, [10.0, -500.0, 110.0, 0.0]);
+        assert_eq!(edges, [10, -500, 110, 0]);
     }
 
     /// They would be moved by the descender otherwise.
     #[test]
     fn glyphs_turn_about_the_baseline_at_a_size_of_zero() {
         let edges = edges(boxes(), "@Box", '中', TextLines::default());
-        assert_eq!(edges, [200.0 - 500.0, -110.0, 200.0, -10.0]);
+        assert_eq!(edges, [200 - 500, -110, 200, -10]);
     }
 
     #[test]
@@ -134,7 +134,7 @@ mod tests {
         };
         let plain = edges(db.clone(), "Arial", 'H', TextLines::default());
         let [left, top, right, bottom] = edges(db, "Arial", 'H', lines);
-        assert_eq!([left, top, bottom], [0.0, plain[1], 0.0]);
+        assert_eq!([left, top, bottom], [0, plain[1], 0]);
         assert!(right > plain[2]);
     }
 }

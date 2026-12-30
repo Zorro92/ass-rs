@@ -14,9 +14,10 @@ use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use tiny_skia::{Path, PathSegment};
+use tiny_skia::Path;
 
 use crate::backends::raster::{has_mask, Grid, Rasterizer};
+use crate::backends::whole_path::WholePath;
 
 mod blend;
 pub(crate) mod clip;
@@ -100,17 +101,17 @@ impl CoverageTile {
     /// unrasterizable path.
     #[must_use]
     pub fn rasterize(path: &Path) -> Option<(Self, i32, i32)> {
-        Self::rasterize_pair(path, None, None)
+        Self::rasterize_pair(&WholePath::of(path, 64.0), None, None)
     }
 
     /// The pixels of libass's whole mask of `path`, or of a border whose other
     /// side is the `second` one. `None` for one that it does not make.
-    pub(crate) fn area(path: &Path, second: Option<&Path>) -> Option<PixelArea> {
-        Some(grid(&outline(path), second.map(outline).as_ref())?.tiles())
+    pub(crate) fn area(path: &WholePath, second: Option<&WholePath>) -> Option<PixelArea> {
+        Some(grid(&Rasterizer::of(path), second.map(Rasterizer::of).as_ref())?.tiles())
     }
 
-    /// Rasterize what either `path` or the `second` one covers, or the part of
-    /// it in the area `cut`.
+    /// Rasterize what either `path` or the `second` one covers, which are in 64ths
+    /// of a pixel, or the part of it in the area `cut`.
     ///
     /// A border has two independent windings on one grid. Both outlines
     /// determine the grid even if only one intersects the requested area.
@@ -118,12 +119,12 @@ impl CoverageTile {
     /// The tile ends at the outlines, unless there is something left of their
     /// lines in the rest of the last tile of libass's grid.
     pub(crate) fn rasterize_pair(
-        path: &Path,
-        second: Option<&Path>,
+        path: &WholePath,
+        second: Option<&WholePath>,
         cut: Option<PixelArea>,
     ) -> Option<ops::Positioned> {
-        let first = outline(path);
-        let second = second.map(outline);
+        let first = Rasterizer::of(path);
+        let second = second.map(Rasterizer::of);
         let grid = grid(&first, second.as_ref())?;
         let within_cut = |area: PixelArea| {
             let cut = cut.unwrap_or(area);
@@ -167,59 +168,24 @@ pub(crate) fn size((left, top, right, bottom): PixelArea) -> (i64, i64) {
     (length(left, right), length(top, bottom))
 }
 
-/// Close each contour in screen coordinates before clipping to a window.
-fn outline(path: &Path) -> Rasterizer {
-    let mut raster = Rasterizer::default();
-    let mut start = tiny_skia::Point::zero();
-    let mut cur = start;
-    for segment in path.segments() {
-        cur = match segment {
-            PathSegment::MoveTo(p) => {
-                raster.line(cur.x, cur.y, start.x, start.y);
-                start = p;
-                p
-            }
-            PathSegment::LineTo(p) => {
-                raster.line(cur.x, cur.y, p.x, p.y);
-                p
-            }
-            PathSegment::QuadTo(c, p) => {
-                raster.quad(cur.x, cur.y, c.x, c.y, p.x, p.y);
-                p
-            }
-            PathSegment::CubicTo(a, b, p) => {
-                raster.cubic(cur.x, cur.y, a.x, a.y, b.x, b.y, p.x, p.y);
-                p
-            }
-            PathSegment::Close => {
-                raster.line(cur.x, cur.y, start.x, start.y);
-                start
-            }
-        };
-    }
-    raster.line(cur.x, cur.y, start.x, start.y);
-    raster
-}
-
 #[cfg(test)]
 mod golden;
 
 #[cfg(test)]
 mod tests {
-    use super::{composite, Arc, CoverageTile};
+    use super::{composite, Arc, CoverageTile, WholePath};
 
     /// A window of a shape holds the same coverage as the whole tile, also
     /// where shallow and steep edges cross its sides.
     #[test]
     fn a_window_of_a_path_matches_the_whole_tile() {
-        let mut builder = tiny_skia::PathBuilder::new();
-        builder.move_to(-7.0, 9.5);
-        builder.line_to(33.0, 4.25);
-        builder.cubic_to(60.0, 20.0, 20.0, 30.0, 11.0, 38.0);
-        builder.line_to(2.0, -6.0);
-        builder.close();
-        let path = builder.finish().expect("path");
-        let (whole, x, y) = CoverageTile::rasterize(&path).expect("tile");
+        let mut path = WholePath::default();
+        path.move_to((-448, 608));
+        path.line_to((2112, 272));
+        path.cubic_to((3840, 1280), (1280, 1920), (704, 2432));
+        path.line_to((128, -384));
+        path.close();
+        let (whole, x, y) = CoverageTile::rasterize_pair(&path, None, None).expect("tile");
         let (window, ..) =
             CoverageTile::rasterize_pair(&path, None, Some((3, 2, 25, 20))).expect("tile");
         assert_eq!((window.width, window.height), (22, 18));
@@ -271,14 +237,9 @@ mod tests {
     /// this shape do not cancel out entirely in the pixel after its last one.
     #[test]
     fn a_tile_keeps_what_is_left_next_to_a_shape() {
-        let mut builder = tiny_skia::PathBuilder::new();
-        builder.move_to(-915.0 / 64.0, -1328.0 / 64.0);
-        for (x, y) in [(-525, 1044), (942, 1042), (942, 1327), (-915, 1328)] {
-            builder.line_to(x as f32 / 64.0, y as f32 / 64.0);
-        }
-        builder.close();
-        let path = builder.finish().expect("path");
-        let (tile, x, y) = CoverageTile::rasterize(&path).expect("tile");
+        let corners = [(-915, -1328), (-525, 1044), (942, 1042), (942, 1327)];
+        let path = WholePath::polygon(&[&corners[..], &[(-915, 1328)]].concat());
+        let (tile, x, y) = CoverageTile::rasterize_pair(&path, None, None).expect("tile");
         assert_eq!((x, y, tile.width, tile.height), (-15, -21, 32, 48));
         assert_eq!(tile.data[37 * 32 + 29..][..3], [130, 2, 2]);
     }

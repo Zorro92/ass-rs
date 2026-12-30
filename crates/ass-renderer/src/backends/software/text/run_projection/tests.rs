@@ -1,9 +1,10 @@
 //! Tests of the way of a run's glyphs to the screen.
 
-use tiny_skia::{PathBuilder, Point, Rect};
+use tiny_skia::Point;
 
 use super::{RunEffects, RunProjection};
 use crate::backends::software::text::glyph_map::{Extent, GlyphMap};
+use crate::backends::whole_path::WholePath;
 use crate::pipeline::outline::GlyphPlace;
 use crate::pipeline::{RunView, Shear, TextEffect};
 
@@ -135,8 +136,8 @@ fn the_last_digits_are_the_ones_of_libass() {
     };
     let aspect = (1280.0 / 720.0) / (720.0 / 480.0);
     let projection = RunProjection::new(&view, aspect, &RunEffects::with(&[]));
-    let letter = Rect::from_ltrb(365.0, -8786.0, 10_075.0, 72.0).expect("box");
-    let letter = Extent::of([&PathBuilder::from_rect(letter)]).expect("extent");
+    let letter = WholePath::polygon(&[(365, -8786), (10_075, 72)]);
+    let letter = Extent::of([&letter]).expect("extent");
     let map = GlyphMap::new(&projection.matrix(&place), letter).expect("map");
     assert_eq!(map.place((0.0, 0.0)), Some((3113, 5221)));
 }

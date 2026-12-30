@@ -17,7 +17,7 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use crate::backends::stroker::MAX_PLACE;
+use crate::backends::whole_path::MAX_PLACE;
 use crate::pipeline::outline::PlacedOutline;
 
 use super::placement::RunGlyph;
@@ -62,9 +62,9 @@ fn leftmost(glyph: &PlacedOutline, projection: &RunProjection) -> f64 {
     let furthest = f64::from(MAX_PLACE);
     let matrix = projection.matrix(&glyph.place);
     let outline = glyph.outline.iter();
-    let points = outline.flat_map(|outline| outline.path().points());
-    let columns = points.map(|point| {
-        let [x, _, depth] = matrix.apply((point.x.into(), point.y.into()));
+    let points = outline.flat_map(|outline| outline.whole().points());
+    let columns = points.map(|&(x, y)| {
+        let [x, _, depth] = matrix.apply((x.into(), y.into()));
         x / depth.max(LEAST_DEPTH)
     });
     columns

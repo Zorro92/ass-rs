@@ -33,6 +33,9 @@ pub mod software;
 #[cfg(feature = "software-backend")]
 mod stroker;
 
+#[cfg(feature = "software-backend")]
+pub(crate) mod whole_path;
+
 #[cfg(feature = "gpu")]
 pub mod gpu;
 
