@@ -15,10 +15,19 @@ use super::glyph_mask::GlyphShape;
 /// How many times the frame's pixels a mask may have to be kept whole.
 const MAX_FRAMES: i64 = 4;
 
+/// What large masks are cut to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Cut {
+    /// The pixels that show in the frame, themselves, blurred or as shadow.
+    pub(super) area: PixelArea,
+    /// How many pixels the start of the masks can be moved by across and down
+    /// for the same blur, if they are blurred.
+    pub(super) steps: Option<(i32, i32)>,
+}
+
 /// A frame around the pixel that a run's masks are placed from.
 pub(super) struct Window {
-    /// The pixels that show in the frame, themselves, blurred or as shadow.
-    area: PixelArea,
+    cut: Cut,
     /// The pixels of the largest mask that is kept whole.
     whole: i64,
 }
@@ -30,7 +39,8 @@ impl Window {
             i32::try_from(frame.0).unwrap_or(i32::MAX),
             i32::try_from(frame.1).unwrap_or(i32::MAX),
         );
-        let blur = blur_reach(run.blur).map(|(x, y)| (x.spread, y.spread));
+        let reach = blur_reach(run.blur);
+        let blur = reach.map(|(x, y)| (x.spread, y.spread));
         let blur = blur.unwrap_or_default();
         let edge = run.edge_blur as i32 + 1;
         let shadow = run.shadow_place();
@@ -47,24 +57,24 @@ impl Window {
         let (left, right) = along(pixel.0, frame.0, shadow.0, blur.0);
         let (top, bottom) = along(pixel.1, frame.1, shadow.1, blur.1);
         Self {
-            area: (left, top, right, bottom),
+            cut: Cut {
+                area: (left, top, right, bottom),
+                steps: reach.map(|(x, y)| (x.period, y.period)),
+            },
             whole: MAX_FRAMES * i64::from(frame.0) * i64::from(frame.1),
         }
     }
 
-    /// Whether masks cut to the area `cut` have all that shows in this window.
-    pub(super) fn shows(&self, cut: Option<PixelArea>) -> bool {
-        cut.is_none_or(|cut| cut == self.area)
+    /// Whether masks with this `cut` have all that shows in this window.
+    pub(super) fn shows(&self, cut: Option<Cut>) -> bool {
+        cut.is_none_or(|cut| cut == self.cut)
     }
 
-    /// The area that the masks of `shapes` are cut to, or `None` when they are
-    /// small enough together to be whole.
-    pub(super) fn cut<'a>(
-        &self,
-        shapes: impl Iterator<Item = &'a GlyphShape>,
-    ) -> Option<PixelArea> {
+    /// What the masks of `shapes` are cut to, or `None` when they are small
+    /// enough together to be whole.
+    pub(super) fn cut<'a>(&self, shapes: impl Iterator<Item = &'a GlyphShape>) -> Option<Cut> {
         let (width, height) = size(shapes.map(GlyphShape::area).reduce(around)?);
-        (width.saturating_mul(height) > self.whole).then_some(self.area)
+        (width.saturating_mul(height) > self.whole).then_some(self.cut)
     }
 }
 

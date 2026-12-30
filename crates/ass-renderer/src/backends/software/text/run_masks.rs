@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::backends::be_blur;
 use crate::backends::blur;
-use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
+use crate::backends::coverage::{ops, ops::Positioned};
 use crate::backends::raster::has_mask;
 use crate::utils::LimitedCache;
 
@@ -20,7 +20,7 @@ use super::composed::composed;
 use super::effects::RunEffects;
 use super::glyph_mask::GlyphMasks;
 use super::placement::{GlyphShapes, Placement, ShapesKey};
-use super::window::Window;
+use super::window::{Cut, Window};
 
 /// The memory that the masks may take, as in libass: a run whose shape is
 /// animated has new masks in every frame.
@@ -89,7 +89,7 @@ pub(super) struct RunMasks {
     /// The last shadow that was moved by part of a pixel.
     shadow: Mutex<Option<MovedShadow>>,
     /// The part that was rasterized of a run too large for whole masks.
-    pub(super) cut: Option<PixelArea>,
+    pub(super) cut: Option<Cut>,
     /// Whether libass's mask of what casts the shadow is wider and taller than
     /// this one.
     has_room: (bool, bool),
@@ -110,9 +110,8 @@ impl RunMasks {
         let fills = shapes.iter().filter_map(|shapes| shapes.fill.as_ref());
         let borders = shapes.iter().filter_map(|shapes| shapes.border.as_ref());
         let cut = window.cut(fills.clone().chain(borders.clone()));
-        let steps = blur::blur_reach(run.blur).map(|(x, y)| (x.period, y.period));
-        let fill = composed(fills, cut, steps, kept);
-        let border = composed(borders, cut, steps, kept);
+        let fill = composed(fills, cut, kept);
+        let border = composed(borders, cut, kept);
         let last = border.as_ref().or(fill.as_ref());
         Self {
             has_room: last.map(|mask| mask.has_room).unwrap_or_default(),

@@ -145,6 +145,23 @@ fn a_small_mask_is_whole_and_serves_every_window() {
     assert!(!window((x + 1, y)).shows(cut.cut));
 }
 
+/// The blur and the `\\be` spread equally far, but only the blur needs a mask
+/// that starts at the right pixel.
+#[test]
+fn a_mask_cut_for_soft_edges_does_not_serve_a_blur() {
+    let run = |effect| RunEffects::with(&[effect]);
+    let blur = run(TextEffect::Blur {
+        radius_x: 1.0,
+        radius_y: 1.0,
+    });
+    let edges = run(TextEffect::EdgeBlur { radius: 4.0 });
+    let window = |run: &RunEffects| Window::new(run, (0, 0), FRAME);
+    let (blurred, soft) = (window(&blur), window(&edges));
+    assert_eq!(blurred.cut.area, soft.cut.area);
+    assert!(blurred.shows(Some(blurred.cut)) && soft.shows(Some(soft.cut)));
+    assert!(!blurred.shows(Some(soft.cut)));
+}
+
 #[test]
 fn the_size_of_masks_counts_the_ones_made_later() {
     let (masks, _) = masks((0.0, 0.0), (4000, 4000));

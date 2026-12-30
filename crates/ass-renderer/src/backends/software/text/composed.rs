@@ -7,6 +7,7 @@ use crate::backends::coverage::{ops, ops::Positioned, size, CoverageTile, PixelA
 use crate::backends::raster::has_mask;
 
 use super::glyph_mask::{GlyphMasks, GlyphShape};
+use super::window::Cut;
 
 /// The masks of some glyphs together.
 pub(super) struct Composed {
@@ -19,17 +20,16 @@ pub(super) struct Composed {
     pub(super) size: (i64, i64),
 }
 
-/// The masks of `shapes` together, or what lies of them in the area `cut`.
+/// The masks of `shapes` together, or what lies of them in the area of `cut`.
 /// Where some cover a part of the same pixel, it is covered by all these parts.
-/// For a blur, a cut mask starts a multiple of these `steps` from the corner of
-/// the whole one.
+/// For a blur, a cut mask starts a multiple of the steps from the corner of the
+/// whole one.
 pub(super) fn composed<'a>(
     shapes: impl Iterator<Item = &'a GlyphShape> + Clone,
-    cut: Option<PixelArea>,
-    steps: Option<(i32, i32)>,
+    cut: Option<Cut>,
     kept: &mut GlyphMasks,
 ) -> Option<Composed> {
-    let Some(cut) = cut else {
+    let Some(Cut { area: cut, steps }) = cut else {
         let masks: Vec<_> = shapes.filter_map(|shape| shape.mask(kept)).collect();
         let mask = ops::sum(&masks)?;
         return Some(Composed {
@@ -96,7 +96,7 @@ mod tests {
 
     use tiny_skia::{PathBuilder, Rect};
 
-    use super::{composed, parts, GlyphMasks, GlyphShape};
+    use super::{composed, parts, Cut, GlyphMasks, GlyphShape};
     use crate::backends::software::text::glyph_mask::Outlines;
     use crate::backends::software::text::step_map::StepMap;
     use crate::pipeline::outline::SourceOutline;
@@ -120,8 +120,11 @@ mod tests {
     fn nothing_is_drawn_of_shapes_that_are_too_far_apart() {
         let size = |down| {
             let shapes = [square((0, 0)), square((40_000, down))];
-            let area = Some((-50, -50, 50, 50));
-            let composed = composed(shapes.iter(), area, None, &mut GlyphMasks::default())?;
+            let cut = Cut {
+                area: (-50, -50, 50, 50),
+                steps: None,
+            };
+            let composed = composed(shapes.iter(), Some(cut), &mut GlyphMasks::default())?;
             Some(composed.size)
         };
         assert_eq!(size(53_628), Some((40_016, 53_644)));
