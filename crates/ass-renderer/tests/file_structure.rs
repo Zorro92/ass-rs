@@ -169,3 +169,23 @@ fn events_know_only_the_styles_before_them() {
     let late = frame(&[INFO, STYLES, EVENTS, &reset, &sign]);
     assert!(late == frame(&[INFO, &sign, EVENTS, &event]));
 }
+
+/// libass takes it for the end of the script.
+#[test]
+fn nothing_counts_after_a_null_character() {
+    let cut = FIRST.replace("First", "First\0 and more");
+    assert!(is_plain(&[INFO, STYLES, EVENTS, &cut, SECOND], &[FIRST]));
+}
+
+#[test]
+fn events_in_graphics_count() {
+    let parts = [
+        INFO,
+        STYLES,
+        EVENTS,
+        FIRST,
+        "[Graphics]\nfilename: a.png\n1W&U\n\n",
+        SECOND,
+    ];
+    assert!(is_plain(&parts, &[FIRST, SECOND]));
+}

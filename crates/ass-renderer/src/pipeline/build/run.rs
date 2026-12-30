@@ -41,7 +41,7 @@ impl super::SoftwarePipeline {
     }
 
     /// The text of `event`, drawn in `style`, with its tags as they are at
-    /// `time`.
+    /// `time`. A null character ends it.
     fn read_segments(
         &self,
         event: &Event,
@@ -61,7 +61,8 @@ impl super::SoftwarePipeline {
                 Some(self.resolve_text_defaults(style).style_values())
             },
         };
-        segment_text_with_tags(event.text, &context, banner)
+        let text = event.text.split('\0').next().unwrap_or_default();
+        segment_text_with_tags(text, &context, banner)
     }
 }
 
