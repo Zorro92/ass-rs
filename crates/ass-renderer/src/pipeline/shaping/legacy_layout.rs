@@ -35,7 +35,7 @@ pub(super) fn legacy_units(
     face: &Face<'_>,
     charmap: Charmap<'_>,
     text: &str,
-    direction: Option<Direction>,
+    direction: Direction,
 ) -> Vec<GlyphUnits> {
     let has = |ch: char| charmap.glyph(face, ch).is_some_and(|glyph| glyph.0 != 0);
     let mut units: Vec<Unit> = if charmap.is_arabic() {
@@ -45,7 +45,7 @@ pub(super) fn legacy_units(
             .map(|(offset, ch)| Unit::plain(ch, offset))
             .collect()
     };
-    let forward = direction != Some(Direction::RightToLeft);
+    let forward = direction != Direction::RightToLeft;
     if !forward {
         for unit in &mut units {
             if let Some(mirror) = mirrored(unit.ch).filter(|&mirror| has(mirror)) {
@@ -92,11 +92,7 @@ mod tests {
 
     /// A Simplified Arabic font with beh (initial form missing on purpose
     /// for `missing_initial`), jeem's final form, fatha and `A`.
-    fn arabic(
-        text: &str,
-        direction: Option<Direction>,
-        missing_initial: bool,
-    ) -> Vec<(u32, u32, i32)> {
+    fn arabic(text: &str, direction: Direction, missing_initial: bool) -> Vec<(u32, u32, i32)> {
         let initial = if missing_initial { 0xF000 } else { 0xF149 };
         let map = [
             (initial, 1),
@@ -116,19 +112,25 @@ mod tests {
     #[test]
     fn arabic_letters_are_joined_and_mapped_through_the_charset() {
         assert_eq!(
-            arabic("بَج", None, false),
+            arabic("بَج", Direction::LeftToRight, false),
             [(1, 0, 200), (4, 2, 0), (3, 4, 400)]
         );
         assert_eq!(
-            arabic("بَج", Some(Direction::RightToLeft), false),
+            arabic("بَج", Direction::RightToLeft, false),
             [(3, 4, 400), (4, 2, 0), (1, 0, 200)]
         );
     }
 
     #[test]
     fn arabic_fonts_fall_back_to_the_plain_letter_or_glyph_zero() {
-        assert_eq!(arabic("بج", None, true), [(2, 0, 300), (3, 2, 400)]);
-        assert_eq!(arabic("Aد", None, false), [(5, 0, 600), (0, 1, 100)]);
+        assert_eq!(
+            arabic("بج", Direction::LeftToRight, true),
+            [(2, 0, 300), (3, 2, 400)]
+        );
+        assert_eq!(
+            arabic("Aد", Direction::LeftToRight, false),
+            [(5, 0, 600), (0, 1, 100)]
+        );
     }
 
     #[test]
@@ -142,7 +144,7 @@ mod tests {
                 .map(|(glyph, ..)| glyph)
                 .collect()
         };
-        assert_eq!(glyphs(None), [1, 3, 0, 2]);
-        assert_eq!(glyphs(Some(Direction::RightToLeft)), [1, 0, 3, 2]);
+        assert_eq!(glyphs(Direction::LeftToRight), [1, 3, 0, 2]);
+        assert_eq!(glyphs(Direction::RightToLeft), [1, 0, 3, 2]);
     }
 }

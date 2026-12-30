@@ -48,13 +48,10 @@ impl BidiDataSource for UnpairedBrackets {
 }
 
 /// Split `text` into directional runs in display order (left to right on
-/// screen), resolving it with a left-to-right base direction. Returns `None`
-/// when the text has no right-to-left part, so it can be shaped as one run.
-pub(super) fn visual_runs(text: &str) -> Option<Vec<DirectionalRun>> {
+/// screen), resolving it with a left-to-right base direction. A number in
+/// Arabic digits is a run of its own.
+pub(super) fn visual_runs(text: &str) -> Vec<DirectionalRun> {
     let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, Some(Level::ltr()));
-    if !info.has_rtl() {
-        return None;
-    }
     let mut runs = Vec::new();
     for paragraph in &info.paragraphs {
         let (levels, level_runs) = info.visual_runs(paragraph, paragraph.range.clone());
@@ -63,7 +60,7 @@ pub(super) fn visual_runs(text: &str) -> Option<Vec<DirectionalRun>> {
             range,
         }));
     }
-    Some(runs)
+    runs
 }
 
 /// Split `text` into its characters, each with its own direction.
@@ -84,7 +81,6 @@ mod tests {
 
     fn pieces(text: &str) -> Vec<(&str, bool)> {
         visual_runs(text)
-            .unwrap_or_default()
             .into_iter()
             .map(|DirectionalRun { range, rtl }| (&text[range], rtl))
             .collect()
@@ -92,8 +88,16 @@ mod tests {
 
     #[test]
     fn left_to_right_text_is_one_run() {
-        assert_eq!(visual_runs("Hello world 123"), None);
-        assert_eq!(visual_runs(""), None);
+        assert_eq!(pieces("Hello world 123"), vec![("Hello world 123", false)]);
+        assert_eq!(pieces(""), vec![]);
+    }
+
+    #[test]
+    fn numbers_in_arabic_digits_read_left_to_right() {
+        assert_eq!(
+            pieces("in ٢٠٢٤ (end)"),
+            vec![("in ", false), ("٢٠٢٤", false), (" (end)", false)]
+        );
     }
 
     #[test]

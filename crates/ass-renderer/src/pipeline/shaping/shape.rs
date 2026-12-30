@@ -149,7 +149,7 @@ pub fn shape_text_with_style(
                 Some((piece, run.face))
             }));
         }
-        if direction == Some(Direction::RightToLeft) {
+        if direction == Direction::RightToLeft {
             pieces.reverse();
         }
         for (piece, id) in pieces {
@@ -194,17 +194,13 @@ fn overlap(a: &Range<usize>, b: &Range<usize>) -> Option<Range<usize>> {
     (!range.is_empty()).then_some(range)
 }
 
-/// The text's directional runs in display order: one run in the guessed
-/// direction for text without right-to-left characters, else the bidi runs.
-/// With letter spacing (`spaced`) each character is a run.
-fn directional_runs(text: &str, spaced: bool) -> Vec<(Range<usize>, Option<Direction>)> {
+/// The text's directional runs in display order. With letter spacing
+/// (`spaced`) each character is a run.
+fn directional_runs(text: &str, spaced: bool) -> Vec<(Range<usize>, Direction)> {
     let runs = if spaced {
-        Some(single_runs(text))
+        single_runs(text)
     } else {
         visual_runs(text)
-    };
-    let Some(runs) = runs else {
-        return vec![(0..text.len(), None)];
     };
     let with_direction = |run: DirectionalRun| {
         let direction = if run.rtl {
@@ -212,7 +208,7 @@ fn directional_runs(text: &str, spaced: bool) -> Vec<(Range<usize>, Option<Direc
         } else {
             Direction::LeftToRight
         };
-        (run.range, Some(direction))
+        (run.range, direction)
     };
     runs.into_iter().map(with_direction).collect()
 }

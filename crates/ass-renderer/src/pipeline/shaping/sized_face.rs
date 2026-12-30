@@ -32,8 +32,7 @@ pub(super) struct RunFeatures {
 pub(super) struct TextPiece {
     /// Its bytes in the text.
     pub(super) range: Range<usize>,
-    /// Its direction, or `None` for the one rustybuzz guesses from the script.
-    pub(super) direction: Option<Direction>,
+    pub(super) direction: Direction,
     /// Its script, or `None` when it has only characters of no certain one.
     pub(super) script: Option<Script>,
 }
@@ -158,9 +157,7 @@ impl<'a> SizedFace<'a> {
     fn harfbuzz_run(&self, text: &str, piece: &TextPiece, with: &RunFeatures) -> Vec<GlyphUnits> {
         let mut buffer = UnicodeBuffer::new();
         buffer.push_str(text);
-        if let Some(direction) = piece.direction {
-            buffer.set_direction(direction);
-        }
+        buffer.set_direction(piece.direction);
         if let Some(script) = piece.script {
             buffer.set_script(script);
         }
@@ -192,12 +189,7 @@ mod tests {
     const NAMES: &[Name<'_>] = &[(1, 0, 1, b"Legacy"), (1, 0, 6, b"Legacy")];
 
     /// `text` shaped at `size` from `font`, whose em is 1000 units.
-    fn shape(
-        font: Vec<u8>,
-        text: &str,
-        direction: Option<Direction>,
-        size: f32,
-    ) -> Vec<ShapedGlyph> {
+    fn shape(font: Vec<u8>, text: &str, direction: Direction, size: f32) -> Vec<ShapedGlyph> {
         let mut db = fontdb::Database::new();
         db.load_font_data(font);
         let id = db.faces().next().expect("face").id;
@@ -222,7 +214,7 @@ mod tests {
 
     /// Glyph ids, clusters, pen positions and advances of `text` shaped with
     /// a Shift-JIS font at the size of 256 where advances are whole pixels.
-    fn legacy(text: &str, direction: Option<Direction>) -> Vec<(u32, u32, f32, f32)> {
+    fn legacy(text: &str, direction: Direction) -> Vec<(u32, u32, f32, f32)> {
         let font = build(4, &[(3, 2, &[(0x97ED, 2), (0x41, 3)])], NAMES);
         let glyphs = shape(font, text, direction, 256.0);
         glyphs
@@ -234,7 +226,7 @@ mod tests {
     #[test]
     fn legacy_maps_lay_out_one_glyph_per_character() {
         assert_eq!(
-            legacy("麗Aש", None),
+            legacy("麗Aש", Direction::LeftToRight),
             [
                 (2, 7, 5.0, 77.0),
                 (3, 10, 82.0, 102.0),
@@ -245,7 +237,7 @@ mod tests {
 
     #[test]
     fn right_to_left_legacy_runs_are_reversed() {
-        let glyphs = legacy("麗A", Some(Direction::RightToLeft));
+        let glyphs = legacy("麗A", Direction::RightToLeft);
         assert_eq!(glyphs, [(3, 10, 5.0, 102.0), (2, 7, 107.0, 77.0)]);
     }
 
@@ -254,7 +246,7 @@ mod tests {
         let map = [(0xF149, 1), (0xF150, 2), (0xF1C4, 3)];
         let boxes = [[0; 4], [0, 0, 200, 400], [0, 0, 300, 400], [10, 0, 110, 50]];
         let font = build_with_boxes(4, &[(3, 0, &map)], NAMES, Some(178), &boxes);
-        let glyphs = shape(font, "بَج", None, 10.0);
+        let glyphs = shape(font, "بَج", Direction::LeftToRight, 10.0);
         let fatha = &glyphs[1];
         assert_eq!(fatha.glyph_id, 3);
         let up = -(4.62_f32 * 64.0).round() / 64.0;

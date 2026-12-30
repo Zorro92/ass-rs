@@ -121,3 +121,21 @@ fn spaced_letters_do_not_join() {
     let joined: Vec<u32> = joined.glyphs.iter().map(|g| g.glyph_id).collect();
     assert_ne!(glyphs("بب"), joined);
 }
+
+/// The digits of Arabic (U+0660) and Persian (U+06F0) are written left to
+/// right, also where there are no letters around them.
+#[test]
+fn numbers_in_arabic_digits_keep_their_order() {
+    for text in ["٢٠٢٤", "۲۰۲۴", "in ٢٠٢٤ (end)", "(۲۰۲۴)"] {
+        assert_eq!(display_order(text), text);
+    }
+}
+
+#[test]
+fn a_bracket_after_an_arabic_number_is_not_mirrored() {
+    let last_glyph = |text: &str| {
+        let shaped = shape_text(text, "Arial", 40.0, &FontSet::system()).expect("shape");
+        shaped.glyphs.last().map(|glyph| glyph.glyph_id)
+    };
+    assert_eq!(last_glyph("(٣)"), last_glyph("(3)"));
+}
