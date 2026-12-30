@@ -48,7 +48,7 @@ mod still_style;
 mod style_place;
 mod synthetic_style;
 #[cfg(test)]
-mod test_font;
+pub(crate) mod test_font;
 #[cfg(test)]
 mod test_variations;
 mod text_flow;

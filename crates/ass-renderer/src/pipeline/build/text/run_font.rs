@@ -17,7 +17,7 @@ pub(super) struct RunFont<'a> {
     pub(super) family: &'a str,
     /// Font size in frame pixels, scaled by `\fscx` and `\fscy`.
     pub(super) size: GlyphSize,
-    style: ShapeStyle,
+    pub(super) style: ShapeStyle,
     /// Letter spacing in frame pixels, scaled by `\fscx`.
     pub(super) spacing: f32,
     /// `\fscx` and `\fscy` as fractions, the way libass gets them back from the

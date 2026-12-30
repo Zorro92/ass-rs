@@ -2,9 +2,9 @@
 //! names and simple layout.
 
 /// A character map: platform id, encoding id, and `(code, glyph)` pairs.
-pub(super) type Cmap<'a> = (u16, u16, &'a [(u16, u16)]);
+pub(crate) type Cmap<'a> = (u16, u16, &'a [(u16, u16)]);
 /// A name record: platform id, encoding id, name id and raw bytes.
-pub(super) type Name<'a> = (u16, u16, u16, &'a [u8]);
+pub(crate) type Name<'a> = (u16, u16, u16, &'a [u8]);
 
 /// Build a font with `glyphs` empty glyphs whose advances are 100, 200, …,
 /// and the given format-4 character maps and name records.
@@ -34,7 +34,7 @@ pub(super) fn build_with_style(names: &[Name<'_>], weight: u16, selection: u16) 
 
 /// Like [`build_with_charset`], where glyph `i` is a rectangle with corners
 /// `boxes[i]` (`x_min, y_min, x_max, y_max`) when that box is not empty.
-pub(super) fn build_with_boxes(
+pub(crate) fn build_with_boxes(
     glyphs: u16,
     cmaps: &[Cmap<'_>],
     names: &[Name<'_>],

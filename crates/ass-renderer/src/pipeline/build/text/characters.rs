@@ -20,7 +20,8 @@ pub(super) struct Character {
     /// Left and right edge of its ink in pixels, from where it is.
     pub(super) ink: (f32, f32),
     /// The room its letter takes. A character that is part of the one before
-    /// it, such as the end of a ligature, has ink but no room.
+    /// it, such as the end of a ligature, has ink but no room, unless it is the
+    /// last one before upright text. The letter spacing comes on top.
     pub(super) advance: f32,
 }
 
@@ -53,16 +54,62 @@ impl RunFont<'_> {
                 (None, Some(whole)) => self.part(whole, ch, fonts)?.ink,
                 (None, None) => None,
             };
+            let ink = ink.unwrap_or_default();
+            let advances = letter.iter().map(|glyph| glyph.x_advance + glyph.room);
+            let advance = if letter.is_empty() && run.roomy_letter == Some(start) {
+                (ink.1 - self.spacing).max(0.0)
+            } else {
+                advances.sum()
+            };
             Ok(Character {
                 ch,
                 start,
-                ink: ink.unwrap_or_default(),
-                advance: letter
-                    .iter()
-                    .map(|glyph| glyph.x_advance + glyph.room)
-                    .sum(),
+                ink,
+                advance,
             })
         });
         characters.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunFont;
+    use crate::pipeline::font_set::FontSet;
+    use crate::pipeline::shaping::test_font::build_with_boxes;
+    use crate::pipeline::shaping::{GlyphSize, ShapeStyle};
+    use crate::pipeline::tag_processor::TagContext;
+    use crate::pipeline::text_segmenter::segment_text_with_tags;
+
+    /// A letter with a mark on it, whose glyph has ink up to 25.6 pixels from
+    /// where it starts.
+    #[test]
+    fn a_part_of_a_letter_gets_room_before_upright_text() {
+        let map = [(0x628, 1), (0x64E, 2)];
+        let boxes = [[0; 4], [0, 0, 200, 400], [0, 0, 100, 50]];
+        let mut fonts = fontdb::Database::new();
+        let names: [(_, _, _, &[u8]); 2] = [(1, 0, 1, b"Marks"), (1, 0, 6, b"Marks")];
+        fonts.load_font_data(build_with_boxes(3, &[(3, 1, &map)], &names, None, &boxes));
+        let fonts = FontSet::new(fonts);
+        let segments = segment_text_with_tags("بَ", &TagContext::default(), false);
+        let rooms = |roomy_letter, spacing| {
+            let mut run = segments[0].clone();
+            run.roomy_letter = roomy_letter;
+            let font = RunFont {
+                family: "Marks",
+                size: GlyphSize::from(256.0),
+                style: ShapeStyle::default(),
+                spacing,
+                scale: (1.0, 1.0),
+            };
+            let characters = font.characters(&run, &fonts).expect("characters");
+            [0, 1].map(|index: usize| characters[index].advance)
+        };
+        let [letter, mark] = rooms(None, 0.0);
+        assert_eq!(mark, 0.0);
+        let ink = 1638.0 / 64.0;
+        assert_eq!(rooms(Some(2), 0.0), [letter, ink]);
+        assert_eq!(rooms(Some(2), 10.0), [letter, ink - 10.0]);
+        assert_eq!(rooms(Some(2), 30.0), [letter, 0.0]);
     }
 }
