@@ -101,3 +101,15 @@ fn a_setting_with_a_space_before_its_colon_is_unknown() {
     assert_eq!(info.get_field("PlayResX"), None);
     assert_eq!(info.get_field("PlayResY"), Some("720"));
 }
+
+/// To libass, `[Graphics]` is unknown.
+#[test]
+fn lines_in_graphics_belong_to_the_section_before() {
+    let line = "Dialogue: 0:00:01.00,0:00:02.00,Two\n";
+    let content = format!("{EVENTS}[Graphics]\nfilename: a.png\n[W&U\n\n{line}[Fonts]\n");
+    let expected = [("Events", 1), ("Events", 1), ("Graphics", 1), ("Fonts", 0)];
+    assert_eq!(sections(&content), expected);
+    let content = format!("{EVENTS}[Graphics]\nfilename: a.png\n1W&U\n[W&U\n");
+    assert_eq!(sections(&content), [("Events", 1), ("Graphics", 1)]);
+    assert_eq!(Parser::new(&content).parse().issues(), []);
+}

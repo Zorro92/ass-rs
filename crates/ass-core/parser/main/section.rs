@@ -59,7 +59,12 @@ impl<'a> Parser<'a> {
             if section_type == SectionType::Styles {
                 self.v4_styles = name.eq_ignore_ascii_case("V4 Styles");
             }
-            return self.parse_content(section_type);
+            let content = (self.position, self.line);
+            let section = self.parse_content(section_type)?;
+            if section_type == SectionType::Graphics && self.resumable.is_some() {
+                self.resume_in(content);
+            }
+            return Ok(section);
         }
 
         #[cfg(feature = "plugins")]
@@ -144,6 +149,21 @@ impl<'a> Parser<'a> {
         self.position = final_position;
         self.line = final_line;
         Ok(section)
+    }
+
+    /// Parse the lines from `start` up to here once more, for the section before.
+    /// To libass `[Graphics]` is an unknown header. Data can look like a header
+    /// too, but means nothing in other sections.
+    fn resume_in(&mut self, start: (usize, usize)) {
+        let end = (self.position, self.line);
+        let known_issues = self.issues.len();
+        (self.position, self.line) = start;
+        while self.position < end.0 {
+            self.resume_section();
+            self.skip_line();
+        }
+        self.issues.truncate(known_issues);
+        (self.position, self.line) = end;
     }
 
     /// Parse the lines after a header that is unknown or broken. As in libass,
