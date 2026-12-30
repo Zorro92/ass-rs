@@ -23,7 +23,7 @@ unicode-bidi = { version = "0.3.18", default-features = false, features = ["hard
 unicode-script = "0.5"
 encoding_rs = { version = "0.8.35", optional = true }
 # Before 0.47 some fonts keep its auto-hinter busy forever.
-skrifa = { version = "0.47", optional = true }
+skrifa = { version = "0.50", optional = true }
 tiny-skia = "0.11"
 fontdb = "0.23"
 ttf-parser = "0.25"
