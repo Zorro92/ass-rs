@@ -7,8 +7,6 @@
 
 use std::rc::Rc;
 
-use tiny_skia::Point;
-
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
 use crate::pipeline::outline::PlacedOutline;
@@ -122,22 +120,18 @@ impl super::SoftwareBackend {
         shaped: &ShapedText,
     ) -> Result<Option<FirstGlyph>, RenderError> {
         let boxed = data.boxes.is_some();
-        let first = match &data.drawing {
-            Some(shape) => {
-                let outline = shape.outlines(run.shear.0).next();
-                (boxed || outline.is_some()).then_some((Point::zero(), outline))
-            }
-            None => self.glyph_renderer.first_glyph(
-                shaped.pens(data.spacing, run.shear),
-                self.fonts.database(),
-                data.lines(),
-                boxed,
-            )?,
-        };
-        Ok(first.and_then(|(pen, outline)| match outline {
-            Some(outline) => FirstGlyph::of(&outline),
-            None => Some(FirstGlyph::blank(pen)),
-        }))
+        if let Some(shape) = &data.drawing {
+            let outline = shape.outlines().first();
+            return Ok(match outline {
+                Some(outline) => Some(FirstGlyph::new(outline.place, Some(&outline.outline))),
+                None => boxed.then(FirstGlyph::default),
+            });
+        }
+        let pens = shaped.pens(data.spacing, run.shear.1);
+        let fonts = self.fonts.database();
+        let glyph_renderer = &mut self.glyph_renderer;
+        let first = glyph_renderer.first_glyph(pens, fonts, data.lines(), boxed)?;
+        Ok(first.map(|(place, outline)| FirstGlyph::new(place, outline.as_deref())))
     }
 
     /// The run's masks, from the cache or made now.
@@ -183,17 +177,8 @@ impl super::SoftwareBackend {
         window: &Window,
     ) -> Result<RunMasks, RenderError> {
         let glyphs = self.run_glyphs(data, run, shaped)?;
-        let boxes: Option<Vec<_>> = data
-            .boxes
-            .as_ref()
-            .map(|boxes| boxes.outlines(run.shear.0).collect());
-        Ok(RunMasks::new(
-            &glyphs,
-            boxes.as_deref(),
-            run,
-            placement,
-            window,
-        ))
+        let boxes = data.boxes.as_ref().map(|boxes| boxes.outlines());
+        Ok(RunMasks::new(&glyphs, boxes, run, placement, window))
     }
 
     /// The outlines of the run's glyphs, or of its drawing.
@@ -204,9 +189,9 @@ impl super::SoftwareBackend {
         shaped: &ShapedText,
     ) -> Result<Vec<PlacedOutline>, RenderError> {
         match &data.drawing {
-            Some(shape) => Ok(shape.outlines(run.shear.0).collect()),
+            Some(shape) => Ok(shape.outlines().to_vec()),
             None => self.glyph_renderer.outlines(
-                shaped.pens(data.spacing, run.shear),
+                shaped.pens(data.spacing, run.shear.1),
                 self.fonts.database(),
                 data.lines(),
             ),

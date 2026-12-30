@@ -62,30 +62,40 @@ impl SourceOutline {
     }
 }
 
-/// An outline and where it goes, from the start of its run on the baseline.
-#[derive(Clone, Debug)]
-pub(crate) struct PlacedOutline {
-    pub(crate) outline: Arc<SourceOutline>,
+/// Where the outline of a glyph goes, from the start of its run on the
+/// baseline.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct GlyphPlace {
     /// The width and height of the outline's units in pixels.
     pub(crate) scale: (f64, f64),
     /// The way from the pen to the origin of the scaled outline.
     pub(crate) offset: (f64, f64),
     pub(crate) pen: Point,
+    /// How far above the baseline the line is that `\fax` leaves in place.
+    pub(crate) ascent: f32,
+}
+
+/// An outline and where it goes.
+#[derive(Clone, Debug)]
+pub(crate) struct PlacedOutline {
+    pub(crate) outline: Arc<SourceOutline>,
+    pub(crate) place: GlyphPlace,
 }
 
 /// A [`PlacedOutline`] as bits.
-pub(crate) type OutlineKey = (u64, [u64; 4], [u32; 2]);
+pub(crate) type OutlineKey = (u64, [u64; 4], [u32; 3]);
 
 impl PlacedOutline {
     /// The outline in pixels from the start of the run.
     pub(crate) fn path(&self) -> Option<Path> {
+        let place = &self.place;
         let place = Transform::from_row(
-            self.scale.0 as f32,
+            place.scale.0 as f32,
             0.0,
             0.0,
-            self.scale.1 as f32,
-            self.pen.x + self.offset.0 as f32,
-            self.pen.y + self.offset.1 as f32,
+            place.scale.1 as f32,
+            place.pen.x + place.offset.0 as f32,
+            place.pen.y + place.offset.1 as f32,
         );
         self.outline.path().clone().transform(place)
     }
@@ -93,27 +103,33 @@ impl PlacedOutline {
     /// The left and right edge in pixels from the start of the run.
     pub(crate) fn columns(&self) -> (f32, f32) {
         let bounds = self.outline.path().bounds();
+        let place = &self.place;
         let column = |units: f32| {
-            let from_pen = f64::from(units).mul_add(self.scale.0, self.offset.0);
-            from_pen as f32 + self.pen.x
+            let from_pen = f64::from(units).mul_add(place.scale.0, place.offset.0);
+            from_pen as f32 + place.pen.x
         };
         (column(bounds.left()), column(bounds.right()))
     }
 
     /// The bits of all this, for a cache key.
     pub(crate) fn key(&self) -> OutlineKey {
-        let ((width, height), (x, y)) = (self.scale, self.offset);
+        let GlyphPlace {
+            scale: (width, height),
+            offset: (x, y),
+            pen,
+            ascent,
+        } = self.place;
         (
             self.outline.id,
             [width, height, x, y].map(f64::to_bits),
-            [self.pen.x.to_bits(), self.pen.y.to_bits()],
+            [pen.x, pen.y, ascent].map(f32::to_bits),
         )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PlacedOutline, SourceOutline};
+    use super::{GlyphPlace, PlacedOutline, SourceOutline};
     use tiny_skia::{PathBuilder, Point};
 
     #[test]
@@ -139,9 +155,12 @@ mod tests {
     fn the_scale_comes_before_the_offset_and_the_pen() {
         let placed = PlacedOutline {
             outline: SourceOutline::square().expect("square"),
-            scale: (0.5, 0.25),
-            offset: (-2.0, -20.0),
-            pen: Point::from_xy(100.0, 10.0),
+            place: GlyphPlace {
+                scale: (0.5, 0.25),
+                offset: (-2.0, -20.0),
+                pen: Point::from_xy(100.0, 10.0),
+                ascent: 0.0,
+            },
         };
         let bounds = placed.path().expect("path").bounds();
         assert_eq!(placed.columns(), (98.0, 130.0));

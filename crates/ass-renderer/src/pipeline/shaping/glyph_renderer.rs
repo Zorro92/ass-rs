@@ -5,7 +5,7 @@ use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use crate::pipeline::outline::{PlacedOutline, SourceOutline};
+use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::utils::RenderError;
 use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, ID as FontId};
@@ -17,6 +17,10 @@ use super::{ShapedGlyph, ShapedText, SyntheticStyle, TextLines};
 
 /// Outlines kept before the cache is dropped, as many as libass keeps.
 const MAX_OUTLINES: usize = 10_000;
+
+/// The place of the glyph that a run is lined up by, and its outline if it draws
+/// something.
+type FirstOutline = (GlyphPlace, Option<Arc<SourceOutline>>);
 
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
@@ -57,7 +61,7 @@ impl GlyphRenderer {
         spacing: f32,
         lines: TextLines,
     ) -> Result<Vec<Path>, RenderError> {
-        let outlines = self.outlines(shaped.pens(spacing, (0.0, 0.0)), font_database, lines)?;
+        let outlines = self.outlines(shaped.pens(spacing, 0.0), font_database, lines)?;
         let paths = outlines.iter().filter_map(PlacedOutline::path);
         Ok(paths.collect())
     }
@@ -72,41 +76,44 @@ impl GlyphRenderer {
     ) -> Result<Vec<PlacedOutline>, RenderError> {
         let mut outlines = Vec::with_capacity(glyphs.size_hint().1.unwrap_or(0));
         for (glyph, pen) in glyphs {
-            outlines.extend(self.outline(glyph, pen, fonts, lines)?);
+            let outline = self.outline(glyph, fonts, lines)?;
+            outlines.extend(outline.map(|outline| PlacedOutline {
+                outline,
+                place: glyph_place(glyph, pen),
+            }));
         }
         Ok(outlines)
     }
 
-    /// The pen and the outline of the first of these glyphs in the order of the
-    /// text, which is not the one furthest to the left in right-to-left text.
-    /// Glyphs that draw nothing are left out unless they are `boxed`.
+    /// The place and the outline of the first of these glyphs in the order of
+    /// the text, which is not the one furthest to the left in right-to-left
+    /// text. Glyphs that draw nothing are left out unless they are `boxed`.
     pub(crate) fn first_glyph<'a>(
         &mut self,
         glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
         fonts: &FontDatabase,
         lines: TextLines,
         boxed: bool,
-    ) -> Result<Option<(Point, Option<PlacedOutline>)>, RenderError> {
+    ) -> Result<Option<FirstOutline>, RenderError> {
         let mut glyphs: Vec<_> = glyphs.collect();
         glyphs.sort_by_key(|(glyph, _)| glyph.cluster);
         for (glyph, pen) in glyphs {
-            let outline = self.outline(glyph, pen, fonts, lines)?;
+            let outline = self.outline(glyph, fonts, lines)?;
             if boxed || outline.is_some() {
-                return Ok(Some((pen, outline)));
+                return Ok(Some((glyph_place(glyph, pen), outline)));
             }
         }
         Ok(None)
     }
 
-    /// The outline of `glyph` at `pen`, with the `lines` along it, or `None`
+    /// The outline of `glyph`, with the `lines` along it, or `None`
     /// when nothing is drawn for it.
     fn outline(
         &mut self,
         glyph: &ShapedGlyph,
-        pen: Point,
         fonts: &FontDatabase,
         lines: TextLines,
-    ) -> Result<Option<PlacedOutline>, RenderError> {
+    ) -> Result<Option<Arc<SourceOutline>>, RenderError> {
         let key = GlyphKey {
             font_id: glyph.font_id,
             glyph_id: glyph.glyph_id,
@@ -126,12 +133,17 @@ impl GlyphRenderer {
                 outline
             }
         };
-        Ok(outline.map(|outline| PlacedOutline {
-            outline,
-            scale: glyph.size.units(),
-            offset: (0.0, 0.0),
-            pen,
-        }))
+        Ok(outline)
+    }
+}
+
+/// Where the outline of `glyph` goes when it starts at `pen`.
+fn glyph_place(glyph: &ShapedGlyph, pen: Point) -> GlyphPlace {
+    GlyphPlace {
+        scale: glyph.size.units(),
+        offset: (0.0, 0.0),
+        pen,
+        ascent: glyph.ascent,
     }
 }
 
@@ -165,8 +177,7 @@ mod tests {
         let mut glyph = shaped.glyphs[0].clone();
         for index in 0..MAX_OUTLINES + 5 {
             glyph.glyph_id = index as u32;
-            let place = tiny_skia::Point::zero();
-            let outline = renderer.outline(&glyph, place, fonts.database(), TextLines::default());
+            let outline = renderer.outline(&glyph, fonts.database(), TextLines::default());
             assert!(outline.is_ok());
         }
         assert_eq!(renderer.glyph_cache.len(), 5);

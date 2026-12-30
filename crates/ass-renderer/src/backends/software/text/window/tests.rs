@@ -8,7 +8,7 @@ use super::{RunEffects, Window};
 use crate::backends::coverage::ops::Positioned;
 use crate::backends::software::text::placement::{FirstGlyph, Placement};
 use crate::backends::software::text::run_masks::RunMasks;
-use crate::pipeline::outline::{PlacedOutline, SourceOutline};
+use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::pipeline::shaping::ShapedText;
 use crate::pipeline::TextEffect;
 
@@ -44,9 +44,12 @@ fn wheel() -> PlacedOutline {
     let outline = SourceOutline::new(&builder.finish().expect("wheel")).expect("outline");
     PlacedOutline {
         outline: Arc::new(outline),
-        scale: (1.0 / 64.0, 1.0 / 64.0),
-        offset: (0.0, 0.0),
-        pen: Point::zero(),
+        place: GlyphPlace {
+            scale: (1.0 / 64.0, 1.0 / 64.0),
+            offset: (0.0, 0.0),
+            pen: Point::zero(),
+            ascent: 0.0,
+        },
     }
 }
 
@@ -66,7 +69,8 @@ fn masks((x, y): (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
         ink_max: 800.0,
     };
     let wheel = wheel();
-    let placement = Placement::new(&run, &shaped, (x, y), 1.0, FirstGlyph::of(&wheel));
+    let first = FirstGlyph::new(wheel.place, Some(&wheel.outline));
+    let placement = Placement::new(&run, &shaped, (x, y), 1.0, Some(first));
     let window = Window::new(&run, placement.pixel, frame);
     let masks = RunMasks::new(&[wheel], None, &run, &placement, &window);
     (masks, placement.pixel)

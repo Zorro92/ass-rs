@@ -61,8 +61,8 @@ impl RunKey {
         placement: &Placement,
     ) -> Self {
         let keys = |shape: &DrawingShape| {
-            let outlines = shape.outlines(run.shear.0);
-            outlines.map(|outline| outline.key()).collect()
+            let outlines = shape.outlines().iter();
+            outlines.map(PlacedOutline::key).collect()
         };
         Self {
             fonts,

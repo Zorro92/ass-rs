@@ -57,23 +57,22 @@ impl ShapedText {
 
     /// The glyphs with the places of their origins, from the start of the run
     /// on the baseline, once `spacing` is put between the characters and the
-    /// run is sheared by `\fax` and `\fay`.
+    /// run is sheared by `\fay`.
     ///
-    /// As in libass, each glyph is moved right for its ascender line to stay
-    /// in place, and the baseline climbs with the advances of the glyphs, not
-    /// with the letter spacing, by whole 64ths of a pixel
-    /// (`calc_transform_matrix` and `apply_baseline_shear`).
+    /// As in libass (`apply_baseline_shear`), the baseline climbs with the
+    /// advances of the glyphs, not with the letter spacing, by whole 64ths of a
+    /// pixel.
     pub(crate) fn pens(
         &self,
         spacing: f32,
-        (fax, fay): (f32, f32),
+        fay: f32,
     ) -> impl Iterator<Item = (&ShapedGlyph, Point)> {
         let cut = |pixels: f32| (pixels * 64.0).trunc() / 64.0;
         self.spaced_glyphs(spacing)
             .scan(0.0, move |climb, (glyph, x)| {
                 let y = glyph.y_position + cut(*climb + fay * glyph.x_offset);
                 *climb = cut(*climb + fay * glyph.x_advance);
-                Some((glyph, Point::from_xy(x + fax * glyph.ascent, y)))
+                Some((glyph, Point::from_xy(x, y)))
             })
     }
 }
@@ -87,7 +86,7 @@ mod tests {
     fn a_sheared_baseline_does_not_climb_with_the_spacing() {
         let shaped = shape_text("HHH", "Arial", 40.0, &FontSet::system()).expect("shape");
         let climb = |spacing| -> Vec<f32> {
-            let pens = shaped.pens(spacing, (0.0, 0.5));
+            let pens = shaped.pens(spacing, 0.5);
             pens.map(|(_, pen)| pen.y).collect()
         };
         let advance = shaped.glyphs[0].x_advance;

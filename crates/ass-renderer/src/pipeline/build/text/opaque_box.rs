@@ -90,7 +90,7 @@ impl BoxedRun<'_> {
             _ => None,
         });
         self.shaped
-            .pens(spacing, (0.0, fay.unwrap_or(0.0)))
+            .pens(spacing, fay.unwrap_or(0.0))
             .map(|(glyph, pen)| Cell {
                 pen,
                 width: glyph.x_advance + spacing,

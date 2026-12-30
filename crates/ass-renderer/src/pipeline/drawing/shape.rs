@@ -17,7 +17,7 @@ use tiny_skia::Point;
 
 use super::clip_shape::level_unit;
 use super::DrawingOutline;
-use crate::pipeline::outline::{PlacedOutline, SourceOutline, UNITS};
+use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline, UNITS};
 use crate::pipeline::shaping::ShapedText;
 use crate::utils::to_64ths;
 
@@ -25,21 +25,13 @@ use crate::utils::to_64ths;
 #[derive(Clone, Debug, Default)]
 pub struct DrawingShape {
     /// What is drawn: nothing for a drawing that only takes up room.
-    parts: Vec<ShapePart>,
+    parts: Vec<PlacedOutline>,
     /// Horizontal advance: the scaled bounding-box width.
     pub advance: f32,
     /// Height above the baseline.
     pub ascent: f32,
     /// Depth below the baseline, from `\pbo`.
     pub descent: f32,
-}
-
-/// A part of a shape, which `\fax` and `\fay` shear on its own like a glyph.
-#[derive(Clone, Debug)]
-struct ShapePart {
-    outline: PlacedOutline,
-    /// How far above the baseline the line is that `\fax` leaves in place.
-    ascent: f32,
 }
 
 /// The box behind a glyph.
@@ -70,15 +62,14 @@ impl DrawingShape {
             descent: to_64ths(descent * scale_y) as f32,
         };
         if let Some(outline) = &outline.outline {
-            let outline = PlacedOutline {
+            shape.parts.push(PlacedOutline {
                 outline: Arc::clone(outline),
-                scale: (scale_x / UNITS, scale_y / UNITS),
-                offset: (0.0, -ascent),
-                pen: Point::zero(),
-            };
-            shape.parts.push(ShapePart {
-                outline,
-                ascent: shape.ascent,
+                place: GlyphPlace {
+                    scale: (scale_x / UNITS, scale_y / UNITS),
+                    offset: (0.0, -ascent),
+                    pen: Point::zero(),
+                    ascent: shape.ascent,
+                },
             });
         }
         shape
@@ -92,15 +83,14 @@ impl DrawingShape {
     ) -> Self {
         let square = SourceOutline::square();
         let part = |glyph: GlyphBox| {
-            let outline = PlacedOutline {
+            Some(PlacedOutline {
                 outline: Arc::clone(square.as_ref()?),
-                scale: (glyph.size.0 / UNITS, glyph.size.1 / UNITS),
-                offset: glyph.corner,
-                pen: glyph.pen,
-            };
-            Some(ShapePart {
-                outline,
-                ascent: glyph.ascent,
+                place: GlyphPlace {
+                    scale: (glyph.size.0 / UNITS, glyph.size.1 / UNITS),
+                    offset: glyph.corner,
+                    pen: glyph.pen,
+                    ascent: glyph.ascent,
+                },
             })
         };
         Self {
@@ -111,13 +101,9 @@ impl DrawingShape {
         }
     }
 
-    /// What is drawn, for a run with this `\fax`.
-    pub(crate) fn outlines(&self, fax: f32) -> impl Iterator<Item = PlacedOutline> + '_ {
-        self.parts.iter().map(move |part| {
-            let mut outline = part.outline.clone();
-            outline.pen.x += fax * part.ascent;
-            outline
-        })
+    /// What is drawn.
+    pub(crate) fn outlines(&self) -> &[PlacedOutline] {
+        &self.parts
     }
 
     /// The run metrics the layout and the backend read in place of shaping.
@@ -139,7 +125,7 @@ impl DrawingShape {
 
     /// Left and right edge of what is drawn, from the pen.
     pub(crate) fn ink(&self) -> (f32, f32) {
-        let columns = self.parts.iter().map(|part| part.outline.columns());
+        let columns = self.parts.iter().map(PlacedOutline::columns);
         columns
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
             .unwrap_or_default()

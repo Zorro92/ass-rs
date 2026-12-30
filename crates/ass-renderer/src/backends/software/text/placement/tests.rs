@@ -6,7 +6,7 @@ use tiny_skia::{PathBuilder, Point, Rect};
 
 use super::{nearest_eighth, FirstGlyph, GlyphShape, Placement};
 use crate::backends::software::text::effects::RunEffects;
-use crate::pipeline::outline::{PlacedOutline, SourceOutline};
+use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::pipeline::shaping::ShapedText;
 use crate::pipeline::TextEffect;
 
@@ -16,9 +16,12 @@ fn glyph(x: f32) -> PlacedOutline {
     let outline = SourceOutline::new(&PathBuilder::from_rect(rect)).expect("outline");
     PlacedOutline {
         outline: Arc::new(outline),
-        scale: (1.0 / 64.0, 1.0 / 64.0),
-        offset: (0.0, 0.0),
-        pen: Point::from_xy(x, 0.0),
+        place: GlyphPlace {
+            scale: (1.0 / 64.0, 1.0 / 64.0),
+            offset: (0.0, 0.0),
+            pen: Point::from_xy(x, 0.0),
+            ascent: 0.0,
+        },
     }
 }
 
@@ -35,7 +38,9 @@ fn placement(effects: &[TextEffect], anchor: (f64, f64)) -> Placement {
         ink_max: 30.0,
     };
     let run = RunEffects::with(effects);
-    Placement::new(&run, &shaped, anchor, 1.0, FirstGlyph::of(&glyph(0.0)))
+    let first = glyph(0.0);
+    let first = FirstGlyph::new(first.place, Some(&first.outline));
+    Placement::new(&run, &shaped, anchor, 1.0, Some(first))
 }
 
 fn turned(x: f32, z: f32) -> TextEffect {
