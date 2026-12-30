@@ -99,11 +99,12 @@ impl IntermediateLayer {
             Self::Text(data) => {
                 let left = data.x * data.pixel_aspect;
                 let width = data.approx_width() * data.pixel_aspect;
+                let top = data.y + data.shift as f32;
                 let approx_bounds = (
                     left as u32,
-                    data.y as u32,
+                    top as u32,
                     (left + width.max(200.0)) as u32,
-                    (data.y + data.font_size * 1.5) as u32,
+                    (top + data.font_size * 1.5) as u32,
                 );
                 region.intersects(approx_bounds)
             }
@@ -185,8 +186,11 @@ pub struct TextData {
     pub color: [u8; 4],
     /// X position in square pixels: `pixel_aspect` pixels of the frame each
     pub x: f32,
-    /// Y position
+    /// Y position, where the run is drawn and cut to its clips and the frame
     pub y: f32,
+    /// How many pixels what is left of it is then moved down, or up if
+    /// negative, to keep clear of other events
+    pub shift: i32,
     /// The width of a pixel of the frame over its height, by which the run is
     /// stretched sideways once it is turned. The run's place, its size and all
     /// of its effects are in square pixels before that, except the offset of
@@ -232,6 +236,7 @@ impl TextData {
             color,
             x,
             y,
+            shift: 0,
             pixel_aspect: 1.0,
             effects: SmallVec::new(),
             spacing: 0.0,

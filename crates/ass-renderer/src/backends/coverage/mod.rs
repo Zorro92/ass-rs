@@ -82,6 +82,14 @@ pub enum RenderBitmap {
     },
 }
 
+impl RenderBitmap {
+    /// Move the bitmap down by `rows` pixels, or up if negative.
+    pub(crate) fn move_down(&mut self, rows: i32) {
+        let (Self::Coverage { y, .. } | Self::Rgba { y, .. }) = self;
+        *y = y.saturating_add(rows);
+    }
+}
+
 impl CoverageTile {
     /// Rasterize a screen-space `path` to a coverage tile.
     ///

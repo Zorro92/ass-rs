@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use crate::backends::coverage::clip::{clip_bitmap, split_bitmap};
+use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
 use crate::pipeline::outline::PlacedOutline;
 use crate::pipeline::shaping::{shape_text_cached, ShapeStyle, ShapedText};
@@ -190,7 +190,8 @@ impl super::SoftwareBackend {
         }
     }
 
-    /// What the run's clips keep of its `bitmaps`.
+    /// What the run's clips keep of its `bitmaps`, moved clear of other events.
+    /// Of a run that moves, only what was in the frame before is kept.
     fn clipped(
         &self,
         bitmaps: impl IntoIterator<Item = RenderBitmap>,
@@ -198,7 +199,9 @@ impl super::SoftwareBackend {
     ) -> Vec<RenderBitmap> {
         let mut bitmaps: Vec<_> = bitmaps.into_iter().collect();
         let frame = (self.pixmap.width(), self.pixmap.height());
-        if let Some(clip) = &run.clip {
+        let whole = ClipRect::from_corners(0.0, 0.0, frame.0 as f32, frame.1 as f32, false);
+        let clip = run.clip.or_else(|| (run.shift != 0).then_some(whole));
+        if let Some(clip) = &clip {
             bitmaps = bitmaps
                 .into_iter()
                 .flat_map(|bitmap| clip_bitmap(bitmap, clip, frame))
@@ -211,6 +214,9 @@ impl super::SoftwareBackend {
                 .into_iter()
                 .filter_map(|bitmap| mask.clip_bitmap(bitmap, shape.inverse))
                 .collect();
+        }
+        for bitmap in &mut bitmaps {
+            bitmap.move_down(run.shift);
         }
         bitmaps
     }

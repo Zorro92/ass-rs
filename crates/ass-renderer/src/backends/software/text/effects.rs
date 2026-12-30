@@ -47,11 +47,16 @@ pub(super) struct RunEffects {
     pub(super) shear: (f32, f32),
     pub(super) clip: Option<ClipRect>,
     pub(super) clip_shape: Option<Arc<ClipShape>>,
+    /// How many pixels the run is moved down once it is clipped.
+    pub(super) shift: i32,
 }
 
 impl RunEffects {
     pub(super) fn of(data: &TextData) -> Self {
-        Self::with(&data.effects)
+        Self {
+            shift: data.shift,
+            ..Self::with(&data.effects)
+        }
     }
 
     /// The effects of a run with these `effects`.
@@ -69,6 +74,7 @@ impl RunEffects {
             shear: (0.0, 0.0),
             clip: None,
             clip_shape: None,
+            shift: 0,
         };
         for effect in effects {
             run.set(effect);

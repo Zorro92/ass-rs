@@ -214,6 +214,7 @@ impl super::SoftwarePipeline {
                     color: colors.fill,
                     x: pen_x,
                     y: baseline - shaped.baseline,
+                    shift: 0,
                     pixel_aspect: scales.aspect,
                     effects: SmallVec::new(),
                     spacing,

@@ -3,36 +3,10 @@
 use ass_core::parser::Event;
 
 use super::margins::Margins;
-use crate::pipeline::{tag_processor::ProcessedTags, IntermediateLayer, TextEffect};
+use crate::pipeline::tag_processor::ProcessedTags;
 use crate::utils::{EventTimes, FrameTime};
 
 impl super::SoftwarePipeline {
-    /// Shift every layer of an event vertically by `dy`, along with the points
-    /// they turn about (used after collision resolution moves the event to a
-    /// free slot).
-    pub(super) fn offset_layers_y(layers: &mut [IntermediateLayer], dy: f32) {
-        for layer in layers {
-            match layer {
-                IntermediateLayer::Text(text) => {
-                    text.y += dy;
-                    for effect in &mut text.effects {
-                        if let TextEffect::Rotation {
-                            origin: Some((_, y)),
-                            ..
-                        } = effect
-                        {
-                            *y += dy;
-                        }
-                    }
-                }
-                IntermediateLayer::Raster(raster) => {
-                    raster.y = (raster.y as f32 + dy).max(0.0) as u32;
-                }
-                IntermediateLayer::Vector(_) => {}
-            }
-        }
-    }
-
     /// The point that an event's block is lined up with: its script position
     /// at `time`, or a point on its margins, times `scale`.
     pub(super) fn calculate_position_from_tags(
