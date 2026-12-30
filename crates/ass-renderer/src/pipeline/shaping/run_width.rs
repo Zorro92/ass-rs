@@ -15,19 +15,6 @@ impl ShapedText {
         self.width + spacing * clusters as f32
     }
 
-    /// The width that a karaoke sweep goes over with `spacing` after every
-    /// character but the last one. Of that one, libass only counts the first
-    /// glyph, without the room after it.
-    pub(crate) fn sung_width(&self, spacing: f32) -> f64 {
-        let letters = self.glyphs.chunk_by(|a, b| a.cluster == b.cluster);
-        let last = letters.max_by_key(|letter| letter[0].cluster);
-        let others = last.map_or(0.0, |letter| {
-            let glyphs = letter.iter().map(|glyph| glyph.x_advance + glyph.room);
-            glyphs.sum::<f32>() - letter[0].x_advance + spacing
-        });
-        f64::from(self.spaced_width(spacing)) - f64::from(others)
-    }
-
     /// The leftmost start and the rightmost end of a letter with `spacing`
     /// after each, from the start of the run. For libass, a letter starts where
     /// its first glyph is drawn: a mark in right-to-left text.
@@ -116,6 +103,51 @@ impl ShapedText {
     }
 }
 
+/// The width that a karaoke sweep goes over, added up piece by piece in the
+/// order of the text: from its first letter to the end of its last one.
+///
+/// libass puts the letter spacing after every character here, even one that is
+/// part of the letter before it, such as an accent. Of the last letter it only
+/// counts the first glyph, without the room after it.
+#[derive(Default)]
+pub(crate) struct SungWidth {
+    /// The advances of the pieces so far and the characters in them.
+    end: (f32, usize),
+    /// The number of the character that the first letter starts with.
+    first: Option<usize>,
+    pub(crate) pixels: f64,
+}
+
+impl SungWidth {
+    /// Go on over the next piece, the `shaped` form of `text`. A drawing has no
+    /// glyphs and is a run of its own.
+    pub(crate) fn add(&mut self, text: &str, shaped: &ShapedText, spacing: f32) {
+        if shaped.glyphs.is_empty() {
+            self.pixels += f64::from(shaped.width);
+            return;
+        }
+        let (advances, characters) = self.end;
+        let start = |letter: &[ShapedGlyph]| {
+            let before = text.char_indices().map(|(start, _)| start);
+            characters
+                + before
+                    .take_while(|&at| at < letter[0].cluster as usize)
+                    .count()
+        };
+        let letters = || shaped.glyphs.chunk_by(|a, b| a.cluster == b.cluster);
+        let first = letters().min_by_key(|letter| letter[0].cluster);
+        let last = letters().max_by_key(|letter| letter[0].cluster);
+        if let Some((first, last)) = first.zip(last) {
+            let first = *self.first.get_or_insert(start(first));
+            let glyphs = last.iter().map(|glyph| glyph.x_advance + glyph.room);
+            let others = glyphs.sum::<f32>() - last[0].x_advance;
+            let spaces = f64::from(spacing) * (start(last) - first) as f64;
+            self.pixels = f64::from(advances + shaped.width - others) + spaces;
+        }
+        self.end = (advances + shaped.width, characters + text.chars().count());
+    }
+}
+
 impl ShapedGlyph {
     /// Where a climbing baseline is after the glyph, in whole 64ths of a pixel,
     /// if it is at `climbed` before it.
@@ -128,7 +160,7 @@ impl ShapedGlyph {
 mod tests {
     use super::super::test_font::{build_with_boxes, Name};
     use crate::pipeline::font_set::FontSet;
-    use crate::pipeline::shaping::{shape_text, ShapedText};
+    use crate::pipeline::shaping::{shape_text, ShapedText, SungWidth};
 
     #[test]
     fn a_sheared_baseline_does_not_climb_with_the_spacing() {
@@ -177,6 +209,15 @@ mod tests {
         shape_text(text, "Marks", 256.0, &FontSet::new(fonts)).expect("shape")
     }
 
+    /// The width of a sweep over these pieces.
+    fn sung(pieces: &[&str], spacing: f32) -> f64 {
+        let mut width = SungWidth::default();
+        for piece in pieces {
+            width.add(piece, &letters(piece), spacing);
+        }
+        width.pixels
+    }
+
     /// The mark is centred on its letter, and its glyph comes first.
     #[test]
     fn a_letter_starts_at_its_first_glyph() {
@@ -190,12 +231,27 @@ mod tests {
 
     #[test]
     fn a_sweep_ends_with_the_first_glyph_of_the_last_letter() {
-        let sung = |text, spacing| letters(text).sung_width(spacing);
+        let sung = |text, spacing| sung(&[text], spacing);
         assert_eq!(sung("AAA", 7.0), 167.0);
         assert_eq!(sung("ببب", 7.0), 167.0);
         let mark = f64::from(letters("َ").width);
         assert_eq!(sung("ببَ", 0.0), 51.0 + mark);
         assert_eq!(sung("", 7.0), 0.0);
+    }
+
+    #[test]
+    fn a_sweep_goes_over_all_pieces_of_a_run() {
+        assert_eq!(sung(&["AA", "ببب", "A"], 7.0), 6.0 * 51.0 + 5.0 * 7.0);
+        assert_eq!(sung(&["AA", ""], 7.0), 109.0);
+        assert_eq!(sung(&["", "AA"], 7.0), 109.0);
+    }
+
+    /// The mark is a character without a letter of its own.
+    #[test]
+    fn a_sweep_counts_the_spacing_after_every_character() {
+        let whole = f64::from(letters("بَب").width);
+        assert_eq!(sung(&["بَب"], 7.0), whole + 14.0);
+        assert_eq!(sung(&["بَ", "ب"], 7.0), whole + 14.0);
     }
 
     /// The last letter of the text is the first one on the line.
@@ -215,7 +271,9 @@ mod tests {
         );
         assert_eq!(shaped.width, 102.0 + room);
         assert_eq!(shaped.letter_span(-20.0), Some((0.0, 62.0 + room)));
-        assert_eq!(shaped.sung_width(-20.0), 82.0);
+        let mut width = SungWidth::default();
+        width.add("بب", &shaped, -20.0);
+        assert_eq!(width.pixels, 82.0);
     }
 
     #[test]

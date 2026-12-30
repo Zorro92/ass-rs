@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
-use crate::pipeline::shaping::{shape_text_cached, RunText, ShapeStyle, ShapedText};
+use crate::pipeline::shaping::{shape_text_cached, RunText, ShapeStyle, ShapedText, SungWidth};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::{to_64ths, RenderError};
 
@@ -74,7 +74,7 @@ impl super::SoftwareBackend {
         }
         let run = RunEffects::of(data);
         let mut glyphs = Vec::new();
-        let (mut width, mut sung_width) = (0.0, 0.0);
+        let mut sung_width = SungWidth::default();
         for piece in pieces {
             let shaped = self.shaped_run(piece, &run)?;
             let mut placed = self.run_glyphs(piece, &run, &shaped)?;
@@ -88,8 +88,9 @@ impl super::SoftwareBackend {
             } else {
                 glyphs.append(&mut placed);
             }
-            sung_width = width + shaped.sung_width(data.spacing);
-            width += f64::from(shaped.spaced_width(data.spacing));
+            if run.karaoke.is_some() {
+                sung_width.add(&piece.text, &shaped, data.spacing);
+            }
         }
         let projection = RunProjection::new(&data.view, data.pixel_aspect, &run);
         let border = run.border.filter(|_| run.is_bordered());
@@ -116,7 +117,7 @@ impl super::SoftwareBackend {
             let (sung, unsung) = match run.karaoke {
                 Some((f64::NEG_INFINITY, unsung)) => (None, Some(fill(unsung))),
                 Some((progress, unsung)) if progress.is_finite() => {
-                    let sung = to_64ths(sung_width * progress);
+                    let sung = to_64ths(sung_width.pixels * progress);
                     let column = sweep_column(&glyphs, &projection, sung);
                     let sung = split_bitmap(fill(data.color), column).0;
                     (sung, split_bitmap(fill(unsung), column).1)
