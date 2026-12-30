@@ -228,7 +228,7 @@ mod tests {
     fn points_are_whole_64ths_at_the_shaping_size() {
         let font = build_with_boxes(1, &[], &[], None, &[[1, 0, 101, 500]]);
         let face = Face::parse(&font, 0).expect("face");
-        let advances = HintedAdvances::of(&face, &FontMetrics::from_face(&face));
+        let advances = HintedAdvances::of(&face, &FontMetrics::from_face(&face), 20.0.into());
         let outline = GlyphOutline::of(&face, GlyphId(0), advances.steps()).expect("outline");
         let bounds = outline.path().expect("path").bounds();
         let edges = [bounds.left(), bounds.right(), bounds.top()];

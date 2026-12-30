@@ -78,24 +78,21 @@ impl<'a> SizedFace<'a> {
     ) -> Result<Self, RenderError> {
         let ttf = face.ttf()?;
         let metrics = FontMetrics::from_face(&ttf);
-        let advances = HintedAdvances::of(&ttf, &metrics);
-        let size = size.for_height(metrics.sized_height());
-        let height = |units: f32| {
-            let is_measured = !size.is_of_font();
-            is_measured.then(|| size.y(advances.exact(units as i32)))
-        };
+        let advances = HintedAdvances::of(&ttf, &metrics, size);
+        let height = |units: f32| size.y(advances.height(units as i32));
+        let is_auto_hinted = !size.is_of_font() && is_hinted_by_code(&ttf) == Some(false);
         Ok(Self {
             id: face.id,
             face,
-            auto_hinters: (is_hinted_by_code(&ttf) == Some(false)).then(|| fonts.auto_hinters()),
+            auto_hinters: is_auto_hinted.then(|| fonts.auto_hinters()),
             shapers: face.shapers(fonts, &ttf),
             advances,
             size,
             synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),
             ttf,
-            em_size: metrics.em_size(size.down as f32),
-            ascent: height(metrics.ascender).unwrap_or_default(),
-            descent: height(metrics.descender).unwrap_or_default(),
+            em_size: (size.units().1 * advances.steps()) as f32 * metrics.units_per_em,
+            ascent: height(metrics.ascender),
+            descent: height(metrics.descender),
         })
     }
 
@@ -175,11 +172,7 @@ impl<'a> SizedFace<'a> {
             id,
             offset: (x_offset, y_offset),
             advance,
-            hinted: if self.size.is_of_font() {
-                self.advances.exact(advance)
-            } else {
-                self.advances.hinted(auto_hinted, own, advance)
-            },
+            hinted: self.advances.hinted(auto_hinted, own, advance),
         }
     }
 

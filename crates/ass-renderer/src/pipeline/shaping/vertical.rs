@@ -42,19 +42,19 @@ pub(super) fn vertical_advance(face: &Face<'_>, glyph: GlyphId) -> f32 {
 pub(super) struct Turn {
     right: i64,
     down: i64,
-    /// What the turned glyph advances by.
-    pub(super) advance: i64,
+    /// How long the lines along the turned glyph are.
+    pub(super) line: i64,
 }
 
 impl Turn {
     pub(super) fn of(face: &Face<'_>, glyph: GlyphId, advances: HintedAdvances) -> Self {
         let descender = face.typographic_descender().map_or(0, i32::from);
-        let descender = advances.exact(descender);
-        let advance = advances.exact(vertical_advance(face, glyph) as i32);
+        let descender = advances.height(descender);
+        let advance = vertical_advance(face, glyph) as i32;
         Self {
-            right: advance + descender,
+            right: advances.exact(advance) + descender,
             down: -descender,
-            advance,
+            line: advances.height(advance),
         }
     }
 
@@ -88,7 +88,7 @@ mod tests {
         let turn = Turn {
             right: 50,
             down: 7,
-            advance: 60,
+            line: 60,
         };
         let mut points = [Point::from_xy(1.0, 0.0), Point::from_xy(0.0, -1.0)];
         turn.transform().map_points(&mut points);

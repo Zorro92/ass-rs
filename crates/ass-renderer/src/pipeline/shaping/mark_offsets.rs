@@ -115,7 +115,7 @@ mod tests {
     fn offsets(glyphs: &[(u16, (i32, i32), i32)], marks_first: bool) -> Vec<(i64, i64)> {
         let font = build_with_stacked_marks((VOWEL, [5, 0]), (DOT, [-5, 20]));
         let face = Face::parse(&font, 0).expect("font");
-        let scale = HintedAdvances::of(&face, &FontMetrics::from_face(&face));
+        let scale = HintedAdvances::of(&face, &FontMetrics::from_face(&face), 20.0.into());
         let glyphs: Vec<_> = glyphs
             .iter()
             .map(|&(id, offset, advance)| LetterGlyph {

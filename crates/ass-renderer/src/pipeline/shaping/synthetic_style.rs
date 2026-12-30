@@ -33,8 +33,8 @@ impl SyntheticStyle {
         }
     }
 
-    /// Put the `outline` of a glyph of `face` into this style. A font unit is
-    /// `steps` units of the outline.
+    /// Put the `outline` of a glyph of `face` into this style. It is emboldened
+    /// as if a font unit were `steps` of its units.
     pub(super) fn apply(self, outline: &mut GlyphOutline, face: &Face<'_>, steps: f64) {
         if self.italic {
             let tables = face.tables();

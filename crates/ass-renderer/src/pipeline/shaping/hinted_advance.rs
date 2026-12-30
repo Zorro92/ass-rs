@@ -4,33 +4,46 @@
 //! half a percent wider or narrower than the font's own widths make them,
 //! while the outlines keep their size. The rounding was learned by comparing
 //! the advances FreeType gives for the glyphs of a few hundred fonts.
+//!
+//! At a font size of 0 FreeType leaves glyphs in font units, which libass takes
+//! for 64ths of a pixel. Whatever else libass works out from the font is
+//! nothing then: how high it is, where its lines go and what it moves glyphs by.
 
 use ttf_parser::{Face, Tag};
 
 use super::glyph_size::SHAPING_SIZE;
-use super::FontMetrics;
+use super::{FontMetrics, GlyphSize};
 
 /// The longest `prep` table that does no hinting: it only sets how the
 /// glyphs are smoothed.
 const EMPTY_PROGRAM: usize = 7;
 
+/// A factor of one.
+const ONE: i64 = 1 << 16;
+
 /// How the font units of a face become 1/64 pixels at the shaping size, as
 /// factors in 1/65536.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct HintedAdvances {
-    /// For advances.
-    advance: i64,
-    /// For heights and what is not on the grid of whole pixels.
+    /// For advances, unless they are left as they are.
+    advance: Option<i64>,
+    /// For outlines and what is not on the grid of whole pixels.
     exact: i64,
+    /// For the heights and the thickness that the font says something has.
+    height: i64,
     /// How many units the em has, and how many whole 64ths of a pixel. These
     /// are what HarfBuzz scales by whatever positions glyphs.
     em: (i64, i64),
 }
 
 impl HintedAdvances {
-    /// The factors for `face`, whose metrics are `metrics`.
-    pub(super) fn of(face: &Face<'_>, metrics: &FontMetrics) -> Self {
+    /// The factors for `face`, whose metrics are `metrics`, when its glyphs are
+    /// drawn at `size`.
+    pub(super) fn of(face: &Face<'_>, metrics: &FontMetrics, size: GlyphSize) -> Self {
         let units_per_em = i64::from(face.units_per_em());
+        if size.is_of_font() {
+            return Self::in_font_units(units_per_em);
+        }
         let has_whole_em = asks_for_whole_em(face) && is_hinted_by_code(face) == Some(true);
         Self::new(units_per_em, unrounded_factor(metrics), has_whole_em)
     }
@@ -45,9 +58,20 @@ impl HintedAdvances {
             exact
         };
         Self {
-            advance,
+            advance: Some(advance),
             exact,
+            height: exact,
             em: (units_per_em, (units_per_em * exact) >> 16),
+        }
+    }
+
+    /// The factors at a font size of 0.
+    const fn in_font_units(units_per_em: i64) -> Self {
+        Self {
+            advance: None,
+            exact: ONE,
+            height: 0,
+            em: (units_per_em, 0),
         }
     }
 
@@ -65,7 +89,8 @@ impl HintedAdvances {
     /// The 64ths of a pixel at the shaping size that a glyph `own` units wide
     /// advances by.
     fn whole(self, own: i32) -> i64 {
-        (scale(own, self.advance) + 32) & !63
+        self.advance
+            .map_or_else(|| i64::from(own), |factor| (scale(own, factor) + 32) & !63)
     }
 
     /// The `units` that the font adds to an advance or moves a glyph by, in
@@ -87,9 +112,20 @@ impl HintedAdvances {
         scale(units, self.exact)
     }
 
-    /// The 64ths of a pixel at the shaping size in a font unit.
+    /// A height of `units` that the font gives, in 64ths of a pixel at the
+    /// shaping size.
+    pub(super) fn height(self, units: i32) -> i64 {
+        scale(units, self.height)
+    }
+
+    /// The 64ths of a pixel at the shaping size in a font unit of an outline.
     pub(super) fn steps(self) -> f64 {
-        self.exact as f64 / 65536.0
+        self.exact as f64 / ONE as f64
+    }
+
+    /// The same for a font unit of a height.
+    pub(super) fn height_steps(self) -> f64 {
+        self.height as f64 / ONE as f64
     }
 }
 
@@ -180,9 +216,9 @@ mod tests {
     fn lines_are_whole_64ths_high() {
         let factors = factors(2048, 2288, false);
         let size = GlyphSize::from(16.0);
-        assert_eq!(size.y(factors.exact(1854)), 830.0 / 64.0);
-        assert_eq!(size.y(factors.exact(-434)), -194.0 / 64.0);
-        assert_eq!(GlyphSize::from(0.0).y(factors.exact(1854)), 0.0);
+        assert_eq!(size.y(factors.height(1854)), 830.0 / 64.0);
+        assert_eq!(size.y(factors.height(-434)), -194.0 / 64.0);
+        assert_eq!(GlyphSize::from(0.0).y(factors.height(1854)), 0.0);
     }
 
     #[test]
@@ -191,6 +227,17 @@ mod tests {
         assert_eq!(advances.hinted(Some(129 * 64), 500, 500), 129 * 64);
         assert_eq!(advances.hinted(Some(129 * 64), 500, 490), 129 * 64 - 164);
         assert_eq!(advances.hinted(Some(129 * 64), 500, 0), 0);
+    }
+
+    #[test]
+    fn only_glyphs_have_a_size_at_a_font_size_of_zero() {
+        let factors = HintedAdvances::in_font_units(1000);
+        assert_eq!((factors.exact(-7), factors.steps()), (-7, 1.0));
+        assert_eq!((factors.height(800), factors.height_steps()), (0, 0.0));
+        assert_eq!((factors.placed(90), factors.attached(90)), (0, 0));
+        assert_eq!(factors.hinted(None, 501, 501), 501);
+        assert_eq!(factors.hinted(None, 501, 450), 501, "no kerning");
+        assert_eq!(factors.hinted(None, 501, 0), 0, "a mark");
     }
 
     #[test]

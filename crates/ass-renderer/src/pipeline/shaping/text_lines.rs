@@ -20,8 +20,8 @@ impl TextLines {
     /// `outline` of a glyph of `face` with these lines, each a bar from the
     /// glyph's origin to its `advance`. Place and thickness are the font's; a
     /// font that puts a line on the wrong side of the baseline gets none.
-    /// The outline has y pointing down and `steps` units to a font unit; it is
-    /// `None` for a glyph without ink.
+    /// The outline has y pointing down, and is `None` for a glyph without ink. A
+    /// font unit of the place and the thickness is `steps` of its units.
     pub(super) fn add_to(
         self,
         outline: Option<Path>,

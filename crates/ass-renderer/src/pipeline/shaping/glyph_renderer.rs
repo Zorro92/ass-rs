@@ -33,6 +33,8 @@ pub struct GlyphRenderer {
 struct GlyphKey {
     font_id: FontId,
     glyph_id: u32,
+    /// Whether the outline is in font units.
+    of_font: bool,
     turned: bool,
     synthetic: SyntheticStyle,
     lines: TextLines,
@@ -119,6 +121,7 @@ impl GlyphRenderer {
         let key = GlyphKey {
             font_id: glyph.font_id,
             glyph_id: glyph.glyph_id,
+            of_font: glyph.size.is_of_font(),
             turned: glyph.turned,
             synthetic: glyph.synthetic,
             lines,
@@ -153,7 +156,7 @@ fn glyph_place(glyph: &ShapedGlyph, pen: Point) -> GlyphPlace {
 mod tests {
     use super::{GlyphRenderer, TextLines, MAX_OUTLINES};
     use crate::pipeline::font_set::FontSet;
-    use crate::pipeline::shaping::shape_text;
+    use crate::pipeline::shaping::{shape_text, GlyphSize};
 
     #[test]
     fn an_animated_size_needs_one_outline() {
@@ -169,6 +172,20 @@ mod tests {
         let (small, large) = (width(20.0), width(80.0));
         assert!((large - 4.0 * small).abs() < 1e-3, "{small} and {large}");
         assert_eq!(renderer.glyph_cache.len(), 1);
+    }
+
+    #[test]
+    fn outlines_at_a_size_of_zero_are_others() {
+        let fonts = FontSet::system();
+        let mut renderer = GlyphRenderer::new();
+        let mut width = |size: GlyphSize| {
+            let shaped = shape_text("i", "Arial", size, &fonts).expect("shape");
+            let glyph = &shaped.glyphs[0];
+            let outline = renderer.outline(glyph, &fonts, TextLines::default());
+            let outline = outline.expect("render").expect("ink");
+            outline.path().bounds().width()
+        };
+        assert!(width(20.0.into()) > 2.0 * width(GlyphSize::scaled(0.0, (100.0, 100.0))));
     }
 
     #[test]

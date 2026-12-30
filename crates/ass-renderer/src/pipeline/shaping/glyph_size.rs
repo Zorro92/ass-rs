@@ -4,9 +4,6 @@
 /// The size that libass shapes text and loads the outlines of glyphs at.
 pub(super) const SHAPING_SIZE: i64 = 256;
 
-/// About how large most fonts are drawn at a font size of 0.
-const SIZE_OF_ZERO: f64 = 36.0;
-
 /// A [`GlyphSize`] as part of a cache key.
 pub(crate) type GlyphSizeKey = ([u64; 2], bool);
 
@@ -19,8 +16,9 @@ pub struct GlyphSize {
     pub across: f64,
     /// The size that heights go by.
     pub down: f64,
-    /// Whether the font size is 0. The font says how large the glyphs are then,
-    /// and the numbers above are only close to that.
+    /// Whether the font size is 0. The font says how large the glyphs are then:
+    /// one of its units is a 64th of a pixel where the numbers above are
+    /// [`SHAPING_SIZE`].
     of_font: bool,
 }
 
@@ -41,7 +39,7 @@ impl GlyphSize {
     /// percentages.
     pub(crate) fn scaled(size: f64, (scale_x, scale_y): (f64, f64)) -> Self {
         let of_font = size == 0.0;
-        let size = if of_font { SIZE_OF_ZERO } else { size };
+        let size = if of_font { SHAPING_SIZE as f64 } else { size };
         Self {
             across: scale_x / 100.0 * size,
             down: scale_y / 100.0 * size,
@@ -52,21 +50,6 @@ impl GlyphSize {
     /// Whether the font size is 0.
     pub(super) fn is_of_font(self) -> bool {
         self.of_font
-    }
-
-    /// The size for a font that is `height` units high. At a font size of 0,
-    /// one of its units is a 64th of a pixel.
-    pub(super) fn for_height(self, height: f32) -> Self {
-        if !self.of_font {
-            return self;
-        }
-        let size = f64::from(height) / 64.0;
-        let sized = |length: f64| length / SIZE_OF_ZERO * size;
-        Self {
-            across: sized(self.across),
-            down: sized(self.down),
-            of_font: true,
-        }
     }
 
     /// The width and height in pixels of a 64th of a pixel at the shaping
@@ -115,13 +98,11 @@ mod tests {
     }
 
     #[test]
-    fn fonts_say_how_large_a_size_of_zero_is() {
+    fn a_size_of_zero_is_not_the_shaping_size() {
         let zero = GlyphSize::scaled(0.0, (100.0, 250.0));
-        let size = zero.for_height(1280.0);
-        assert_eq!((size.across, size.down), (20.0, 50.0));
-        let other = GlyphSize::scaled(10.0, (100.0, 250.0));
-        assert_eq!(other.for_height(1280.0), other);
-        let nominal = GlyphSize::scaled(zero.across, (100.0, 250.0));
-        assert_ne!(zero.key(), nominal.key());
+        assert_eq!(zero.units(), (1.0 / 64.0, 2.5 / 64.0));
+        let same = GlyphSize::scaled(256.0, (100.0, 250.0));
+        assert_eq!((same.across, same.down), (zero.across, zero.down));
+        assert_ne!(zero.key(), same.key());
     }
 }
