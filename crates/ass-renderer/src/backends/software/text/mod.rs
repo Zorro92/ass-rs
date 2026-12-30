@@ -14,6 +14,7 @@ use crate::pipeline::{DrawPass, TextData};
 use crate::utils::{to_64ths, RenderError};
 
 mod clip_masks;
+mod composed;
 mod effects;
 mod glyph_map;
 mod glyph_mask;
