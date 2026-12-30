@@ -11,6 +11,7 @@ use fontdb::ID as FontId;
 use harfrust::Font;
 
 use super::faces::{FontData, MAX_BYTES};
+use super::glyph_measures::MeasureWeights;
 use super::style_place::StylePlace;
 use crate::utils::LimitedCache;
 
@@ -45,6 +46,8 @@ pub(crate) struct StyledFont {
     pub(super) rules: Font,
     /// The exact place of the style, if it is a named one of the font.
     pub(super) place: Option<StylePlace>,
+    /// What the measures of glyphs depend on there.
+    pub(super) weights: MeasureWeights,
 }
 
 impl StyledFont {
@@ -60,10 +63,14 @@ impl StyledFont {
             return Self {
                 rules: font,
                 place: None,
+                weights: MeasureWeights::default(),
             };
         };
+        let place = StylePlace::of(&font, style);
+        let weights = place.as_ref().map(|place| MeasureWeights::of(&font, place));
         Self {
-            place: StylePlace::of(&font, style),
+            place,
+            weights: weights.unwrap_or_default(),
             rules: font.instance_builder().named_instance(style).build(),
         }
     }

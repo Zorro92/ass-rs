@@ -76,6 +76,40 @@ fn glyph_changes(moves: &[Move]) -> Vec<u8> {
     changes
 }
 
+/// Changes that apply in one `region`, with one for each glyph.
+fn store(region: Region, changes: &[i16]) -> Vec<u8> {
+    let [from, peak, to] = region.map(place);
+    let mut store = words(&[1, 0, 12, 1, 0, 22]);
+    store.extend(words(&[1, 1, from, peak, to]));
+    let count = changes.len() as i16;
+    store.extend(words(&[count, i16::from(count > 0), 1, 0]));
+    store.extend(words(changes));
+    store
+}
+
+/// A table with how much wider each glyph gets where the `changes` apply.
+pub(super) fn hvar(region: Region, changes: &[i16]) -> Table {
+    let mut table = words(&[1, 0, 0, 20, 0, 0, 0, 0, 0, 0]);
+    table.extend(store(region, changes));
+    (*b"HVAR", table)
+}
+
+/// Tables with the `heights` of the glyphs and how much higher each gets where
+/// the `changes` apply.
+pub(super) fn vertical(heights: &[i16], region: Region, changes: &[i16]) -> [Table; 3] {
+    let mut header = vec![0; 36];
+    header[1] = 1;
+    header[35] = heights.len() as u8;
+    let own = heights.iter().flat_map(|&height| words(&[height, 0]));
+    let mut table = words(&[1, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0]);
+    table.extend(store(region, changes));
+    [
+        (*b"vhea", header),
+        (*b"vmtx", own.collect()),
+        (*b"VVAR", table),
+    ]
+}
+
 /// A table for one glyph, which is drawn by this `charstring`. Its changes
 /// apply in this `region`.
 pub(super) fn cff2(charstring: &[u8], region: Region) -> Table {
@@ -84,10 +118,7 @@ pub(super) fn cff2(charstring: &[u8], region: Region) -> Table {
         [&[0, 0, 0, 1, 1, 1, end], item].concat()
     };
     let at = |offset: usize| [&[29][..], &(offset as u32).to_be_bytes()].concat();
-    let [from, peak, to] = region.map(place);
-    let mut store = words(&[1, 0, 12, 1, 0, 22]);
-    store.extend(words(&[1, 1, from, peak, to]));
-    store.extend(words(&[0, 0, 1, 0]));
+    let store = store(region, &[]);
     let charstrings = index(charstring);
     let start = 5 + 19 + 4;
     let fonts = start + charstrings.len();

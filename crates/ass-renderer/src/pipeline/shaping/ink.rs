@@ -15,7 +15,7 @@ pub(super) fn glyph_ink(
     turned: bool,
     synthetic: SyntheticStyle,
 ) -> Option<(f32, f32)> {
-    let turn = turned.then(|| Turn::of(&face.ttf, glyph, face.advances));
+    let turn = turned.then(|| Turn::of(&face.ttf, &face.font, glyph, face.advances));
     let outline = glyph_path(
         &face.ttf,
         &face.font,

@@ -161,15 +161,13 @@ impl<'a> SizedFace<'a> {
     /// `turned`, that is how high it is.
     pub(super) fn advance(&self, glyph: GlyphId, turned: bool) -> i64 {
         if turned {
-            return self
-                .advances
-                .whole(vertical_advance(&self.ttf, glyph) as i32);
+            let own = vertical_advance(&self.ttf, &self.font, glyph);
+            return self.advances.whole(own);
         }
         let hinted = self.is_auto_hinted.then(|| self.hinted(glyph)).flatten();
-        hinted.and_then(|glyph| glyph.advance).unwrap_or_else(|| {
-            let own = self.ttf.glyph_hor_advance(glyph).map_or(0, i32::from);
-            self.advances.whole(own)
-        })
+        hinted
+            .and_then(|glyph| glyph.advance)
+            .unwrap_or_else(|| self.advances.whole(self.font.width(&self.ttf, glyph)))
     }
 
     /// `glyph` after hinting it.

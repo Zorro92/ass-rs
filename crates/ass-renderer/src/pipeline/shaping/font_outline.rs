@@ -82,7 +82,9 @@ fn scale(factor: i64) -> Option<Scale26Dot6> {
 #[cfg(test)]
 mod tests {
     use super::super::shaping_fonts::StyledFont;
-    use super::super::test_font::{build_with_boxes, build_with_points, fvar, with_tables};
+    use super::super::test_font::{
+        build_with_boxes, build_with_points, fvar, make_composite, with_tables,
+    };
     use super::super::test_variations::{gvar, Move};
     use super::{contours, scale, Kind, OutlinePoint};
 
@@ -134,14 +136,7 @@ mod tests {
         let boxes = [[0, 0, 100, 500], [0, 0, 7, 7]];
         let mut font = build_with_boxes(2, &[], &[], None, &boxes);
         if part {
-            let words = |words: &[i16]| -> Vec<u8> {
-                words.iter().flat_map(|word| word.to_be_bytes()).collect()
-            };
-            let last = words(&[1, 0, 0, 7, 7, 3, 0]);
-            let last = font.windows(last.len()).position(|bytes| bytes == last);
-            let glyph = words(&[-1, 0, 0, 7, 7, 3, 0, 0, 0]);
-            let last = last.expect("glyph");
-            font[last..last + glyph.len()].copy_from_slice(&glyph);
+            make_composite(&mut font, 0);
         }
         let fvar = fvar((*b"wght", [100, 400, 900]), &[(256, 550)]);
         let font = with_tables(&font, &[(*b"fvar", fvar), gvar(&moves)]);

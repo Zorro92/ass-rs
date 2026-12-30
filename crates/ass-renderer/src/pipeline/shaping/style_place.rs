@@ -7,7 +7,7 @@
 use alloc::vec::Vec;
 
 use harfrust::Font;
-use read_fonts::tables::variations::{Tuple, TupleVariationHeader};
+use read_fonts::tables::variations::{ItemVariationStore, Tuple, TupleVariationHeader};
 use read_fonts::types::Fixed;
 use read_fonts::TableProvider;
 
@@ -47,16 +47,40 @@ impl StylePlace {
     /// `peak`.
     pub(super) fn weight(&self, header: &TupleVariationHeader<'_>, peak: &Tuple<'_>) -> Fixed {
         let region = header.intermediate_tuples();
-        let axes = self.0.iter().zip(peak.values()).enumerate();
-        axes.fold(Fixed::ONE, |weight, (axis, (&at, peak))| {
+        let reaches = peak.values().iter().enumerate().map(|(axis, peak)| {
             let peak = peak.get().to_fixed();
             let edge = |edge: &Tuple<'_>| edge.get(axis).unwrap_or_default().to_fixed();
             let (start, end) = match &region {
                 Some((start, end)) => (edge(start), edge(end)),
                 None => (peak.min(Fixed::ZERO), peak.max(Fixed::ZERO)),
             };
-            Reach { start, peak, end }.weigh(weight, at)
-        })
+            Reach { start, peak, end }
+        });
+        self.weight_within(reaches)
+    }
+
+    /// How much the changes of each region of `store` apply here.
+    pub(super) fn weights(&self, store: &ItemVariationStore<'_>) -> Vec<Fixed> {
+        let Ok(regions) = store.variation_region_list() else {
+            return Vec::new();
+        };
+        let regions = regions.variation_regions();
+        let weights = regions.iter().map_while(|region| {
+            let axes = region.ok()?.region_axes();
+            let reaches = axes.iter().map(|axis| Reach {
+                start: axis.start_coord().to_fixed(),
+                peak: axis.peak_coord().to_fixed(),
+                end: axis.end_coord().to_fixed(),
+            });
+            Some(self.weight_within(reaches))
+        });
+        weights.collect()
+    }
+
+    /// The weight here of changes that reach so far along each axis.
+    fn weight_within(&self, reaches: impl Iterator<Item = Reach>) -> Fixed {
+        let axes = self.0.iter().zip(reaches);
+        axes.fold(Fixed::ONE, |weight, (&at, reach)| reach.weigh(weight, at))
     }
 }
 

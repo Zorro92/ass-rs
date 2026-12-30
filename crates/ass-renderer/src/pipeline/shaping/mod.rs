@@ -19,6 +19,7 @@ mod font_metrics;
 mod font_outline;
 mod font_queries;
 pub(crate) mod font_select;
+mod glyph_measures;
 mod glyph_outline;
 mod glyph_renderer;
 mod glyph_size;

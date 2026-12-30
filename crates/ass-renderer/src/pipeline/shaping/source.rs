@@ -21,11 +21,11 @@ pub(super) fn source_outline(
 ) -> Option<SourceOutline> {
     let id = GlyphId(glyph.glyph_id as u16);
     let advances = HintedAdvances::of(face, &FontMetrics::from_face(face), glyph.size);
-    let turn = glyph.turned.then(|| Turn::of(face, id, advances));
+    let turn = glyph.turned.then(|| Turn::of(face, font, id, advances));
     let outline = glyph_path(face, font, id, advances, glyph.synthetic, turn.as_ref());
     let length = match &turn {
         Some(turn) => turn.line,
-        None => advances.exact(face.glyph_hor_advance(id).map_or(0, i32::from)),
+        None => advances.exact(font.width(face, id)),
     };
     let outline = lines.add_to(outline, face, length as f32, advances.height_steps())?;
     SourceOutline::new(&outline)

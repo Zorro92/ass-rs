@@ -9,6 +9,7 @@ use tiny_skia::Transform;
 use ttf_parser::{Face, GlyphId};
 
 use super::hinted_advance::HintedAdvances;
+use super::shaping_fonts::StyledFont;
 
 /// The first character whose glyph is turned in an `@` font.
 const VERTICAL_LOWER_BOUND: u32 = 0x02F1;
@@ -23,17 +24,17 @@ pub(super) fn turns(ch: char) -> bool {
     u32::from(ch) >= VERTICAL_LOWER_BOUND
 }
 
-/// The vertical advance of `glyph` in font units: its `vmtx` advance, else
+/// The vertical advance of `glyph` of `font`, which is parsed as `face`, in
+/// font units: its `vmtx` advance, else
 /// the typographic ascender less descender (what libass gets from a font
 /// without vertical metrics), else the horizontal header's.
-pub(super) fn vertical_advance(face: &Face<'_>, glyph: GlyphId) -> f32 {
-    face.glyph_ver_advance(glyph).map_or_else(
-        || match (face.typographic_ascender(), face.typographic_descender()) {
-            (Some(ascender), Some(descender)) => f32::from(ascender) - f32::from(descender),
-            _ => f32::from(face.ascender()) - f32::from(face.descender()),
-        },
-        f32::from,
-    )
+pub(super) fn vertical_advance(face: &Face<'_>, font: &StyledFont, glyph: GlyphId) -> i32 {
+    font.height(face, glyph).unwrap_or_else(|| {
+        match (face.typographic_ascender(), face.typographic_descender()) {
+            (Some(ascender), Some(descender)) => i32::from(ascender) - i32::from(descender),
+            _ => i32::from(face.ascender()) - i32::from(face.descender()),
+        }
+    })
 }
 
 /// The way of a glyph in an `@` font to where it lies on its side, in 64ths of
@@ -47,10 +48,15 @@ pub(super) struct Turn {
 }
 
 impl Turn {
-    pub(super) fn of(face: &Face<'_>, glyph: GlyphId, advances: HintedAdvances) -> Self {
+    pub(super) fn of(
+        face: &Face<'_>,
+        font: &StyledFont,
+        glyph: GlyphId,
+        advances: HintedAdvances,
+    ) -> Self {
         let descender = face.typographic_descender().map_or(0, i32::from);
         let descender = advances.height(descender);
-        let advance = vertical_advance(face, glyph) as i32;
+        let advance = vertical_advance(face, font, glyph);
         Self {
             right: advances.exact(advance) + descender,
             down: -descender,

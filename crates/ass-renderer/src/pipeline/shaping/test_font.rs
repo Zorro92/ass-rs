@@ -126,6 +126,17 @@ pub(super) fn with_tables(font: &[u8], added: &[Table]) -> Vec<u8> {
     assemble(&tables)
 }
 
+/// Make the glyph of `font` that is a box from (0, 0) to (7, 7) consist of
+/// glyph 0, with these `flags` for the part.
+pub(super) fn make_composite(font: &mut [u8], flags: i16) {
+    let words = |words: &[i16]| -> Vec<u8> { words.iter().flat_map(|w| w.to_be_bytes()).collect() };
+    let glyph = words(&[1, 0, 0, 7, 7, 3, 0]);
+    let place = font.windows(glyph.len()).position(|bytes| bytes == glyph);
+    let place = place.expect("glyph");
+    let composite = words(&[-1, 0, 0, 7, 7, 3 | flags, 0, 0, 0]);
+    font[place..place + composite.len()].copy_from_slice(&composite);
+}
+
 /// A font with two glyphs besides the empty one, whose `map` leads to the
 /// first of them. For the language system `language` its `locl` feature draws
 /// the second one instead.
