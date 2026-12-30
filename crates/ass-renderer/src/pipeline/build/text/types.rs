@@ -18,7 +18,7 @@ pub(in super::super) struct TextDefaults<'a> {
     pub(super) font_name: &'a str,
     /// The style's font size in script pixels, which can be below zero.
     pub(super) font_size_base: f64,
-    /// Font weight: 400, or 700 for a bold style.
+    /// Font weight of the style, 400 or 700 in most.
     pub(super) weight: u16,
     pub(super) italic: bool,
     pub(super) underline: bool,

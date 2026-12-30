@@ -1,18 +1,18 @@
 //! `Pipeline` trait implementation and per-event processing for the software pipeline.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::ToString, vec::Vec};
+use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
-use std::{string::ToString, vec::Vec};
+use std::vec::Vec;
 
 #[cfg(feature = "analysis-integration")]
 use ass_core::analysis::ScriptAnalysis;
-use ass_core::parser::{Event, Script};
+use ass_core::parser::{Event, Script, Section};
 
 use super::animated::is_animated;
 use super::text::EventLayout;
 use super::transition::Transition;
-use super::OwnedStyle;
+use super::{OwnedStyle, StyleSheet};
 use crate::collision::PositionedEvent;
 use crate::pipeline::script_res::parse_int_header;
 use crate::pipeline::tag_processor::TagContext;
@@ -32,15 +32,11 @@ impl super::SoftwarePipeline {
         let banner = matches!(transition, Some(Transition::Banner { .. }));
 
         // Clone the style to avoid borrow issues
-        let style_cloned = self
-            .styles_map
-            .get(event.style)
-            .or(self.default_style.as_ref())
-            .cloned();
-        let segments = self.read_segments(event, style_cloned.as_ref(), time, banner);
+        let style = self.styles.of_event(event.style).clone();
+        let segments = self.read_segments(event, &style, time, banner);
 
         // Process text segments with proper style inheritance
-        self.process_text_segments(segments, event, style_cloned.as_ref(), time, context)
+        self.process_text_segments(segments, event, &style, time, context)
     }
 
     /// The text of `event`, drawn in `style`, with its tags as they are at
@@ -48,7 +44,7 @@ impl super::SoftwarePipeline {
     fn read_segments(
         &self,
         event: &Event,
-        style: Option<&OwnedStyle>,
+        style: &OwnedStyle,
         time: FrameTime,
         banner: bool,
     ) -> Vec<TextSegment> {
@@ -60,8 +56,8 @@ impl super::SoftwarePipeline {
             play_res: (self.play_res_x.into(), self.play_res_y.into()),
             style: self.resolve_text_defaults(style).style_values(),
             named_style: &|name| {
-                let style = self.styles_map.get(name)?;
-                Some(self.resolve_text_defaults(Some(style)).style_values())
+                let style = self.styles.named(name)?;
+                Some(self.resolve_text_defaults(style).style_values())
             },
         };
         segment_text_with_tags(event.text, &context, banner)
@@ -88,9 +84,7 @@ impl Pipeline for super::SoftwarePipeline {
         #[cfg(not(feature = "analysis-integration"))] _analysis: Option<()>,
     ) -> Result<(), RenderError> {
         self.stacking.set_script(script);
-        // Clear and rebuild styles map
-        self.styles_map.clear();
-        self.default_style = None;
+        self.styles = StyleSheet::of_script(script);
 
         // Analysis results are not used for styles yet.
         #[cfg(feature = "analysis-integration")]
@@ -104,46 +98,23 @@ impl Pipeline for super::SoftwarePipeline {
         self.play_res_y = resolution.play_res.1;
         self.layout_res = resolution.layout_res;
         self.scaled_border_and_shadow = resolution.scaled_border_and_shadow;
+        // Styles keep their script values: LayoutRes does not rescale them
+        // (libass uses it only for the blur, and the border without
+        // ScaledBorderAndShadow).
         self.wrap_style = 0;
         self.kerning = false;
         self.language = None;
-
-        // Extract the wrap style and styles from the script. Styles keep their
-        // script values: LayoutRes does not rescale them (libass uses it only
-        // for the blur, and the border without ScaledBorderAndShadow).
         for section in script.sections() {
-            match section {
-                ass_core::parser::Section::ScriptInfo(info) => {
-                    // Extract WrapStyle (0 smart / 1 greedy / 2 none / 3 smart)
-                    self.wrap_style = info.wrap_style();
-                    self.kerning = info
-                        .get_field("Kerning")
-                        .is_some_and(crate::pipeline::script_res::parse_bool);
-                    self.language = info
-                        .get_field("Language")
-                        .and_then(crate::pipeline::shaping::language_code);
-                }
-                ass_core::parser::Section::Styles(styles) => {
-                    let ssa = crate::pipeline::script_res::is_ssa_script(script);
-                    let format = script.styles_format();
-                    for style in styles {
-                        let style_name = style.name.to_string();
-                        let owned_style = OwnedStyle::from_style(style, format, ssa);
-
-                        if style_name == "Default" || style_name == "*Default" {
-                            self.default_style = Some(owned_style.clone());
-                        }
-
-                        self.styles_map.insert(style_name, owned_style);
-                    }
-                }
-                _ => {}
+            if let Section::ScriptInfo(info) = section {
+                // Extract WrapStyle (0 smart / 1 greedy / 2 none / 3 smart)
+                self.wrap_style = info.wrap_style();
+                self.kerning = info
+                    .get_field("Kerning")
+                    .is_some_and(crate::pipeline::script_res::parse_bool);
+                self.language = info
+                    .get_field("Language")
+                    .and_then(crate::pipeline::shaping::language_code);
             }
-        }
-
-        // If no default style found, use the first one
-        if self.default_style.is_none() && !self.styles_map.is_empty() {
-            self.default_style = self.styles_map.values().next().cloned();
         }
 
         Ok(())

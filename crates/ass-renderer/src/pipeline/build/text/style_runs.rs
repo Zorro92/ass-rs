@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use std::vec::Vec;
 
 use super::super::OwnedStyle;
-use super::border::{border_style, script_border, script_shadow};
+use super::border::{script_border, script_shadow};
 use super::colors::run_palette;
 use super::karaoke::KaraokeClock;
 use super::reset_style::segment_style;
@@ -35,11 +35,7 @@ struct Look<'a> {
 }
 
 impl<'a> Look<'a> {
-    fn of(
-        segment: &'a TextSegment,
-        style: Option<&'a OwnedStyle>,
-        defaults: &TextDefaults<'a>,
-    ) -> Self {
+    fn of(segment: &'a TextSegment, style: &'a OwnedStyle, defaults: &TextDefaults<'a>) -> Self {
         let tags = &segment.tags;
         let (font, format) = (&tags.font, &tags.formatting);
         Self {
@@ -59,7 +55,7 @@ impl<'a> Look<'a> {
             colors: run_palette(tags, defaults),
             border: script_border(tags, defaults),
             shadow: script_shadow(tags, defaults),
-            border_style: border_style(style),
+            border_style: style.border_style(),
             blur: [format.blur, format.blur_edges].map(Option::unwrap_or_default),
             angles: [
                 font.rotation_x,
@@ -79,7 +75,7 @@ impl<'a> Look<'a> {
 /// always its own run.
 pub(super) fn join_runs(
     segments: Vec<TextSegment>,
-    style: Option<&OwnedStyle>,
+    style: &OwnedStyle,
     reset_styles: &[OwnedStyle],
     defaults: &TextDefaults,
 ) -> Vec<TextSegment> {

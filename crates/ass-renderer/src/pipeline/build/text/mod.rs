@@ -69,7 +69,7 @@ impl super::SoftwarePipeline {
         &mut self,
         mut segments: Vec<TextSegment>,
         event: &Event,
-        style: Option<&OwnedStyle>,
+        style: &OwnedStyle,
         time: FrameTime,
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {

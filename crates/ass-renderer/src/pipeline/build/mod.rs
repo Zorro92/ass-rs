@@ -1,13 +1,7 @@
 //! Fixed software pipeline implementation with proper style resolution
 
-#[cfg(feature = "nostd")]
-use alloc::string::String;
-#[cfg(not(feature = "nostd"))]
-use std::string::String;
-
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::GlyphRenderer;
-use ahash::AHashMap;
 
 mod animated;
 mod drawing;
@@ -18,11 +12,13 @@ mod scale;
 mod stacking;
 mod style;
 mod style_numbers;
+mod style_sheet;
 mod text;
 mod transition;
 pub(crate) use animated::is_animated;
 use stacking::Stacking;
 use style::OwnedStyle;
+use style_sheet::StyleSheet;
 
 /// Software rendering pipeline with proper style inheritance
 pub struct SoftwarePipeline {
@@ -35,10 +31,8 @@ pub struct SoftwarePipeline {
     stacking: Stacking,
     /// Render cache for performance
     cache: crate::cache::RenderCache,
-    /// Current script styles map for quick lookup
-    styles_map: AHashMap<String, OwnedStyle>,
-    /// Default style for fallback
-    default_style: Option<OwnedStyle>,
+    /// The styles of the script
+    styles: StyleSheet,
     /// Script playback resolution from PlayResX/PlayResY
     play_res_x: u32,
     play_res_y: u32,
@@ -71,8 +65,7 @@ impl SoftwarePipeline {
             glyph_renderer: GlyphRenderer::new(),
             stacking: Stacking::default(),
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
-            styles_map: AHashMap::new(),
-            default_style: None,
+            styles: StyleSheet::default(),
             play_res_x: 1920, // Default resolution
             play_res_y: 1080, // Default resolution
             layout_res: None,
@@ -90,8 +83,7 @@ impl SoftwarePipeline {
             glyph_renderer: GlyphRenderer::new(),
             stacking: Stacking::default(),
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
-            styles_map: AHashMap::new(),
-            default_style: None,
+            styles: StyleSheet::default(),
             play_res_x: width.max(1.0) as u32, // Use provided dimensions as default
             play_res_y: height.max(1.0) as u32, // Use provided dimensions as default
             layout_res: None,

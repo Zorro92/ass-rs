@@ -28,7 +28,7 @@ impl RunBorder {
     /// resolution without it.
     pub(super) fn resolve(
         tags: &ProcessedTags,
-        style: Option<&OwnedStyle>,
+        style: &OwnedStyle,
         defaults: &TextDefaults,
         ctx: &RunCtx,
         (outline_color, shadow_color): ([u8; 4], [u8; 4]),
@@ -41,7 +41,7 @@ impl RunBorder {
             shadow_color,
             width: (width.0 / ctx.scales.aspect, width.1),
             shadow: (shadow.0 * scale.0, shadow.1 * scale.1),
-            boxed: border_style(style) == 3,
+            boxed: style.border_style() == 3,
         }
     }
 }
@@ -54,12 +54,6 @@ pub(super) fn border_width(
 ) -> (f64, f64) {
     let (x, y) = script_border(tags, defaults);
     (x * scales.border.0, y * scales.border.1)
-}
-
-/// The `BorderStyle` of `style`: 3 for opaque boxes, 4 for a box behind the
-/// event, else an outline.
-pub(super) fn border_style(style: Option<&OwnedStyle>) -> i32 {
-    style.map_or(1, OwnedStyle::border_style)
 }
 
 /// The border width of a run with `tags` per axis, in script values.

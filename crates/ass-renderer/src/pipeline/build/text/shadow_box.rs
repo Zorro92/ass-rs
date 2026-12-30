@@ -8,7 +8,7 @@
 
 use tiny_skia::Point;
 
-use super::border::{border_style, script_shadow};
+use super::border::script_shadow;
 use super::colors::resolve_run_colors;
 use super::types::TextDefaults;
 use super::{OwnedStyle, Scales};
@@ -31,11 +31,11 @@ impl ShadowBox {
     /// style has one.
     pub(super) fn of_event(
         tags: &ProcessedTags,
-        style: Option<&OwnedStyle>,
+        style: &OwnedStyle,
         defaults: &TextDefaults,
         scales: &Scales,
     ) -> Option<Self> {
-        if border_style(style) != 4 {
+        if style.border_style() != 4 {
             return None;
         }
         let shadow = script_shadow(tags, defaults);
