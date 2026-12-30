@@ -79,3 +79,25 @@ fn a_format_counts_until_the_next_one() {
     assert_eq!(starts, ["0:00:01.00", "0:00:02.00"]);
     assert_eq!(script.events_format(), Some(&["End", "Start", "Text"][..]));
 }
+
+#[test]
+fn a_header_with_spaces_in_its_brackets_is_unknown() {
+    let line = "Dialogue: 0:00:01.00,0:00:02.00,Two\n";
+    let content = format!("{EVENTS}[ Script Info ]\n{line}[Events ]\n{line}");
+    assert_eq!(
+        sections(&content),
+        [("Events", 1), ("Events", 1), ("Events", 1)]
+    );
+}
+
+/// The same setting without the space counts.
+#[test]
+fn a_setting_with_a_space_before_its_colon_is_unknown() {
+    let content = "[Script Info]\nPlayResX : 1280\n PlayResY: 720\n";
+    let script = Parser::new(content).parse();
+    let Some(Section::ScriptInfo(info)) = script.sections().first() else {
+        panic!("script info");
+    };
+    assert_eq!(info.get_field("PlayResX"), None);
+    assert_eq!(info.get_field("PlayResY"), Some("720"));
+}

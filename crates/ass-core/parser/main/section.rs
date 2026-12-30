@@ -57,7 +57,7 @@ impl<'a> Parser<'a> {
                 _ => self.resumable = Some(section_type),
             }
             if section_type == SectionType::Styles {
-                self.v4_styles = name.trim().eq_ignore_ascii_case("V4 Styles");
+                self.v4_styles = name.eq_ignore_ascii_case("V4 Styles");
             }
             return self.parse_content(section_type);
         }
