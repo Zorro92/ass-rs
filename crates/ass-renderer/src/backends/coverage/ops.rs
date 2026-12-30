@@ -170,6 +170,26 @@ pub fn pad((tile, x, y): &Positioned, pad: u32) -> Positioned {
     (tile, x - offset, y - offset)
 }
 
+/// Cut `tile` to `size`, unless something in it is outside of that.
+pub(super) fn trim(tile: &mut CoverageTile, size: (u32, u32)) {
+    let (width, height) = (size.0.min(tile.width), size.1.min(tile.height));
+    let (row_size, columns) = (tile.width as usize, width as usize);
+    let is_empty = |pixels: &[u8]| pixels.iter().all(|&coverage| coverage == 0);
+    let (kept, below) = tile.data.split_at(row_size * height as usize);
+    let is_trimmable = |row: &[u8]| is_empty(&row[columns..]);
+    if !is_empty(below) || !kept.chunks_exact(row_size.max(1)).all(is_trimmable) {
+        return;
+    }
+    let data = Arc::make_mut(&mut tile.data);
+    for row in 1..height as usize {
+        let start = row * row_size;
+        data.copy_within(start..start + columns, row * columns);
+    }
+    data.truncate(columns * height as usize);
+    data.shrink_to_fit();
+    (tile.width, tile.height) = (width, height);
+}
+
 /// Whether libass's mask of these `tiles` together has a column to the right of
 /// theirs, and a row below them. It rounds the size of every tile up to a
 /// multiple of [`SIZE_STEP`].
@@ -237,7 +257,7 @@ pub fn shift((tile, x, y): &Positioned, part: (u8, u8), room: (bool, bool)) -> P
 
 #[cfg(test)]
 mod tests {
-    use super::{covers, cut_fill, has_room, pad, shift, sum, union, Arc, CoverageTile};
+    use super::{covers, cut_fill, has_room, pad, shift, sum, trim, union, Arc, CoverageTile};
 
     fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
         CoverageTile {
@@ -360,5 +380,19 @@ mod tests {
         let fill = (tile(2, 1, &[100, 100]), 0, 0);
         let (t, _, _) = cut_fill(&border, &fill);
         assert_eq!(t.data.as_slice(), &[150, 0]);
+    }
+
+    #[test]
+    fn only_empty_sides_are_trimmed() {
+        let trimmed = |data: [u8; 9], size| {
+            let mut tile = tile(3, 3, &data);
+            trim(&mut tile, size);
+            (tile.width, tile.height, tile.data.to_vec())
+        };
+        let corner = [1, 2, 0, 3, 4, 0, 0, 0, 0];
+        assert_eq!(trimmed(corner, (2, 2)), (2, 2, vec![1, 2, 3, 4]));
+        assert_eq!(trimmed(corner, (3, 9)), (3, 3, corner.to_vec()));
+        assert_eq!(trimmed(corner, (1, 2)), (3, 3, corner.to_vec()));
+        assert_eq!(trimmed(corner, (2, 1)), (3, 3, corner.to_vec()));
     }
 }

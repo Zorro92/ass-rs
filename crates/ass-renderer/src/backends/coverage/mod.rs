@@ -115,6 +115,9 @@ impl CoverageTile {
     ///
     /// A border has two independent windings on one grid. Both outlines
     /// determine the grid even if only one intersects the requested area.
+    ///
+    /// The tile ends at the outlines, unless there is something left of their
+    /// lines in the rest of the last tile of libass's grid.
     pub(crate) fn rasterize_pair(
         path: &Path,
         second: Option<&Path>,
@@ -123,13 +126,17 @@ impl CoverageTile {
         let first = outline(path);
         let second = second.map(outline);
         let grid = first.grid(second.as_ref())?;
-        let whole = grid.area();
-        let cut = cut.unwrap_or(whole);
-        let (left, top) = (whole.0.max(cut.0), whole.1.max(cut.1));
-        let (right, bottom) = (whole.2.min(cut.2), whole.3.min(cut.3));
+        let within_cut = |area: PixelArea| {
+            let cut = cut.unwrap_or(area);
+            let (left, top) = (area.0.max(cut.0), area.1.max(cut.1));
+            (left, top, area.2.min(cut.2), area.3.min(cut.3))
+        };
+        let (left, top, right, bottom) = within_cut(grid.area());
         if left >= right || top >= bottom {
             return None;
         }
+        let size = ((right - left) as u32, (bottom - top) as u32);
+        let (.., right, bottom) = within_cut(grid.tiles());
         let render = |side: Rasterizer| {
             let tile = Self {
                 width: (right - left) as u32,
@@ -138,11 +145,12 @@ impl CoverageTile {
             };
             (tile, left, top)
         };
-        let tile = render(first);
-        Some(match second {
-            Some(side) => ops::union(&tile, &render(side)),
-            None => tile,
-        })
+        let mut tile = render(first);
+        if let Some(side) = second {
+            tile = ops::union(&tile, &render(side));
+        }
+        ops::trim(&mut tile.0, size);
+        Some(tile)
     }
 }
 
@@ -244,5 +252,21 @@ mod tests {
         composite(&mut dst, 2, 2, &tile, -3, -3, [10, 20, 30, 255]);
         assert_eq!(&dst[0..3], &[10, 20, 30], "the one in-bounds pixel blended");
         assert_eq!(&dst[4..8], &[0, 0, 0, 0], "neighbours untouched");
+    }
+
+    /// libass rounds masks up to tiles of 16 pixels. The lines at the bottom of
+    /// this shape do not cancel out entirely in the pixel after its last one.
+    #[test]
+    fn a_tile_keeps_what_is_left_next_to_a_shape() {
+        let mut builder = tiny_skia::PathBuilder::new();
+        builder.move_to(-915.0 / 64.0, -1328.0 / 64.0);
+        for (x, y) in [(-525, 1044), (942, 1042), (942, 1327), (-915, 1328)] {
+            builder.line_to(x as f32 / 64.0, y as f32 / 64.0);
+        }
+        builder.close();
+        let path = builder.finish().expect("path");
+        let (tile, x, y) = CoverageTile::rasterize(&path).expect("tile");
+        assert_eq!((x, y, tile.width, tile.height), (-15, -21, 32, 48));
+        assert_eq!(tile.data[37 * 32 + 29..][..3], [130, 2, 2]);
     }
 }

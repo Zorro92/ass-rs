@@ -52,13 +52,26 @@ impl Grid {
         (self.origin[0], self.origin[1], self.end[0], self.end[1])
     }
 
+    /// The pixels of the whole tiles that the lines are drawn in.
+    pub(crate) fn tiles(self) -> PixelArea {
+        let [width, height] = self.size();
+        let (left, top) = (self.origin[0], self.origin[1]);
+        (left, top, left + width, top + height)
+    }
+
+    fn size(self) -> [i32; 2] {
+        core::array::from_fn(|i| (self.end[i] - self.origin[i] + 15) & !15)
+    }
+
     pub(super) fn prepare(self, lines: &mut [Segment], offset: [i32; 2]) -> Region {
         let units = self.origin.map(|v| v << 6);
         for line in lines {
             line.translate(units);
         }
         let origin = core::array::from_fn(|i| self.origin[i].saturating_sub(offset[i]));
-        let size = core::array::from_fn(|i| (self.end[i] - self.origin[i] + 15) & !15);
-        Region { origin, size }
+        Region {
+            origin,
+            size: self.size(),
+        }
     }
 }
