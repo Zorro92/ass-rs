@@ -22,9 +22,6 @@ pub(super) struct StyleSheet {
     named: AHashMap<String, Vec<Entry>>,
     /// The style `Default` until the script has one.
     built_in: OwnedStyle,
-    /// Whether the events have no field for a style, so all have the built-in
-    /// one.
-    unstyled: bool,
 }
 
 /// One of the styles with the same name, of which the last one counts.
@@ -40,7 +37,6 @@ impl Default for StyleSheet {
         Self {
             named: AHashMap::new(),
             built_in: OwnedStyle::built_in(),
-            unstyled: false,
         }
     }
 }
@@ -48,10 +44,7 @@ impl Default for StyleSheet {
 impl StyleSheet {
     pub(super) fn of_script(script: &Script) -> Self {
         let (source, ssa) = (Spans::new(script.source()), is_ssa_script(script));
-        let mut sheet = Self {
-            unstyled: lacks_style_field(script),
-            ..Self::default()
-        };
+        let mut sheet = Self::default();
         let mut after_events = false;
         for section in script.sections() {
             let styles = match section {
@@ -85,9 +78,10 @@ impl StyleSheet {
 
     /// The style of `event`, one of those before it in the script. Stars before
     /// its name mean nothing, `Default` can be written in any case, and an
-    /// unknown name stands for `Default` too.
+    /// unknown name stands for `Default` too. Without a field for a name, it has
+    /// the built-in style.
     pub(super) fn of_event(&self, event: &Event) -> &OwnedStyle {
-        if self.unstyled {
+        if lacks_style_field(event) {
             return &self.built_in;
         }
         let known = |name: &str| {
@@ -102,13 +96,10 @@ impl StyleSheet {
     }
 }
 
-/// Whether the format of the events names no style before their text, which is
-/// always the last field.
-fn lacks_style_field(script: &Script) -> bool {
-    script.events_format().is_some_and(|format| {
-        !format
-            .iter()
-            .take_while(|field| !field.eq_ignore_ascii_case("Text"))
-            .any(|field| field.eq_ignore_ascii_case("Style"))
-    })
+/// Whether the line of `event` has no field for a style, not even an empty one.
+/// Such a field is before the text, which is always the last one.
+fn lacks_style_field(event: &Event) -> bool {
+    let line_length = event.span.end.saturating_sub(event.span.start);
+    let to_text = (event.text.as_ptr() as usize).checked_sub(event.style.as_ptr() as usize);
+    event.style.is_empty() && to_text.is_none_or(|bytes| bytes > line_length)
 }

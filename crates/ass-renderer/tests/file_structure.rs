@@ -136,6 +136,9 @@ fn events_without_a_style_field_have_the_built_in_style() {
     for format in ["Start, End, Text", "Start, End, Text, Style"] {
         let events = format!("[Events]\nFormat: {format}\nDialogue: 0:00:00.00,0:00:10.00,First\n");
         assert!(frame(&[INFO, STYLES, &events]) == plain, "{format}");
+        let empty = SECOND.replace("Default", "");
+        let both = frame(&[INFO, STYLES, &events, EVENTS, &empty]);
+        assert!(both == frame(&[INFO, &built_in, EVENTS, FIRST, STYLES, EVENTS, SECOND]));
     }
 }
 
