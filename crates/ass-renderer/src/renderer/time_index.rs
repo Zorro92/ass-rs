@@ -25,9 +25,13 @@ impl TimeIndex {
     /// resulting entries are sorted by start time so the selector can bound its
     /// per-frame scan with `partition_point`. `Dialogue` events are always
     /// included; `Comment` events only when `render_comments` is set.
-    pub(super) fn build(events: &[Event], render_comments: bool, key: u64) -> Self {
+    pub(super) fn build<'a>(
+        events: impl Iterator<Item = &'a Event<'a>>,
+        render_comments: bool,
+        key: u64,
+    ) -> Self {
         let mut by_start = Vec::new();
-        for (idx, event) in events.iter().enumerate() {
+        for (idx, event) in events.enumerate() {
             let should_include = match event.event_type {
                 EventType::Dialogue => true,
                 EventType::Comment => render_comments,

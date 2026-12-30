@@ -52,6 +52,34 @@ pub struct DirtyRegion {
     pub height: u32,
 }
 
+/// The events of all `[Events]` sections of a script, one after the other.
+struct EventList<'a>(Vec<&'a [Event<'a>]>);
+
+impl<'a> EventList<'a> {
+    fn of(script: &'a Script<'a>) -> Self {
+        let sections = script.sections().iter();
+        let events = sections.filter_map(|section| match section {
+            Section::Events(events) => Some(events.as_slice()),
+            _ => None,
+        });
+        Self(events.collect())
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &'a Event<'a>> + '_ {
+        self.0.iter().copied().flatten()
+    }
+
+    fn get(&self, mut index: usize) -> Option<&'a Event<'a>> {
+        for events in &self.0 {
+            match events.get(index) {
+                Some(event) => return Some(event),
+                None => index -= events.len(),
+            }
+        }
+        None
+    }
+}
+
 /// Result of event selection with dirty tracking
 #[derive(Debug)]
 pub struct ActiveEvents<'a> {
@@ -109,35 +137,24 @@ impl EventSelector {
         #[cfg(feature = "nostd")]
         let mut current_active = BTreeSet::new();
 
-        // Find the events section, then answer the query from the cached, parsed
-        // time index. Active events satisfy `start <= t < end`; entries are
-        // start-sorted, so `partition_point` bounds the scan to events that have
-        // already started, and the original index restores file order.
-        if let Some(events_section) = script.sections().iter().find_map(|section| {
-            if let Section::Events(events) = section {
-                Some(events)
-            } else {
-                None
-            }
-        }) {
-            self.ensure_index(events_section);
-            let index = self
-                .time_index
-                .as_ref()
-                .expect("time index built by ensure_index");
-            let hi = index
-                .by_start
-                .partition_point(|(times, _)| times.has_started(time));
-            let mut active_idx: Vec<usize> = index.by_start[..hi]
-                .iter()
-                .filter(|(times, _)| times.contain(time))
-                .map(|&(_, idx)| idx)
-                .collect();
-            active_idx.sort_unstable();
-            for idx in active_idx {
-                active_events.push(&events_section[idx]);
-                current_active.insert(idx);
-            }
+        // Answer the query from the cached, parsed time index. Active events
+        // satisfy `start <= t < end`; entries are start-sorted, so
+        // `partition_point` bounds the scan to events that have already started,
+        // and the original index restores file order.
+        let events = EventList::of(script);
+        let index = self.index_of(&events);
+        let started = index
+            .by_start
+            .partition_point(|(times, _)| times.has_started(time));
+        let mut active_idx: Vec<usize> = index.by_start[..started]
+            .iter()
+            .filter(|(times, _)| times.contain(time))
+            .map(|&(_, idx)| idx)
+            .collect();
+        active_idx.sort_unstable();
+        for idx in active_idx {
+            active_events.extend(events.get(idx));
+            current_active.insert(idx);
         }
 
         // Track changes for incremental rendering
@@ -180,22 +197,16 @@ impl EventSelector {
     /// comment-rendering flag; when that key is unchanged the existing index is
     /// kept, so each event's start/end time string is parsed only once per script
     /// rather than on every frame.
-    fn ensure_index(&mut self, events: &[Event]) {
+    fn index_of(&mut self, events: &EventList) -> &TimeIndex {
         let mut hasher = self.hasher.build_hasher();
         self.render_comments.hash(&mut hasher);
-        for event in events {
+        for event in events.iter() {
             (event.event_type, event.start, event.end).hash(&mut hasher);
         }
         let key = hasher.finish();
-        if self
-            .time_index
-            .as_ref()
-            .is_some_and(|index| index.key == key)
-        {
-            return;
-        }
-
-        self.time_index = Some(TimeIndex::build(events, self.render_comments, key));
+        let index = self.time_index.take().filter(|index| index.key == key);
+        let build = || TimeIndex::build(events.iter(), self.render_comments, key);
+        self.time_index.insert(index.unwrap_or_else(build))
     }
 
     /// Check if any events have active animations
