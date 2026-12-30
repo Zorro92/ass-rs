@@ -132,3 +132,25 @@ fn wrapping_measures_spacing_in_playresx_pixels() {
     let line = columns(&render_at(1280, r"{\an7\fsp40}HHHH HHHH HHHH"));
     assert!(line.1 > 540, "the line ends at {}", line.1);
 }
+
+/// Text of no height is not seen, but the text around it keeps its place.
+#[test]
+fn text_without_height_takes_up_its_width() {
+    let plain = ink_columns(r"{\an7}HHHH");
+    let flat = ink_columns(r"{\an7}H{\fscy0}HH{\fscy100}H");
+    assert_near(flat.1, plain.1, "right edge");
+    let spaced = ink_columns(r"{\an7}H{\fscy0\fscx200\fsp5}H{\r}H");
+    assert_near(spaced.1, plain.1 + 10, "right edge after wide flat text");
+    let gap = render_at(640, r"{\an7}H{\fscy0}HH{\fscy100}H");
+    let inside = |i: &usize| (45..75).contains(&(i % W));
+    let mut pixels = (0..gap.len() / 4).filter(inside);
+    assert!(pixels.all(|i| gap[4 * i + 3] == 0));
+}
+
+#[test]
+fn text_without_height_adds_none_to_its_line() {
+    let plain = render_at(640, r"{\an7}\h{\r}H");
+    let flat = render_at(640, r"{\an7\fscy0\fscx10\fs400}\h{\r}H");
+    let top = |frame: &[u8]| frame.iter().skip(3).step_by(4).position(|&a| a > 127);
+    assert_eq!(top(&flat).map(|i| i / W), top(&plain).map(|i| i / W));
+}

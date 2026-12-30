@@ -184,6 +184,10 @@ impl super::SoftwarePipeline {
                     Some(shape) => shape.shaped(),
                     None => font.shape_run(&segment, &self.fonts)?,
                 };
+                if drawing.is_none() && font.flat {
+                    pen_x += font.width(&shaped);
+                    continue;
+                }
 
                 let font_size = if drawing.is_some() {
                     shaped.height

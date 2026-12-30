@@ -27,6 +27,14 @@ impl ShapedText {
         self.width + spacing * clusters as f32
     }
 
+    /// Take away the height of the line, not the width of the text.
+    pub(crate) fn flatten(&mut self) {
+        self.height = 0.0;
+        self.baseline = 0.0;
+        self.ascent = 0.0;
+        self.descent = 0.0;
+    }
+
     /// Let the last letter of `text`, which was shaped, take as much room as
     /// its outline covers if its advance and `spacing` are less, and move what
     /// follows along. Like libass, leave a letter alone that is part of a

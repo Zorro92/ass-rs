@@ -12,8 +12,11 @@ use crate::utils::{to_64ths, RenderError};
 /// Family, size and style of a run's font, and its horizontal layout.
 pub(super) struct RunFont<'a> {
     pub(super) family: &'a str,
-    /// Font size in frame pixels, with `\fscy` applied.
+    /// Font size in frame pixels, with `\fscy` applied unless it is 0.
     pub(super) size: f32,
+    /// Whether an `\fscy` of 0 leaves the text without height. It is not
+    /// drawn then, but takes up its width.
+    pub(super) flat: bool,
     style: ShapeStyle,
     /// Letter spacing in frame pixels, before `stretch`.
     pub(super) spacing: f32,
@@ -36,11 +39,13 @@ impl<'a> RunFont<'a> {
         let stretch = run_stretch(scale_x, scale_y);
         let spacing = tags.font.spacing.unwrap_or(defaults.spacing) * screen_scale.0;
         let drawn_spacing = to_64ths(spacing * scale_x / 100.0);
+        let flat = scale_y == 0.0;
         Self {
             family: tags.font.name.as_deref().unwrap_or(defaults.font_name),
             size: tags.font.size.unwrap_or(defaults.font_size_base).abs()
                 * screen_scale.1
-                * (scale_y / 100.0),
+                * if flat { 1.0 } else { scale_y / 100.0 },
+            flat,
             style: ShapeStyle {
                 weight: tags.formatting.weight.unwrap_or(defaults.weight),
                 italic: tags.formatting.italic.unwrap_or(defaults.italic),
@@ -77,6 +82,9 @@ impl<'a> RunFont<'a> {
         let mut shaped = self.shape(&run.text, fonts)?;
         if run.ends_italics {
             shaped.make_room_for_last_letter(&run.text, self.spacing);
+        }
+        if self.flat {
+            shaped.flatten();
         }
         Ok(shaped)
     }
