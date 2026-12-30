@@ -20,8 +20,11 @@ const EMPTY_PROGRAM: usize = 7;
 pub(super) struct HintedAdvances {
     /// For advances.
     advance: i64,
-    /// For what kerning and other positioning adds to them.
+    /// For heights and what is not on the grid of whole pixels.
     exact: i64,
+    /// How many units the em has, and how many whole 64ths of a pixel. These
+    /// are what HarfBuzz scales by whatever positions glyphs.
+    em: (i64, i64),
 }
 
 impl HintedAdvances {
@@ -41,7 +44,11 @@ impl HintedAdvances {
         } else {
             exact
         };
-        Self { advance, exact }
+        Self {
+            advance,
+            exact,
+            em: (units_per_em, (units_per_em * exact) >> 16),
+        }
     }
 
     /// The advance, in 64ths of a pixel at the shaping size, of a glyph that is
@@ -52,13 +59,27 @@ impl HintedAdvances {
             return 0;
         }
         let whole = auto_hinted.unwrap_or_else(|| self.whole(own));
-        whole + self.exact(shaped.saturating_sub(own))
+        whole + self.placed(shaped.saturating_sub(own))
     }
 
     /// The 64ths of a pixel at the shaping size that a glyph `own` units wide
     /// advances by.
     fn whole(self, own: i32) -> i64 {
         (scale(own, self.advance) + 32) & !63
+    }
+
+    /// The `units` that the font adds to an advance or moves a glyph by, in
+    /// 64ths of a pixel at the shaping size.
+    pub(super) fn placed(self, units: i32) -> i64 {
+        let (units_per_em, em) = self.em;
+        (i64::from(units) * ((em << 16) / units_per_em) + 0x8000) >> 16
+    }
+
+    /// The `units` between the origins of a letter and a mark attached to it, in
+    /// 64ths of a pixel at the shaping size.
+    pub(super) fn attached(self, units: i32) -> i64 {
+        let (units_per_em, em) = self.em;
+        (units as f32 * (em as f32 / units_per_em as f32)).round() as i64
     }
 
     /// `units` in 64ths of a pixel at the shaping size.
@@ -129,6 +150,22 @@ mod tests {
     fn a_whole_em_changes_the_rounding() {
         assert_eq!(factors(2048, 2288, false).hinted(None, 684, 684), 77 * 64);
         assert_eq!(factors(2048, 2288, true).hinted(None, 684, 684), 76 * 64);
+    }
+
+    /// The em is 14 563.55 64ths of a pixel high here.
+    #[test]
+    fn positioning_goes_by_an_em_of_whole_64ths() {
+        let factors = factors(1000, 1125, false);
+        assert_eq!(factors.exact(63), 918);
+        assert_eq!((factors.placed(63), factors.attached(63)), (917, 917));
+        assert_eq!(factors.hinted(None, 500, 563), 114 * 64 + 917);
+    }
+
+    #[test]
+    fn halves_go_up_for_letters_and_away_from_zero_for_marks() {
+        let factors = HintedAdvances::new(2000, 0x8000, false);
+        assert_eq!((factors.placed(-1), factors.placed(1)), (0, 1));
+        assert_eq!((factors.attached(-1), factors.attached(1)), (-1, 1));
     }
 
     #[test]

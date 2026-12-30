@@ -117,7 +117,7 @@ impl<'a> SizedFace<'a> {
         let cluster_offset = u32::try_from(piece.range.start).unwrap_or(u32::MAX);
         let units = self.harfbuzz_run(text, piece, with);
         let text = &text[piece.range.clone()];
-        let mut letter = (u32::MAX, 0);
+        let mut letter = (u32::MAX, 0, 0);
         for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
             let turned = with.vertical
                 && text
@@ -138,12 +138,16 @@ impl<'a> SizedFace<'a> {
                 advances.hinted(auto_hinted, own, shaped)
             };
             if letter.0 != cluster {
-                letter = (cluster, 0);
+                letter = (cluster, 0, 0);
             }
-            let grown = if shaped == 0 { letter.1 } else { 0 };
-            letter.1 += advance - advances.exact(shaped);
-            let x_offset = size.x(advances.exact(x_offset) - grown);
-            let y_offset = -size.y(advances.exact(y_offset));
+            let (x_offset, y_offset) = if shaped == 0 {
+                let from_letter = advances.attached(x_offset + letter.1);
+                (from_letter - letter.2, advances.attached(y_offset))
+            } else {
+                (advances.placed(x_offset), advances.placed(y_offset))
+            };
+            letter = (cluster, letter.1 + shaped, letter.2 + advance);
+            let (x_offset, y_offset) = (size.x(x_offset), -size.y(y_offset));
             let x_advance = size.x(advance);
             let y_advance = -size.y(advances.exact(y_advance));
             glyphs.push(ShapedGlyph {
