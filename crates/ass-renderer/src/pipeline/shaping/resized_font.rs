@@ -13,7 +13,7 @@ use skrifa::Tag;
 use ttf_parser::Face;
 
 use super::faces::{FontData, LoadedFace};
-use super::shaping_fonts::in_style;
+use super::shaping_fonts::StyledFont;
 
 /// Where the table `head` says how many units the em has.
 const UNITS_PER_EM: Range<usize> = 18..20;
@@ -62,7 +62,7 @@ pub(super) fn with_em(face: &LoadedFace, ttf: &Face<'_>, units: u16) -> Option<F
         Some(Blob::Shared(Arc::new(table)))
     };
     let table: Arc<dyn Fn(Tag) -> Option<Blob> + Send + Sync> = Arc::new(table);
-    Some(in_style(Font::new(table, 0)?, index))
+    Some(StyledFont::new(Font::new(table, 0)?, index).rules)
 }
 
 #[cfg(test)]

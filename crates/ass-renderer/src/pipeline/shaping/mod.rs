@@ -5,6 +5,7 @@ mod aliases;
 mod arabic_charset;
 mod arabic_pua;
 pub(crate) mod bidi;
+mod cff_outline;
 mod charmap;
 mod edge;
 mod embolden;
@@ -21,6 +22,7 @@ pub(crate) mod font_select;
 mod glyph_outline;
 mod glyph_renderer;
 mod glyph_size;
+mod glyph_variations;
 mod hinted_advance;
 pub(crate) mod hinter;
 mod ink;
@@ -39,9 +41,12 @@ pub(crate) mod shaped_texts;
 pub(crate) mod shaping_fonts;
 mod sized_face;
 mod source;
+mod style_place;
 mod synthetic_style;
 #[cfg(test)]
 mod test_font;
+#[cfg(test)]
+mod test_variations;
 mod text_flow;
 mod text_lines;
 mod vertical;

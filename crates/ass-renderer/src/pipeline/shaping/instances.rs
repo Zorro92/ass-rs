@@ -213,7 +213,7 @@ mod tests {
             let parsed = face.ttf().expect("parse");
             let place = parsed.variation_coordinates()[0].get();
             let shaping_font = face.shaping_font(&fonts).expect("rules");
-            let coordinates = shaping_font.normalized_coords();
+            let coordinates = shaping_font.rules.normalized_coords();
             let shaped_at = coordinates.first().map_or(0, |at| at.to_bits());
             assert!(place.abs_diff(shaped_at) <= 1, "but for the rounding");
             place

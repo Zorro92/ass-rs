@@ -1,12 +1,12 @@
 //! Glyphs as libass keeps them, before anything scales or turns them
 //! (`ass_get_glyph_outline`).
 
-use harfrust::Font;
 use tiny_skia::Path;
 use ttf_parser::{Face, GlyphId};
 
 use super::glyph_outline::GlyphOutline;
 use super::hinted_advance::HintedAdvances;
+use super::shaping_fonts::StyledFont;
 use super::vertical::Turn;
 use super::{FontMetrics, ShapedGlyph, SyntheticStyle, TextLines};
 use crate::pipeline::outline::SourceOutline;
@@ -16,7 +16,7 @@ use crate::pipeline::outline::SourceOutline;
 pub(super) fn source_outline(
     glyph: &ShapedGlyph,
     face: &Face<'_>,
-    font: &Font,
+    font: &StyledFont,
     lines: TextLines,
 ) -> Option<SourceOutline> {
     let id = GlyphId(glyph.glyph_id as u16);
@@ -35,7 +35,7 @@ pub(super) fn source_outline(
 /// `turn`, or `None` for a glyph without ink.
 pub(super) fn glyph_path(
     face: &Face<'_>,
-    font: &Font,
+    font: &StyledFont,
     glyph: GlyphId,
     advances: HintedAdvances,
     synthetic: SyntheticStyle,

@@ -79,14 +79,19 @@ pub(super) fn build_with_cff2(names: &[Name<'_>]) -> Vec<u8> {
     assemble(&tables)
 }
 
-/// A variable font with one empty glyph and one axis, which has a tag and a
-/// least, default and greatest value. Its `styles` are the ids of their names
-/// and their places on the axis.
+/// A variable font with one empty glyph, whose axis and `styles` are those of
+/// its [`fvar`] table.
 pub(super) fn build_variable(
     names: &[Name<'_>],
-    (tag, values): ([u8; 4], [i16; 3]),
+    axis: ([u8; 4], [i16; 3]),
     styles: &[(u16, i16)],
 ) -> Vec<u8> {
+    with_tables(&build(1, &[], names), &[(*b"fvar", fvar(axis, styles))])
+}
+
+/// A table with one axis, which has a tag and a least, default and greatest
+/// value. The `styles` are the ids of their names and their places on it.
+pub(super) fn fvar((tag, values): ([u8; 4], [i16; 3]), styles: &[(u16, i16)]) -> Vec<u8> {
     let mut fvar: Vec<u8> = [1, 0, 16, 2, 1, 20, styles.len() as u16, 8]
         .iter()
         .flat_map(|word| word.to_be_bytes())
@@ -100,8 +105,23 @@ pub(super) fn build_variable(
     for (name, value) in styles {
         fvar.extend([name.to_be_bytes(), [0; 2], value.to_be_bytes(), [0; 2]].concat());
     }
-    let mut tables = tables(1, &[], names, None, &[]);
-    tables.push((*b"fvar", fvar));
+    fvar
+}
+
+/// `font` with these tables added, or in place of those that it has.
+pub(super) fn with_tables(font: &[u8], added: &[Table]) -> Vec<u8> {
+    let count = usize::from(font[5]);
+    let mut tables = added.to_vec();
+    for record in font[12..].chunks_exact(16).take(count) {
+        let [start, length] = [8, 12].map(|at| {
+            let word = record[at..at + 4].try_into().expect("word");
+            u32::from_be_bytes(word) as usize
+        });
+        let tag = record[..4].try_into().expect("tag");
+        if added.iter().all(|(other, _)| *other != tag) {
+            tables.push((tag, font[start..start + length].to_vec()));
+        }
+    }
     tables.sort_unstable_by_key(|(tag, _)| *tag);
     assemble(&tables)
 }
@@ -176,7 +196,8 @@ pub(super) fn set_ascender(font: &mut [u8], ascender: i16) {
     font[at..at + 2].copy_from_slice(&ascender.to_be_bytes());
 }
 
-type Table = ([u8; 4], Vec<u8>);
+/// A table of a font: its tag and its contents.
+pub(super) type Table = ([u8; 4], Vec<u8>);
 
 fn tables(
     glyphs: u16,

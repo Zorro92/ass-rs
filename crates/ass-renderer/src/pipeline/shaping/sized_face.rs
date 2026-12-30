@@ -10,7 +10,7 @@ use core::ops::Range;
 use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use fontdb::ID as FontId;
-use harfrust::{Buffer, Direction, Feature, Font, Script, ShapeOptions, ShaperFont};
+use harfrust::{Buffer, Direction, Feature, Script, ShapeOptions, ShaperFont};
 use ttf_parser::GlyphId;
 
 use super::faces::LoadedFace;
@@ -20,6 +20,7 @@ use super::hinter::{HintedGlyph, Hinters};
 use super::ink::glyph_ink;
 use super::joiners::joiners_around;
 use super::script_language::run_language;
+use super::shaping_fonts::StyledFont;
 use super::text_flow::PieceFlow;
 use super::vertical::{turns, vertical_advance};
 use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle};
@@ -56,7 +57,7 @@ pub(super) struct SizedFace<'a> {
     is_auto_hinted: bool,
     pub(super) ttf: ttf_parser::Face<'a>,
     /// The rules of the face.
-    pub(super) font: Arc<Font>,
+    pub(super) font: Arc<StyledFont>,
     pub(super) advances: HintedAdvances,
     /// The ASS font size.
     pub(super) size: GlyphSize,
@@ -212,7 +213,7 @@ impl<'a> SizedFace<'a> {
         buffer.set_language(run_language(with.language, piece.script));
         let queries = FontQueries::new(self, with.vertical);
         let em = i32::try_from(self.advances.em()).unwrap_or(i32::MAX);
-        let font = ShaperFont::new(&self.font)
+        let font = ShaperFont::new(&self.font.rules)
             .with_scale(em)
             .with_font_funcs(Some(&queries));
         let options = ShapeOptions::new().features(&with.features);

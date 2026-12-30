@@ -5,11 +5,11 @@
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
-use harfrust::Font;
 use tiny_skia::{Path, PathBuilder};
 use ttf_parser::GlyphId;
 
 use super::font_outline::contours;
+use super::shaping_fonts::StyledFont;
 
 /// The furthest from the origin that libass draws a point of a glyph. One
 /// with a point beyond it is not drawn (`OUTLINE_MAX`).
@@ -45,7 +45,7 @@ pub(super) struct GlyphOutline {
 impl GlyphOutline {
     /// The outline of `glyph`, where a font unit is `factor` 65536ths of a unit,
     /// or `None` for a glyph without ink.
-    pub(super) fn of(font: &Font, glyph: GlyphId, factor: i64) -> Option<Self> {
+    pub(super) fn of(font: &StyledFont, glyph: GlyphId, factor: i64) -> Option<Self> {
         let contours = contours(font, glyph.0, factor)?;
         let is_near = |place: i32| place.unsigned_abs() <= FURTHEST;
         let mut points = contours.iter().flatten().peekable();
@@ -132,10 +132,10 @@ fn add_segment(controls: &[(i32, i32)], to: (i32, i32), builder: &mut PathBuilde
 
 #[cfg(test)]
 mod tests {
-    use harfrust::Font;
     use tiny_skia::{PathSegment, Point};
     use ttf_parser::GlyphId;
 
+    use super::super::shaping_fonts::StyledFont;
     use super::super::test_font::build_with_boxes;
     use super::{GlyphOutline, Kind, OutlinePoint};
 
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn points_are_whole_64ths_at_the_shaping_size() {
         let font = build_with_boxes(1, &[], &[], None, &[[1, 0, 101, 500]]);
-        let font = Font::new(font, 0).expect("font");
+        let font = StyledFont::read(font, 0).expect("font");
         let factor = (16.384 * 65_536.0_f64).round() as i64;
         let outline = GlyphOutline::of(&font, GlyphId(0), factor).expect("outline");
         let bounds = outline.path().expect("path").bounds();
@@ -171,7 +171,7 @@ mod tests {
     fn glyphs_with_points_too_far_away_have_no_outline() {
         let boxes = [[0; 4], [0, 0, 32_767, 9], [0, 0, 9, 16_384]];
         let font = build_with_boxes(3, &[], &[], None, &boxes);
-        let font = Font::new(font, 0).expect("font");
+        let font = StyledFont::read(font, 0).expect("font");
         let is_drawn = |glyph, factor| GlyphOutline::of(&font, GlyphId(glyph), factor).is_some();
         assert_eq!(
             [0, 1, 2].map(|glyph| is_drawn(glyph, 8192 << 16)),

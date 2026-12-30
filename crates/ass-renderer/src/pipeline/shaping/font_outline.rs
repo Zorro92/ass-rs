@@ -5,30 +5,47 @@
 use alloc::vec::Vec;
 
 use harfrust::Font;
-use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions, OutlineGlyph, PathSink};
+use read_fonts::model::glyph::outline::OutlineGlyph;
 use read_fonts::tables::glyf::outline::{Outline, Scale26Dot6};
 use read_fonts::types::GlyphId;
 
+use super::cff_outline;
 use super::glyph_outline::{Kind, OutlinePoint};
+use super::glyph_variations::GlyphVariations;
+use super::shaping_fonts::StyledFont;
+use super::style_place::StylePlace;
 
 /// The contours of `glyph` of `font`, where a font unit is `factor` 65536ths of
 /// a step, or `None` when the font has no outline for it.
-pub(super) fn contours(font: &Font, glyph: u16, factor: i64) -> Option<Vec<Vec<OutlinePoint>>> {
-    let id = GlyphId::from(glyph);
-    let glyph = font.outline_glyphs().get(id)?;
-    if !matches!(glyph, OutlineGlyph::Cff(_)) {
-        return truetype(font, id, factor);
+pub(super) fn contours(
+    font: &StyledFont,
+    glyph: u16,
+    factor: i64,
+) -> Option<Vec<Vec<OutlinePoint>>> {
+    let (id, place) = (GlyphId::from(glyph), font.place.as_ref());
+    match font.rules.outline_glyphs().get(id)? {
+        OutlineGlyph::Cff(glyph) => cff_outline::contours(&glyph, place, factor),
+        _ => truetype(&font.rules, place, id, factor),
     }
-    let (mut drawn, options) = (FontUnits::default(), DrawOptions::new());
-    glyph.draw(&options, DrawMemory::Scratch, &mut drawn).ok()?;
-    Some(drawn.scaled(factor))
 }
 
-fn truetype(font: &Font, glyph: GlyphId, factor: i64) -> Option<Vec<Vec<OutlinePoint>>> {
+fn truetype(
+    font: &Font,
+    place: Option<&StylePlace>,
+    glyph: GlyphId,
+    factor: i64,
+) -> Option<Vec<Vec<OutlinePoint>>> {
     let mut outline = Outline::<Scale26Dot6>::new();
-    let loaded = outline
-        .load_with(&font, glyph, &scale(factor)?, None)
-        .ok()?;
+    let scale = scale(factor)?;
+    let variations = place.and_then(|place| GlyphVariations::of(font, glyph, place));
+    let varied = variations
+        .as_ref()
+        .and_then(|variations| variations.applied_to(font));
+    let loaded = match &varied {
+        Some(varied) => outline.load_with(varied, glyph, &scale, None),
+        None => outline.load_with(&font, glyph, &scale, None),
+    };
+    let loaded = loaded.ok()?;
     let mut points = loaded.points().iter().zip(loaded.flags());
     let mut taken = 0;
     let contours = loaded.contours().iter().map(|&last| {
@@ -62,69 +79,12 @@ fn scale(factor: i64) -> Option<Scale26Dot6> {
     scales.into_iter().min_by_key(off)
 }
 
-/// Contours in font units.
-#[derive(Default)]
-struct FontUnits(Vec<Contour>);
-
-/// The points of a contour, and what each is.
-type Contour = Vec<(f32, f32, Kind)>;
-
-impl FontUnits {
-    fn add(&mut self, x: f32, y: f32, kind: Kind) {
-        if let Some(contour) = self.0.last_mut() {
-            contour.push((x, y, kind));
-        }
-    }
-
-    /// The contours where a unit is `factor` 65536ths of a step. A last point
-    /// where the first one is only closes the contour.
-    fn scaled(self, factor: i64) -> Vec<Vec<OutlinePoint>> {
-        let whole = |units: f32| (f64::from(units) * factor as f64 / 65_536.0).round() as i32;
-        let contours = self.0.into_iter().map(|mut contour| {
-            if contour.len() > 1 && contour.first() == contour.last() {
-                contour.pop();
-            }
-            let points = contour.into_iter().map(|(x, y, kind)| OutlinePoint {
-                x: whole(x),
-                y: whole(y),
-                kind,
-            });
-            points.collect()
-        });
-        contours.collect()
-    }
-}
-
-impl PathSink for FontUnits {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.0.push([(x, y, Kind::On)].into());
-    }
-
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.add(x, y, Kind::On);
-    }
-
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.add(x1, y1, Kind::Conic);
-        self.add(x, y, Kind::On);
-    }
-
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.add(x1, y1, Kind::Cubic);
-        self.add(x2, y2, Kind::Cubic);
-        self.add(x, y, Kind::On);
-    }
-
-    fn close(&mut self) {}
-}
-
 #[cfg(test)]
 mod tests {
-    use harfrust::Font;
-    use read_fonts::model::glyph::outline::PathSink;
-
-    use super::super::test_font::{build_with_boxes, build_with_points};
-    use super::{contours, scale, FontUnits, Kind, OutlinePoint};
+    use super::super::shaping_fonts::StyledFont;
+    use super::super::test_font::{build_with_boxes, build_with_points, fvar, with_tables};
+    use super::super::test_variations::{gvar, Move};
+    use super::{contours, scale, Kind, OutlinePoint};
 
     fn outline(points: &[(i32, i32, Kind)]) -> Vec<OutlinePoint> {
         let point = |&(x, y, kind): &(i32, i32, Kind)| OutlinePoint { x, y, kind };
@@ -143,7 +103,7 @@ mod tests {
             (11, 10, false),
             (0, 10, false),
         ];
-        let font = Font::new(build_with_points(&points), 0).expect("font");
+        let font = StyledFont::read(build_with_points(&points), 0).expect("font");
         let expected = points.map(|(x, y, on)| {
             let kind = if on { Kind::On } else { Kind::Conic };
             (2 * i32::from(x), 2 * i32::from(y), kind)
@@ -159,7 +119,7 @@ mod tests {
             let mut font = build_with_boxes(1, &[], &[], None, &[[10, 0, 110, 500]]);
             let metrics = font.windows(4).position(|bytes| bytes == [0, 100, 0, 10]);
             font[metrics.expect("hmtx") + 3] = bearing;
-            let font = Font::new(font, 0).expect("font");
+            let font = StyledFont::read(font, 0).expect("font");
             let read = contours(&font, 0, 1 << 16).expect("outline");
             let places = || read[0].iter().map(|point| point.x);
             (places().min(), places().max())
@@ -168,22 +128,53 @@ mod tests {
         assert_eq!(edges(30), (Some(30), Some(130)));
     }
 
+    /// The left edge of glyph 1 of a font in 64ths of a unit, in a style at 0.3.
+    /// It is a box at 0, or has the box of glyph 0 as its `part`.
+    fn left_edge(part: bool, moves: [&[Move]; 2]) -> i32 {
+        let boxes = [[0, 0, 100, 500], [0, 0, 7, 7]];
+        let mut font = build_with_boxes(2, &[], &[], None, &boxes);
+        if part {
+            let words = |words: &[i16]| -> Vec<u8> {
+                words.iter().flat_map(|word| word.to_be_bytes()).collect()
+            };
+            let last = words(&[1, 0, 0, 7, 7, 3, 0]);
+            let last = font.windows(last.len()).position(|bytes| bytes == last);
+            let glyph = words(&[-1, 0, 0, 7, 7, 3, 0, 0, 0]);
+            let last = last.expect("glyph");
+            font[last..last + glyph.len()].copy_from_slice(&glyph);
+        }
+        let fvar = fvar((*b"wght", [100, 400, 900]), &[(256, 550)]);
+        let font = with_tables(&font, &[(*b"fvar", fvar), gvar(&moves)]);
+        let font = StyledFont::read(font, 1 << 16).expect("font");
+        let read = contours(&font, 1, 64 << 16).expect("outline");
+        read[0].iter().map(|point| point.x).min().expect("points")
+    }
+
+    /// `way` thousands of units in 64ths.
+    fn moved(way: f64) -> i32 {
+        (way * 64_000.0).round() as i32
+    }
+
+    const SHARED: Move = ([0.0, 1.0, 1.0], 4, (1000, 0));
+    const REGION: Move = ([0.125, 0.25, 0.375], 4, (1000, 0));
+
+    /// 0.3 is 4915.2 16384ths, or 19661 65536ths but for the rounding.
     #[test]
-    fn a_point_that_closes_a_curve_is_left_out() {
-        let mut drawn = FontUnits::default();
-        drawn.move_to(0.0, 0.0);
-        drawn.curve_to(0.0, 3.0, 5.0, 3.0, 5.0, 0.0);
-        drawn.line_to(3.0, -1.0);
-        drawn.line_to(0.0, 0.0);
-        drawn.close();
-        let expected = [
-            (0, 0, Kind::On),
-            (0, 5, Kind::Cubic),
-            (8, 5, Kind::Cubic),
-            (8, 0, Kind::On),
-            (5, -2, Kind::On),
-        ];
-        assert_eq!(drawn.scaled(3 << 15), [outline(&expected)]);
+    fn styles_between_two_masters_are_exact() {
+        let edge = |moves: &[Move]| left_edge(false, [&[], moves]);
+        let part_of_region = (0.375 - 0.300_003) / 0.125;
+        assert_eq!(edge(&[]), 0);
+        assert_eq!(edge(&[SHARED]), moved(0.300_003));
+        assert_eq!(edge(&[REGION]), moved(part_of_region));
+        assert_eq!(edge(&[SHARED, REGION]), moved(0.300_003 + part_of_region));
+        assert_eq!(edge(&[([0.5, 1.0, 1.0], 4, (1000, 0))]), 0);
+    }
+
+    #[test]
+    fn parts_of_glyphs_move_with_them() {
+        let place: Move = ([0.0, 0.5, 1.0], 1, (1000, 0));
+        let both = left_edge(true, [&[SHARED], &[place]]);
+        assert_eq!(both, moved(0.300_003) + moved(0.600_006));
     }
 
     #[test]

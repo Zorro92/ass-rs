@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::charmap::glyph_index;
 use super::instances::parse_face;
+use super::shaping_fonts::StyledFont;
 use crate::pipeline::font_set::FontSet;
 use crate::utils::{LimitedCache, RenderError};
 use fontdb::ID as FontId;
-use harfrust::Font;
 
 /// The memory that font files may take. One with Chinese, Japanese and Korean
 /// has 20 MB and more.
@@ -61,7 +61,7 @@ impl LoadedFace {
     }
 
     /// What HarfBuzz shapes text with in this face of `fonts`.
-    pub(super) fn shaping_font(&self, fonts: &FontSet) -> Result<Arc<Font>, RenderError> {
+    pub(super) fn shaping_font(&self, fonts: &FontSet) -> Result<Arc<StyledFont>, RenderError> {
         fonts
             .shaping_fonts()
             .get(self.id, &self.data, self.index)
