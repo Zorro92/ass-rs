@@ -120,6 +120,9 @@ pub(super) struct RunMasks {
     border: Option<Positioned>,
     /// Whether the run has a border, even if it is too wide to be drawn.
     is_bordered: bool,
+    /// Whether the run has boxes in place of a border, even if none of them
+    /// can be drawn.
+    is_boxed: bool,
     /// `border` with the fill cut out of it, once it is needed.
     cut_border: OnceCell<Option<Positioned>>,
     /// The last shadow that was moved by part of a pixel.
@@ -143,7 +146,8 @@ impl RunMasks {
         window: &Window,
     ) -> Self {
         let width = run.border.map(|(_, across, down)| (across, down));
-        let width = width.filter(|_| boxes.is_none());
+        let is_boxed = boxes.is_some();
+        let width = width.filter(|_| !is_boxed);
         let shapes = |glyphs: &[PlacedOutline]| -> Vec<_> {
             let shapes = glyphs.iter().map(|glyph| placement.shapes(glyph, width));
             shapes.flatten().collect()
@@ -158,6 +162,7 @@ impl RunMasks {
             fill: composed(fills, cut),
             border: composed(borders, cut),
             is_bordered: width.is_some(),
+            is_boxed,
             cut,
             ..Self::default()
         }
@@ -179,6 +184,7 @@ impl RunMasks {
             fill,
             border: soften(&self.border),
             is_bordered: self.is_bordered,
+            is_boxed: self.is_boxed,
             left: self.left.clone(),
             cut: self.cut,
             ..Self::default()
@@ -210,12 +216,13 @@ impl RunMasks {
 
     /// The shadow at `offset` from the run, with the fill cut out unless it
     /// stays `under_fill`. Without a border and the area under the fill there
-    /// is none, and neither is there one of a border too wide to be drawn.
+    /// is none, and neither is there one of a border or boxes that are too
+    /// large to be drawn.
     pub(super) fn shadow(&self, offset: (f64, f64), under_fill: bool) -> Option<Positioned> {
         let source = match &self.border {
             Some(_) => self.border(under_fill)?,
-            None if under_fill && !self.is_bordered => self.fill.as_ref()?,
-            None => return None,
+            None if self.is_bordered || self.is_boxed || !under_fill => return None,
+            None => self.fill.as_ref()?,
         };
         let (x, part_x) = shadow_offset(offset.0);
         let (y, part_y) = shadow_offset(offset.1);

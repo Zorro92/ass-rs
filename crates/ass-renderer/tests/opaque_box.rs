@@ -136,6 +136,14 @@ fn a_box_casts_the_shadow_of_the_box() {
 
 /// The box and its shadow turn about (140, 90), not (200, 150).
 #[test]
+fn a_box_too_large_to_be_drawn_casts_no_shadow() {
+    let frame = render("{\\shad6\\bord99999999999}H");
+    assert!(!pixels(&frame, Part::Text).is_empty());
+    assert!(pixels(&frame, Part::Box).is_empty());
+    assert!(pixels(&frame, Part::Shadow).is_empty());
+}
+
+#[test]
 fn a_shadow_moves_the_centre_a_box_turns_about() {
     let frame = render(r"{\shad60\frz-90}H");
     let boxed = [36, 83, 146, 150 + H + 3];
