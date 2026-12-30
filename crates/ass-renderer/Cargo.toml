@@ -2,7 +2,7 @@
 name = "ass-renderer"
 version = "0.1.2"
 edition = "2021"
-rust-version.workspace = true
+rust-version = "1.85"
 authors = ["ass-rs contributors"]
 description = "High-performance ASS subtitle renderer with modular backends"
 license = "MIT OR Apache-2.0"
