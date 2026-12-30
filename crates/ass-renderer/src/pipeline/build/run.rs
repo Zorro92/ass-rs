@@ -33,7 +33,7 @@ impl super::SoftwarePipeline {
         let banner = matches!(transition, Some(Transition::Banner { .. }));
 
         // Clone the style to avoid borrow issues
-        let style = self.styles.of_event(event.style).clone();
+        let style = self.styles.of_event(event).clone();
         let segments = self.read_segments(event, &style, time, banner);
 
         // Process text segments with proper style inheritance

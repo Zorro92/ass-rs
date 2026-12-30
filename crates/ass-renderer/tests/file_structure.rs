@@ -149,3 +149,23 @@ fn a_style_keeps_the_scale_of_its_own_format() {
     assert!(before == after);
     assert!(before.iter().any(|&value| value > 0), "nothing is drawn");
 }
+
+/// An event takes the style that its name stands for when it is read. A reset
+/// finds every style.
+#[test]
+fn events_know_only_the_styles_before_them() {
+    let sign = STYLES.replace("Default,Arial,30", "Sign,Arial,40");
+    let event = FIRST.replace("Default", "Sign");
+    let unknown = frame(&[INFO, EVENTS, FIRST]);
+    assert!(unknown.iter().any(|&value| value > 0), "nothing is drawn");
+    assert!(frame(&[INFO, EVENTS, FIRST, STYLES]) == unknown);
+    assert!(frame(&[INFO, EVENTS, &event, STYLES, &sign]) == unknown);
+    assert!(is_plain(&[INFO, STYLES, EVENTS, &event, &sign], &[FIRST]));
+    assert!(is_plain(&[INFO, EVENTS, STYLES, EVENTS, FIRST], &[FIRST]));
+    let first = STYLES.replace("Default,Arial,30", "Sign,Arial,20");
+    let twice = [INFO, &first, EVENTS, &event, &sign];
+    assert!(frame(&twice) == frame(&[INFO, &first, EVENTS, &event]));
+    let reset = event.replace("First", "{\\rSign}First");
+    let late = frame(&[INFO, STYLES, EVENTS, &reset, &sign]);
+    assert!(late == frame(&[INFO, &sign, EVENTS, &event]));
+}
