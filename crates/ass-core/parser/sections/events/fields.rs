@@ -48,7 +48,8 @@ pub(super) fn read_event<'a>(
     let text = place("Text");
     let format = text.map_or(format, |text| &format[..=text]);
     let limit = text.map_or(10, |text| text + 1);
-    let parts: Vec<&str> = data.splitn(limit, ',').collect();
+    let mut parts = Vec::with_capacity(limit);
+    parts.extend(data.splitn(limit, ','));
     if parts.len() < format.len() {
         return Err(MissingFields {
             expected: format.len(),

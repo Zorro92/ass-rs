@@ -6,22 +6,21 @@
 use super::fields::read_style;
 use super::StylesParser;
 use crate::parser::{
-    ast::Style,
+    ast::{Span, Style},
     errors::{IssueCategory, IssueSeverity, ParseIssue},
-    position_tracker::PositionTracker,
 };
 use alloc::format;
 
 impl<'a> StylesParser<'a> {
-    /// Parse single style definition line. The fields that a short line doesn't
-    /// have are left empty, but one without any value is no style.
+    /// Parse single style definition line, which is at `span`. The fields that a
+    /// short line doesn't have are left empty, but one without any value is no
+    /// style.
     pub(super) fn parse_style_line_internal(
         &mut self,
         line: &'a str,
-        line_start: &PositionTracker<'a>,
+        span: Span,
     ) -> Option<Style<'a>> {
         let format = self.format.as_deref().unwrap_or(self.default_format);
-        let span = line_start.span_for(self.tracker.current_line().len());
         let read = read_style(line, format, span);
 
         if read.found != format.len() {
@@ -33,7 +32,7 @@ impl<'a> StylesParser<'a> {
                     read.found,
                     format.len()
                 ),
-                line_start.line() as usize,
+                span.line as usize,
             ));
         }
         (!line.trim().is_empty()).then_some(read.style)

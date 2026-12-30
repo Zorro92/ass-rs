@@ -84,26 +84,19 @@ impl<'a> StylesParser<'a> {
             }
 
             let line_start = self.tracker.checkpoint();
-            let line = self.tracker.current_line().trim();
-
-            if line.is_empty() {
-                self.tracker.skip_line();
-                continue;
-            }
+            let whole_line = self.tracker.take_line();
+            let span = line_start.span_for(whole_line.len());
+            let line = whole_line.trim();
 
             if line.starts_with("Format:") {
                 self.parse_format_line(line);
             } else if line.starts_with("Style:") {
                 if let Some(style_data) = line.strip_prefix("Style:") {
-                    if let Some(style) =
-                        self.parse_style_line_internal(style_data.trim(), &line_start)
-                    {
+                    if let Some(style) = self.parse_style_line_internal(style_data.trim(), span) {
                         styles.push(style);
                     }
                 }
             }
-
-            self.tracker.skip_line();
         }
 
         // If no explicit format was provided but styles were parsed, use default format

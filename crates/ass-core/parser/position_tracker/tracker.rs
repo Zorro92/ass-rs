@@ -3,7 +3,7 @@
 //! Holds the cursor state (byte offset, line, column) over a source string and
 //! exposes span-construction helpers used throughout the parser.
 
-use super::{after_first_line, first_line};
+use super::{first_line, lines::split_first_line};
 use crate::parser::ast::Span;
 
 /// Tracks current position in source text with line/column information
@@ -114,7 +114,13 @@ impl<'a> PositionTracker<'a> {
 
     /// Skip to end of current line
     pub fn skip_line(&mut self) {
-        if let Some(rest) = after_first_line(self.remaining()) {
+        self.take_line();
+    }
+
+    /// Get the rest of the current line, without its end, and go to the next one
+    pub fn take_line(&mut self) -> &'a str {
+        let (line, rest) = split_first_line(self.remaining());
+        if let Some(rest) = rest {
             self.offset = self.source.len() - rest.len();
             self.line += 1;
             self.column = 1;
@@ -122,6 +128,7 @@ impl<'a> PositionTracker<'a> {
         } else {
             self.advance_to(self.source.len());
         }
+        line
     }
 
     /// Get remaining source text from current position
