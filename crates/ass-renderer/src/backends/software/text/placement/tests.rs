@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tiny_skia::{PathBuilder, Point, Rect};
 
-use super::{nearest_eighth, Placement};
+use super::{nearest_eighth, GlyphShape, Placement};
 use crate::backends::software::text::effects::RunEffects;
 use crate::pipeline::outline::{PlacedOutline, SourceOutline};
 use crate::pipeline::shaping::ShapedText;
@@ -48,12 +48,18 @@ fn turned(x: f32, z: f32) -> TextEffect {
     }
 }
 
+/// The left and top edges of a shape from the pixel of its placement.
+fn edges(shape: &GlyphShape) -> (f32, f32) {
+    let bounds = shape.drawn().next().expect("outline").bounds();
+    let (x, y) = shape.pixel;
+    (x as f32 + bounds.left(), y as f32 + bounds.top())
+}
+
 /// The left and top edges of a glyph on the screen.
 fn corner(placement: &Placement, glyph: &PlacedOutline) -> (f32, f32) {
-    let shape = placement.shape(glyph, None).expect("shape");
-    let bounds = shape.fill.bounds();
-    let (x, y) = placement.pixel;
-    (x as f32 + bounds.left(), y as f32 + bounds.top())
+    let shapes = placement.shapes(glyph, None).expect("shapes");
+    let ((x, y), (left, top)) = (placement.pixel, edges(&shapes.fill));
+    (x as f32 + left, y as f32 + top)
 }
 
 #[test]
@@ -105,16 +111,15 @@ fn a_flat_run_has_the_same_shape_wherever_it_is() {
 fn places_far_outside_stay_in_range() {
     let far = placement(&[], (f32::MAX, f32::MIN));
     assert_eq!(far.pixel, (i32::MAX >> 3, i32::MIN >> 3));
-    assert!(far.shape(&glyph(0.0), Some((2.0, 2.0))).is_some());
+    assert!(far.shapes(&glyph(0.0), Some((2.0, 2.0))).is_some());
 }
 
 #[test]
 fn borders_grow_in_steps() {
     let here = placement(&[], (20.0, 30.0));
     let left = |width: f32| {
-        let shape = here.shape(&glyph(0.0), Some((width, width)));
-        let [border, _] = shape.expect("shape").border;
-        border.expect("border").bounds().left()
+        let shapes = here.shapes(&glyph(0.0), Some((width, width)));
+        edges(&shapes.expect("shapes").border.expect("border")).0
     };
     assert_eq!(left(0.0), 0.0 + left(0.01), "the glyph itself");
     assert_eq!(left(0.0) - left(2.25), 2.25);
@@ -125,7 +130,7 @@ fn borders_grow_in_steps() {
 #[test]
 fn a_sweep_starts_where_the_glyph_belongs() {
     let here = placement(&[], (20.05, 30.0));
-    let start = |x| here.sweep_start(here.shape(&glyph(x), None).expect("shape").left);
+    let start = |x| here.sweep_start(here.left(&glyph(x)));
     assert_eq!(start(0.0), 20.0 + 3.0 / 64.0);
     assert_eq!(start(-3.0), 17.0 + 3.0 / 64.0);
 }

@@ -3,9 +3,8 @@
 //! next to where they belong, so that glyphs of nearly the same shape and
 //! place share a mask.
 //!
-//! Ported from libass's `ass_render.c` (`quantize_transform`,
-//! `restore_transform` and the steps of the border in `get_bitmap_glyph`) and
-//! `ass_outline.c` (`ass_outline_transform_3d`). The former has this notice:
+//! Ported from libass's `ass_render.c` (`quantize_transform` and the steps of
+//! the border in `get_bitmap_glyph`), which has this notice:
 //!
 //! Copyright (C) 2006 Evgeniy Stepanov <eugeni.stepanov@gmail.com>
 //!
@@ -21,13 +20,13 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use tiny_skia::{Path, Point};
+use tiny_skia::Path;
 
-use crate::backends::geometry::map_points;
 use crate::backends::stroker::PRECISION;
 use crate::pipeline::outline::UNITS;
 
 use super::matrix::Matrix;
+use super::step_map::StepMap;
 
 /// The room in units on every side of an outline that counts with it.
 const ROOM: f64 = UNITS;
@@ -40,20 +39,14 @@ const MAX_STEPS: f64 = 1_000_000.0;
 
 /// How many times closer to the camera than its middle an edge of a glyph
 /// counts at most.
-const MAX_CLOSER: f64 = 16.0;
-
-/// The least depth that a point is divided by.
-const LEAST_DEPTH: f64 = 0.1;
-
-/// No glyph is drawn with a point this many pixels from its middle.
-const MAX_POINT: f64 = 4_194_304.0;
+pub(super) const MAX_CLOSER: f64 = 16.0;
 
 /// The box around an outline's points, in the units of the outline.
 #[derive(Clone, Copy)]
 pub(super) struct Extent {
-    middle: (f64, f64),
+    pub(super) middle: (f64, f64),
     /// Half the width and height, and some room.
-    half: (f64, f64),
+    pub(super) half: (f64, f64),
 }
 
 impl Extent {
@@ -75,10 +68,6 @@ impl Extent {
             middle: ((left + right) / 2.0, (top + bottom) / 2.0),
             half: ((right - left) / 2.0 + ROOM, (bottom - top) / 2.0 + ROOM),
         })
-    }
-
-    pub(super) fn middle(&self) -> (f64, f64) {
-        self.middle
     }
 
     /// The box with a `border` around it.
@@ -125,6 +114,10 @@ impl GlyphMap {
         })
     }
 
+    pub(super) fn extent(&self) -> Extent {
+        self.extent
+    }
+
     pub(super) fn centre(&self) -> (f64, f64) {
         self.centre
     }
@@ -138,65 +131,27 @@ impl GlyphMap {
 
     /// The map with the edges of the glyph moved to whole steps, or `None` for
     /// a glyph too large to be drawn, or too small.
-    fn in_steps(&self) -> Option<Self> {
+    pub(super) fn steps(&self) -> Option<StepMap> {
         let (across, down) = self.extent.half;
-        let half = [across, down];
         let least = self.least_depth(self.extent);
         let steps = |value: f64| {
             let is_near = value.abs() < MAX_STEPS;
-            is_near.then(|| value.round_ties_even())
+            is_near.then(|| value.round_ties_even() as i32)
         };
-        let mut turn = self.turn;
-        let mut widest = 0.0_f64;
-        for row in &mut turn {
-            for (value, half) in row.iter_mut().zip(half) {
-                *value = steps(*value * half * STEPS / least)?;
-            }
-            widest = widest.max(row[0].abs() + row[1].abs());
-        }
-        if widest == 0.0 {
+        let edges = |[x, y]: [f64; 2]| {
+            let [x, y] = [x * across, y * down].map(|way| steps(way * STEPS / least));
+            Some([x?, y?])
+        };
+        let turn = [edges(self.turn[0])?, edges(self.turn[1])?];
+        let widest = StepMap::widest(turn);
+        if widest == 0 {
             return None;
         }
-        let mut tilt = self.tilt;
-        let mut depth = 1.0;
-        for (value, half) in tilt.iter_mut().zip(half) {
-            let closer = steps(*value * half / least * widest)? / widest;
-            depth += closer.abs();
-            *value = closer / half;
-        }
-        for row in &mut turn {
-            for (value, half) in row.iter_mut().zip(half) {
-                *value /= STEPS * half;
-            }
-        }
-        Some(Self {
+        let closer = [self.tilt[0] * across, self.tilt[1] * down];
+        let [x, y] = closer.map(|depth| steps(depth / least * f64::from(widest)));
+        Some(StepMap {
             turn,
-            tilt,
-            depth: depth.min(MAX_CLOSER),
-            ..*self
-        })
-    }
-
-    /// The `outline` on the screen with its middle `place` steps from the
-    /// corner, its edges in steps and its points at whole 64ths of a pixel.
-    pub(super) fn outline(&self, outline: &Path, place: (i32, i32)) -> Option<Path> {
-        let map = self.in_steps()?;
-        let middle = map.extent.middle;
-        let along = |place: i32, way: f64| {
-            let point = f64::from(place) / STEPS + (way * 64.0).round_ties_even() / 64.0;
-            (way.abs() < MAX_POINT).then_some(point as f32)
-        };
-        map_points(outline, |point| {
-            let x = f64::from(point.x) - middle.0;
-            let y = f64::from(point.y) - middle.1;
-            let depth = map.tilt[0] * x + map.tilt[1] * y + map.depth;
-            let [right, down] = map
-                .turn
-                .map(|row| (row[0] * x + row[1] * y) / depth.max(LEAST_DEPTH));
-            Some(Point::from_xy(
-                along(place.0, right)?,
-                along(place.1, down)?,
-            ))
+            tilt: [x?, y?],
         })
     }
 

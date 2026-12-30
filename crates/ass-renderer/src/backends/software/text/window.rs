@@ -11,6 +11,7 @@ use crate::backends::be_blur;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
 
 use super::effects::RunEffects;
+use super::glyph_mask::GlyphShape;
 
 /// How many times the frame's pixels a mask may have to be kept whole.
 const MAX_FRAMES: i64 = 4;
@@ -55,18 +56,20 @@ impl Window {
         cut.is_none_or(|cut| cut == self.area)
     }
 
-    /// The area that masks of `outlines` are cut to, or `None` when they are
-    /// small enough to be whole.
+    /// The area that the masks of `shapes` are cut to, or `None` when they are
+    /// small enough together to be whole.
     pub(super) fn cut<'a>(
         &self,
-        outlines: impl IntoIterator<Item = &'a Path>,
+        shapes: impl Iterator<Item = &'a GlyphShape>,
     ) -> Option<PixelArea> {
-        let is_large = |outline: &Path| {
-            let (left, top, right, bottom) = CoverageTile::area(outline);
-            let pixels = |from: i32, to: i32| i64::from(to) - i64::from(from);
-            pixels(left, right).saturating_mul(pixels(top, bottom)) > self.whole
+        let around = |a: PixelArea, b: PixelArea| {
+            let (left, top) = (a.0.min(b.0), a.1.min(b.1));
+            (left, top, a.2.max(b.2), a.3.max(b.3))
         };
-        outlines.into_iter().any(is_large).then_some(self.area)
+        let (left, top, right, bottom) = shapes.map(GlyphShape::area).reduce(around)?;
+        let pixels = |from: i32, to: i32| i64::from(to) - i64::from(from);
+        let all = pixels(left, right).saturating_mul(pixels(top, bottom));
+        (all > self.whole).then_some(self.area)
     }
 }
 

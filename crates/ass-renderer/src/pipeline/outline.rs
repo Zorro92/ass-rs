@@ -50,6 +50,11 @@ impl SourceOutline {
         square.clone()
     }
 
+    /// A number that no other outline has.
+    pub(crate) const fn id(&self) -> u64 {
+        self.id
+    }
+
     /// The outline in units.
     #[must_use]
     pub const fn path(&self) -> &Path {

@@ -12,19 +12,19 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
-use crate::backends::geometry::joined;
 use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::{be_blur, blur};
 use crate::pipeline::outline::{OutlineKey, PlacedOutline};
 use crate::pipeline::{shaping::TextLines, TextData};
 
 use super::effects::RunEffects;
+use super::glyph_mask::GlyphShape;
 use super::placement::{Placement, PlacementKey};
-use super::window::{rasterize, Window};
+use super::window::Window;
 
 /// The memory that the masks may take, as in libass: a run whose shape is
 /// animated has new masks in every frame.
-const MAX_BYTES: usize = 128 << 20;
+const MAX_BYTES: usize = 64 << 20;
 
 /// Everything a run's masks depend on.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -116,9 +116,9 @@ pub(super) struct RunMasks {
     cut_border: OnceCell<Option<Positioned>>,
     /// The last shadow that was moved by part of a pixel.
     shadow: RefCell<Option<MovedShadow>>,
-    /// How far from the middle of the first glyph the glyphs start, for
-    /// [`Placement::sweep_start`].
-    pub(super) left: f64,
+    /// How far from the middle of the first glyph the glyphs start, once a
+    /// karaoke sweep needs it.
+    pub(super) left: OnceCell<f64>,
     /// The part that was rasterized of a run too large for whole masks.
     pub(super) cut: Option<PixelArea>,
 }
@@ -135,28 +135,14 @@ impl RunMasks {
         let width = run.border.map(|(_, across, down)| (across, down));
         let shapes: Vec<_> = glyphs
             .iter()
-            .filter_map(|glyph| placement.shape(glyph, width))
+            .filter_map(|glyph| placement.shapes(glyph, width))
             .collect();
-        let Some(outline) = joined(shapes.iter().map(|shape| &shape.fill)) else {
-            return Self::default();
-        };
-        let sides = [0, 1].map(|side: usize| {
-            joined(
-                shapes
-                    .iter()
-                    .filter_map(|shape| shape.border[side].as_ref()),
-            )
-        });
-        let cut = window.cut(sides.iter().flatten().chain([&outline]));
-        let border = sides
-            .iter()
-            .flatten()
-            .filter_map(|side| rasterize(side, cut))
-            .reduce(|a, b| ops::union(&a, &b));
+        let fills = shapes.iter().map(|shapes| &shapes.fill);
+        let borders = shapes.iter().filter_map(|shapes| shapes.border.as_ref());
+        let cut = window.cut(fills.clone().chain(borders.clone()));
         Self {
-            fill: rasterize(&outline, cut),
-            border,
-            left: shapes.iter().map(|shape| shape.left).fold(0.0, f64::min),
+            fill: composed(fills, cut),
+            border: composed(borders, cut),
             cut,
             ..Self::default()
         }
@@ -176,7 +162,7 @@ impl RunMasks {
         Self {
             fill,
             border,
-            left: self.left,
+            left: self.left.clone(),
             cut: self.cut,
             ..Self::default()
         }
@@ -236,6 +222,18 @@ impl RunMasks {
         };
         Some((tile, left + x, top + y))
     }
+}
+
+/// The masks of `shapes` together, or what lies of them in the area `cut`.
+/// Where some cover a part of the same pixel, it is covered by all these parts.
+fn composed<'a>(
+    shapes: impl Iterator<Item = &'a GlyphShape>,
+    cut: Option<PixelArea>,
+) -> Option<Positioned> {
+    let masks: Vec<_> = shapes
+        .filter_map(|shape| cut.map_or_else(|| shape.mask(), |cut| shape.mask_within(cut)))
+        .collect();
+    ops::sum(&masks)
 }
 
 /// A shadow offset in whole pixels and the 64ths of a pixel left over, to the

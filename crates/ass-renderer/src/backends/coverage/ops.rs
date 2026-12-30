@@ -40,6 +40,37 @@ fn under_tile(
     }
 }
 
+/// The coverage of `tiles` added up over their combined bounds, as libass adds
+/// the glyphs of a run, or `None` without a tile.
+#[must_use]
+pub fn sum(tiles: &[Positioned]) -> Option<Positioned> {
+    if let [tile] = tiles {
+        return Some(tile.clone());
+    }
+    let sides = |(tile, x, y): &Positioned| (*x, *y, x + tile.width as i32, y + tile.height as i32);
+    let (left, top, right, bottom) = tiles.iter().map(sides).reduce(|a, b| {
+        let (left, top) = (a.0.min(b.0), a.1.min(b.1));
+        (left, top, a.2.max(b.2), a.3.max(b.3))
+    })?;
+    let (width, height) = ((right - left).unsigned_abs(), (bottom - top).unsigned_abs());
+    let mut data = vec![0u8; width as usize * height as usize];
+    for (tile, x, y) in tiles {
+        let tile = (tile, x - left, y - top);
+        under_tile(&mut data, (width, height), tile, |row, tile_row| {
+            for (coverage, &other) in row.iter_mut().zip(tile_row) {
+                *coverage = coverage.saturating_add(other);
+            }
+        });
+    }
+    let data = Arc::new(data);
+    let tile = CoverageTile {
+        width,
+        height,
+        data,
+    };
+    Some((tile, left, top))
+}
+
 /// Per-pixel maximum of two positioned tiles over their combined bounds.
 ///
 /// The border of a glyph is what either of its two outlines covers.
@@ -162,7 +193,7 @@ pub fn shift((tile, x, y): &Positioned, part: (u8, u8)) -> Positioned {
 
 #[cfg(test)]
 mod tests {
-    use super::{cut_fill, pad, shift, union, Arc, CoverageTile};
+    use super::{cut_fill, pad, shift, sum, union, Arc, CoverageTile};
 
     fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
         CoverageTile {
@@ -170,6 +201,19 @@ mod tests {
             height,
             data: Arc::new(data.to_vec()),
         }
+    }
+
+    #[test]
+    fn a_sum_adds_up_to_full_coverage() {
+        let a = (tile(2, 1, &[10, 200]), 0, 0);
+        let b = (tile(2, 2, &[50, 60, 70, 80]), 1, 0);
+        let (sum, x, y) = sum(&[a, b]).expect("tile");
+        assert_eq!((sum.width, sum.height, x, y), (3, 2, 0, 0));
+        assert_eq!(sum.data.as_slice(), &[10, 250, 60, 0, 70, 80]);
+        let full = (tile(1, 1, &[200]), 4, -3);
+        let (twice, x, y) = super::sum(&[full.clone(), full]).expect("tile");
+        assert_eq!((twice.data.as_slice(), x, y), ([255].as_slice(), 4, -3));
+        assert!(super::sum(&[]).is_none());
     }
 
     #[test]

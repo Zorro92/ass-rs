@@ -10,24 +10,21 @@
 //! are whole eighths away from it. So of the place on the screen only the part
 //! of a pixel counts, and a run that moves comes back to the same placements.
 
-use tiny_skia::Path;
+use std::sync::Arc;
 
-use crate::backends::stroker::{border_outlines, MAX_PLACE, PRECISION};
+use crate::backends::stroker::{MAX_PLACE, PRECISION};
 use crate::pipeline::outline::PlacedOutline;
 use crate::pipeline::shaping::ShapedText;
 
 use super::effects::{Rotation, RunEffects};
 use super::glyph_map::{Extent, GlyphMap, STEPS};
+use super::glyph_mask::{GlyphShape, Outlines};
 use super::matrix::Matrix;
 
 /// What is drawn of a glyph, from the pixel of its run's [`Placement`].
-pub(super) struct GlyphShape {
-    pub(super) fill: Path,
-    /// The outlines of the border, which covers what lies in any of them.
-    pub(super) border: [Option<Path>; 2],
-    /// How far right of the middle of the run's first glyph this one starts
-    /// before anything is rounded, in pixels.
-    pub(super) left: f64,
+pub(super) struct GlyphShapes {
+    pub(super) fill: GlyphShape,
+    pub(super) border: Option<GlyphShape>,
 }
 
 /// The way from a run's shaped glyphs to their shapes on the screen.
@@ -102,7 +99,7 @@ impl Placement {
     /// Where the view shows the middle of the `first` glyph.
     fn middle(&self, first: Option<&PlacedOutline>) -> (f64, f64) {
         let shown = first.and_then(|glyph| {
-            let middle = Extent::of([glyph.outline.path()])?.middle();
+            let middle = Extent::of([glyph.outline.path()])?.middle;
             let shown = self.matrix(glyph).point(middle);
             (shown.0.is_finite() && shown.1.is_finite()).then_some(shown)
         });
@@ -131,43 +128,49 @@ impl Placement {
         to_64ths(self.column + left)
     }
 
+    /// How far right of the middle of the run's first glyph the `glyph` starts
+    /// before anything is rounded, in pixels.
+    pub(super) fn left(&self, glyph: &PlacedOutline) -> f64 {
+        let matrix = self.matrix(glyph);
+        let points = glyph.outline.path().points().iter();
+        let columns = points.map(|point| matrix.point((point.x.into(), point.y.into())).0);
+        columns.fold(f64::INFINITY, f64::min) - self.first.0
+    }
+
     /// The shape of the `glyph`, with a border if it has one of this width
     /// across and down. The border grows before the glyph is sheared and
     /// turned.
-    pub(super) fn shape(
+    pub(super) fn shapes(
         &self,
         glyph: &PlacedOutline,
         border: Option<(f32, f32)>,
-    ) -> Option<GlyphShape> {
-        let path = glyph.outline.path();
+    ) -> Option<GlyphShapes> {
         let matrix = self.matrix(glyph);
-        let map = GlyphMap::new(&matrix, Extent::of([path])?)?;
-        let fill = map.outline(path, self.place(&map)?)?;
+        let outlines = Outlines::Glyph(Arc::clone(&glyph.outline));
+        let map = GlyphMap::new(&matrix, outlines.extent()?)?;
+        let fill = self.shape(outlines, &map)?;
         let border = border.and_then(|width| {
             let scale = self.scale(glyph);
             let width = (f64::from(width.0) / scale.0, f64::from(width.1) / scale.1);
             let powers = map.border_powers(width);
             let steps = (steps(width.0, powers.0)?, steps(width.1, powers.1)?);
             if steps == (0, 0) {
-                return Some([Some(fill.clone()), None]);
+                return Some(fill.clone());
             }
-            let sides = border_outlines(path, powers, steps);
+            let outlines = Outlines::border(&glyph.outline, (powers, steps));
             let smaller = |power: i32| 2.0_f64.powi(-power);
             let unit = (smaller(powers.0), smaller(powers.1));
             let matrix = Matrix::scale(unit, (0.0, 0.0)).then(&matrix);
-            let map = GlyphMap::new(&matrix, Extent::of(sides.iter().flatten())?)?;
-            let place = self.place(&map)?;
-            Some(sides.map(|side| map.outline(&side?, place)))
+            let map = GlyphMap::new(&matrix, outlines.extent()?)?;
+            self.shape(outlines, &map)
         });
-        let columns = path
-            .points()
-            .iter()
-            .map(|point| matrix.point((point.x.into(), point.y.into())).0);
-        Some(GlyphShape {
-            left: columns.fold(f64::INFINITY, f64::min) - self.first.0,
-            fill,
-            border: border.unwrap_or_default(),
-        })
+        Some(GlyphShapes { fill, border })
+    }
+
+    /// The shape of `outlines` with this `map`.
+    fn shape(&self, outlines: Outlines, map: &GlyphMap) -> Option<GlyphShape> {
+        let place = self.place(map)?;
+        Some(GlyphShape::new(outlines, map.extent(), map.steps()?, place))
     }
 
     /// The eighths of a pixel from the corner of the pixel to the middle of a

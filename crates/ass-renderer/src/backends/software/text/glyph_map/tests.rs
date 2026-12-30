@@ -16,11 +16,17 @@ fn rect(width: f32, height: f32) -> Path {
     PathBuilder::from_rect(rect)
 }
 
+/// What `matrix` makes of `path`, from its middle.
+fn drawn(matrix: Matrix, path: &Path) -> Option<Path> {
+    let extent = Extent::of([path])?;
+    let steps = GlyphMap::new(&matrix, extent)?.steps()?;
+    steps.projection(extent).outline(path, (0, 0))
+}
+
 /// The edges of what `matrix` makes of a rectangle, from its middle.
 fn edges(matrix: Matrix, (width, height): (f32, f32)) -> Option<[f32; 4]> {
     let path = rect(width, height);
-    let map = GlyphMap::new(&matrix, Extent::of([&path])?)?;
-    let bounds = map.outline(&path, (0, 0))?.bounds();
+    let bounds = drawn(matrix, &path)?.bounds();
     Some([bounds.left(), bounds.top(), bounds.right(), bounds.bottom()])
 }
 
@@ -67,7 +73,7 @@ fn a_tilted_glyph_is_close_to_where_it_belongs() {
     let tilt = size(PIXEL).then(&tilt);
     let path = rect(2560.0, 1920.0);
     let map = GlyphMap::new(&tilt, Extent::of([&path]).expect("box")).expect("map");
-    let drawn = map.outline(&path, (0, 0)).expect("outline");
+    let drawn = drawn(tilt, &path).expect("outline");
     let (x, y) = map.centre();
     for (point, seen) in path.points().iter().zip(drawn.points()) {
         let (want_x, want_y) = tilt.point((f64::from(point.x), f64::from(point.y)));

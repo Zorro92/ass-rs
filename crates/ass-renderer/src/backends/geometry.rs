@@ -33,17 +33,6 @@ pub(crate) fn map_points(
     mapped.finish()
 }
 
-/// The `paths` as one, or `None` when there is nothing to draw.
-pub(crate) fn joined<'a>(
-    paths: impl IntoIterator<Item = &'a tiny_skia::Path>,
-) -> Option<tiny_skia::Path> {
-    let mut all = tiny_skia::PathBuilder::new();
-    for path in paths {
-        all.push_path(path);
-    }
-    all.finish()
-}
-
 /// The smallest rectangle holding every path, or `None` without paths.
 pub(crate) fn paths_bounds(paths: &[tiny_skia::Path]) -> Option<tiny_skia::Rect> {
     paths.iter().map(tiny_skia::Path::bounds).reduce(|a, b| {

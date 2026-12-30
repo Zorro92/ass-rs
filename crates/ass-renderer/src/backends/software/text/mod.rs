@@ -18,10 +18,12 @@ use super::clip_masks::clip_mask;
 
 mod effects;
 mod glyph_map;
+mod glyph_mask;
 mod matrix;
 mod passes;
 mod placement;
 mod run_masks;
+mod step_map;
 mod window;
 
 use effects::{Colour, RunEffects};
@@ -64,7 +66,16 @@ impl super::SoftwareBackend {
             let (sung, unsung) = match run.karaoke {
                 Some((progress, unsung)) if progress <= 0.0 => (None, Some(fill(unsung))),
                 Some((progress, unsung)) if progress < 1.0 => {
-                    let start = placement.sweep_start(masks.left);
+                    let left = match masks.left.get() {
+                        Some(left) => *left,
+                        None => {
+                            let glyphs = self.run_glyphs(data, &run, &shaped)?;
+                            let left = glyphs.iter().map(|glyph| placement.left(glyph));
+                            let left = left.fold(0.0, f64::min);
+                            *masks.left.get_or_init(|| left)
+                        }
+                    };
+                    let start = placement.sweep_start(left);
                     let column = (start + f64::from(progress) * sweep_width()).round() as i32;
                     let sung = split_bitmap(fill(data.color), column).0;
                     (sung, split_bitmap(fill(unsung), column).1)
@@ -158,15 +169,25 @@ impl super::SoftwareBackend {
         placement: &Placement,
         window: &Window,
     ) -> Result<RunMasks, RenderError> {
-        let glyphs = match &data.drawing {
-            Some(shape) => shape.outlines(run.shear.0).collect(),
+        let glyphs = self.run_glyphs(data, run, shaped)?;
+        Ok(RunMasks::new(&glyphs, run, placement, window))
+    }
+
+    /// The outlines of the run's glyphs, or of its drawing.
+    fn run_glyphs(
+        &mut self,
+        data: &TextData,
+        run: &RunEffects,
+        shaped: &ShapedText,
+    ) -> Result<Vec<PlacedOutline>, RenderError> {
+        match &data.drawing {
+            Some(shape) => Ok(shape.outlines(run.shear.0).collect()),
             None => self.glyph_renderer.outlines(
                 shaped.pens(data.spacing, run.shear),
                 self.fonts.database(),
                 data.lines(),
-            )?,
-        };
-        Ok(RunMasks::new(&glyphs, run, placement, window))
+            ),
+        }
     }
 
     /// What the run's clips keep of its `bitmaps`.
