@@ -9,9 +9,9 @@ use std::sync::Arc;
 use tiny_skia::Path;
 
 use crate::backends::coverage::{ops::Positioned, PixelArea};
-use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::stroker::border_outlines;
 use crate::pipeline::outline::SourceOutline;
+use crate::utils::LimitedCache;
 
 use super::glyph_map::Extent;
 use super::step_map::StepMap;
@@ -35,15 +35,15 @@ type Sides = [Option<Path>; 2];
 
 /// The masks and the borders made last.
 pub(super) struct GlyphMasks {
-    masks: MaskCache<MaskKey, Option<Positioned>>,
-    borders: MaskCache<BorderKey, Sides>,
+    masks: LimitedCache<MaskKey, Option<Positioned>>,
+    borders: LimitedCache<BorderKey, Sides>,
 }
 
 impl Default for GlyphMasks {
     fn default() -> Self {
         Self {
-            masks: MaskCache::new(MAX_BYTES),
-            borders: MaskCache::new(MAX_OUTLINE_BYTES),
+            masks: LimitedCache::new(MAX_BYTES),
+            borders: LimitedCache::new(MAX_OUTLINE_BYTES),
         }
     }
 }

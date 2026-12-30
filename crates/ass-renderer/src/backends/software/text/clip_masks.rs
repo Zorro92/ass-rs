@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use crate::backends::coverage::clip::ShapeMask;
-use crate::backends::software::mask_cache::MaskCache;
 use crate::pipeline::drawing::ClipShape;
+use crate::utils::LimitedCache;
 
 use super::glyph_map::{GlyphMap, STEPS};
 use super::glyph_mask::{GlyphShape, Outlines};
@@ -25,11 +25,11 @@ const MAX_PLACE: f64 = 1_000_000.0;
 type MaskKey = (u64, StepMap, (i32, i32), (u32, u32));
 
 /// The masks that clipped last.
-pub(super) struct ClipMasks(MaskCache<MaskKey, ShapeMask>);
+pub(super) struct ClipMasks(LimitedCache<MaskKey, ShapeMask>);
 
 impl Default for ClipMasks {
     fn default() -> Self {
-        Self(MaskCache::new(MAX_BYTES))
+        Self(LimitedCache::new(MAX_BYTES))
     }
 }
 

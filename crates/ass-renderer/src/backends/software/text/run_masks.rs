@@ -11,12 +11,12 @@
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
-use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::{be_blur, blur};
 use crate::pipeline::drawing::DrawingShape;
 use crate::pipeline::outline::{OutlineKey, PlacedOutline};
 use crate::pipeline::shaping::{TextFlow, TextLines};
 use crate::pipeline::TextData;
+use crate::utils::LimitedCache;
 
 use super::effects::RunEffects;
 use super::glyph_mask::{GlyphMasks, GlyphShape};
@@ -281,11 +281,11 @@ fn shadow_offset(offset: f64) -> (i32, u8) {
 }
 
 /// The masks of the runs drawn last.
-pub(super) struct RunCache(MaskCache<RunKey, RunMasks>);
+pub(super) struct RunCache(LimitedCache<RunKey, RunMasks>);
 
 impl Default for RunCache {
     fn default() -> Self {
-        Self(MaskCache::new(MAX_BYTES))
+        Self(LimitedCache::new(MAX_BYTES))
     }
 }
 

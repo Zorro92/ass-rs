@@ -1,6 +1,6 @@
-//! Masks kept between frames, within a limit on the memory they take.
+//! Values kept between frames, within a limit on the memory they take.
 //!
-//! The masks used last are kept in two halves. When the newer half is full it
+//! The values used last are kept in two halves. When the newer half is full it
 //! becomes the older one, and what was not used since the last time is dropped.
 //! So a scene that changes in every frame never loses the masks that it still
 //! draws all at once.
@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use ahash::AHashMap;
 
-/// A mask and the bytes it takes.
+/// A value and the bytes it takes.
 type Entry<V> = (Arc<V>, usize);
 
-pub(super) struct MaskCache<K, V> {
+/// The values used last, each found by its key.
+pub(crate) struct LimitedCache<K, V> {
     newer: AHashMap<K, Entry<V>>,
     older: AHashMap<K, Entry<V>>,
     /// The bytes that the newer half takes.
@@ -22,9 +23,9 @@ pub(super) struct MaskCache<K, V> {
     half: usize,
 }
 
-impl<K: Eq + Hash, V> MaskCache<K, V> {
-    /// An empty cache for masks of `max_bytes` together.
-    pub(super) fn new(max_bytes: usize) -> Self {
+impl<K: Eq + Hash, V> LimitedCache<K, V> {
+    /// An empty cache for values of `max_bytes` together.
+    pub(crate) fn new(max_bytes: usize) -> Self {
         Self {
             newer: AHashMap::new(),
             older: AHashMap::new(),
@@ -33,24 +34,24 @@ impl<K: Eq + Hash, V> MaskCache<K, V> {
         }
     }
 
-    /// The mask for `key`, if it is still kept.
-    pub(super) fn get(&mut self, key: &K) -> Option<Arc<V>> {
-        if let Some((mask, _)) = self.newer.get(key) {
-            return Some(Arc::clone(mask));
+    /// The value for `key`, if it is still kept.
+    pub(crate) fn get(&mut self, key: &K) -> Option<Arc<V>> {
+        if let Some((value, _)) = self.newer.get(key) {
+            return Some(Arc::clone(value));
         }
-        let (key, (mask, size)) = self.older.remove_entry(key)?;
-        self.store(key, Arc::clone(&mask), size);
-        Some(mask)
+        let (key, (value, size)) = self.older.remove_entry(key)?;
+        self.store(key, Arc::clone(&value), size);
+        Some(value)
     }
 
-    /// Keep `mask`, of `size` bytes, for `key`.
-    pub(super) fn store(&mut self, key: K, mask: Arc<V>, size: usize) {
+    /// Keep `value`, of `size` bytes, for `key`.
+    pub(crate) fn store(&mut self, key: K, value: Arc<V>, size: usize) {
         if self.bytes.saturating_add(size) > self.half {
             self.older = std::mem::take(&mut self.newer);
             self.bytes = 0;
         }
         self.bytes += size;
-        if let Some((_, replaced)) = self.newer.insert(key, (mask, size)) {
+        if let Some((_, replaced)) = self.newer.insert(key, (value, size)) {
             self.bytes -= replaced;
         }
     }
@@ -58,17 +59,17 @@ impl<K: Eq + Hash, V> MaskCache<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, MaskCache};
+    use super::{Arc, LimitedCache};
 
     /// The keys from 0 to 9 that `cache` still has a mask for.
-    fn kept(cache: &MaskCache<u8, u8>) -> Vec<u8> {
+    fn kept(cache: &LimitedCache<u8, u8>) -> Vec<u8> {
         let has = |key: &u8| cache.newer.contains_key(key) || cache.older.contains_key(key);
         (0..10).filter(has).collect()
     }
 
     #[test]
     fn the_masks_used_last_are_kept() {
-        let mut cache = MaskCache::new(20);
+        let mut cache = LimitedCache::new(20);
         for key in 0..4 {
             cache.store(key, Arc::new(key), 4);
         }
@@ -81,7 +82,7 @@ mod tests {
 
     #[test]
     fn the_cache_stays_within_its_memory_limit() {
-        let mut cache = MaskCache::new(100);
+        let mut cache = LimitedCache::new(100);
         for round in 0..50_u8 {
             cache.store(round % 10, Arc::new(round), usize::from(round % 7) * 8);
             let halves = [&cache.newer, &cache.older];
@@ -92,7 +93,7 @@ mod tests {
 
     #[test]
     fn a_mask_stored_again_replaces_the_first() {
-        let mut cache = MaskCache::new(20);
+        let mut cache = LimitedCache::new(20);
         cache.store(1, Arc::new(5), 6);
         cache.store(1, Arc::new(6), 3);
         assert_eq!((cache.get(&1).as_deref(), cache.bytes), (Some(&6), 3));
@@ -100,7 +101,7 @@ mod tests {
 
     #[test]
     fn a_mask_beyond_the_limit_is_kept_alone() {
-        let mut cache = MaskCache::new(20);
+        let mut cache = LimitedCache::new(20);
         cache.store(1, Arc::new(1), 50);
         assert!(cache.get(&1).is_some());
         cache.store(2, Arc::new(2), 1);

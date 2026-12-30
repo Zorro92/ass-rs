@@ -14,8 +14,7 @@ use tiny_skia::{Path, PathSegment, Point, Transform};
 use crate::backends::blur::blur_tile;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
 use crate::pipeline::VectorData;
-
-use super::mask_cache::MaskCache;
+use crate::utils::LimitedCache;
 
 /// The memory that the masks may take: one can be as large as the frame.
 const MAX_BYTES: usize = 64 << 20;
@@ -31,11 +30,11 @@ struct DrawingKey {
 
 /// The masks of the drawings drawn last, placed from the pixel their bounds
 /// start in.
-pub(super) struct DrawingMasks(MaskCache<DrawingKey, Positioned>);
+pub(super) struct DrawingMasks(LimitedCache<DrawingKey, Positioned>);
 
 impl Default for DrawingMasks {
     fn default() -> Self {
-        Self(MaskCache::new(MAX_BYTES))
+        Self(LimitedCache::new(MAX_BYTES))
     }
 }
 
