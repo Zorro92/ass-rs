@@ -14,11 +14,13 @@ use crate::pipeline::{
     text_segmenter::TextSegment,
     TextData, TextEffect,
 };
+use crate::utils::to_64ths;
 
 impl super::SoftwarePipeline {
     /// The drawing of a `run` in `\p` mode, scaled by its `\fscx`/`\fscy`, or
     /// else its style's (`style_scale`, in percent), and the PlayRes-to-frame
-    /// `screen_scale`. `None` for a text run.
+    /// `screen_scale`. Before upright text an italic drawing takes all the
+    /// room it covers, like a letter. `None` for a text run.
     pub(super) fn drawing_shape(
         &mut self,
         run: &TextSegment,
@@ -29,7 +31,7 @@ impl super::SoftwarePipeline {
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
         let outline = self.drawing_outline(&run.text);
         let scale = |screen: f32, percent: f32| f64::from(screen) * f64::from(percent) / 100.0;
-        Some(DrawingShape::new(
+        let mut shape = DrawingShape::new(
             &outline,
             level,
             (
@@ -37,7 +39,11 @@ impl super::SoftwarePipeline {
                 scale(screen_scale.1, tags.font.scale_y.unwrap_or(style_scale.1)),
             ),
             tags.baseline_offset.unwrap_or(0.0),
-        ))
+        );
+        if run.ends_italics {
+            shape.advance = shape.advance.max(to_64ths(shape.ink().1));
+        }
+        Some(shape)
     }
 
     /// The shape of the event's `\clip`/`\iclip` drawing, scaled by the
