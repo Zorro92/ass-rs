@@ -36,13 +36,13 @@ impl From<f32> for GlyphSize {
 
 impl GlyphSize {
     /// Glyphs of a font `size` in pixels with an `\fscx` and `\fscy` of these
-    /// percentages.
+    /// fractions.
     pub(crate) fn scaled(size: f64, (scale_x, scale_y): (f64, f64)) -> Self {
         let of_font = size == 0.0;
         let size = if of_font { SHAPING_SIZE as f64 } else { size };
         Self {
-            across: scale_x / 100.0 * size,
-            down: scale_y / 100.0 * size,
+            across: scale_x * size,
+            down: scale_y * size,
             of_font,
         }
     }
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn each_axis_is_rounded_at_its_own_size() {
-        let size = GlyphSize::scaled(60.0, (100.0, 250.0));
+        let size = GlyphSize::scaled(60.0, (1.0, 2.5));
         assert_eq!((size.across, size.down), (60.0, 150.0));
         assert_eq!(size.x(5 * 64), 75.0 / 64.0);
         assert_eq!(size.y(5 * 64), 188.0 / 64.0, "187.5 rounds to even");
@@ -99,9 +99,9 @@ mod tests {
 
     #[test]
     fn a_size_of_zero_is_not_the_shaping_size() {
-        let zero = GlyphSize::scaled(0.0, (100.0, 250.0));
+        let zero = GlyphSize::scaled(0.0, (1.0, 2.5));
         assert_eq!(zero.units(), (1.0 / 64.0, 2.5 / 64.0));
-        let same = GlyphSize::scaled(256.0, (100.0, 250.0));
+        let same = GlyphSize::scaled(256.0, (1.0, 2.5));
         assert_eq!((same.across, same.down), (zero.across, zero.down));
         assert_ne!(zero.key(), same.key());
     }

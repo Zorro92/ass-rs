@@ -152,7 +152,7 @@ mod tests {
             let outline = outline.expect("render").expect("ink");
             outline.path().bounds().width()
         };
-        assert!(width(20.0.into()) > 2.0 * width(GlyphSize::scaled(0.0, (100.0, 100.0))));
+        assert!(width(20.0.into()) > 2.0 * width(GlyphSize::scaled(0.0, (1.0, 1.0))));
     }
 
     #[test]

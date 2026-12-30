@@ -41,8 +41,7 @@ impl<'a> RunFont<'a> {
         let size = scales.down(size);
         let spacing = tags.font.spacing.unwrap_or(defaults.spacing);
         let spacing = scales.across(spacing);
-        let of_glyphs = |percent: f64| {
-            let scale = percent / 100.0;
+        let of_glyphs = |scale: f64| {
             if size == 0.0 {
                 scale
             } else {
@@ -59,7 +58,7 @@ impl<'a> RunFont<'a> {
                 language: defaults.language,
                 spaced: spacing != 0.0,
             },
-            spacing: to_64ths(spacing * (scale_x / 100.0)) as f32,
+            spacing: to_64ths(spacing * scale_x) as f32,
             scale: (of_glyphs(scale_x), of_glyphs(scale_y)),
         }
     }

@@ -18,8 +18,9 @@ use crate::utils::to_64ths;
 
 impl super::SoftwarePipeline {
     /// The drawing of a `run` in `\p` mode, scaled by its `\fscx`/`\fscy`, or
-    /// else its style's (`style_scale`, in percent), and the `scales`. Before upright text an italic drawing takes all the
-    /// room it covers, like a letter. `None` for a text run.
+    /// else its style's (`style_scale`), and the `scales`. Before upright text
+    /// an italic drawing takes all the room it covers, like a letter. `None` for
+    /// a text run.
     pub(super) fn drawing_shape(
         &mut self,
         run: &TextSegment,
@@ -31,8 +32,8 @@ impl super::SoftwarePipeline {
         let Some(outline) = self.drawing_outline(&run.text) else {
             return Some(DrawingShape::default());
         };
-        let scale_x = tags.font.scale_x.unwrap_or(style_scale.0) / 100.0;
-        let scale_y = tags.font.scale_y.unwrap_or(style_scale.1) / 100.0;
+        let scale_x = tags.font.scale_x.unwrap_or(style_scale.0);
+        let scale_y = tags.font.scale_y.unwrap_or(style_scale.1);
         let mut shape = DrawingShape::new(
             &outline,
             level,

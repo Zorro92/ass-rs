@@ -65,8 +65,8 @@ impl super::super::SoftwarePipeline {
             let scale = match layer.drawing {
                 None => (layer.font_size.across, layer.font_size.down),
                 Some(_) => (
-                    tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0,
-                    tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0,
+                    tags.font.scale_x.unwrap_or(defaults.scale_x),
+                    tags.font.scale_y.unwrap_or(defaults.scale_y),
                 ),
             };
             layer.effects.push(TextEffect::Shear(Shear {

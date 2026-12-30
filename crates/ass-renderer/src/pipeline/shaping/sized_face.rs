@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn a_size_of_zero_draws_fonts_in_their_own_units() {
         let font = build(4, &[(3, 1, &[(0x41, 2), (0x42, 3)])], NAMES);
-        let size = GlyphSize::scaled(0.0, (200.0, 50.0));
+        let size = GlyphSize::scaled(0.0, (2.0, 0.5));
         let glyphs = shape(font, "AB", Direction::LeftToRight, size);
         let advances: Vec<_> = glyphs.iter().map(|g| g.x_advance).collect();
         assert_eq!(advances, [300.0 * 2.0 / 64.0, 400.0 * 2.0 / 64.0]);

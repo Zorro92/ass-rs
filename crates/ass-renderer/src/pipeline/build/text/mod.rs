@@ -185,8 +185,8 @@ impl super::SoftwarePipeline {
 
                 // Shape the text first to get dimensions for proper alignment
                 let font = RunFont::resolve(&tags, &defaults, &scales);
-                let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
-                let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0;
+                let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
+                let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
 
                 let drawing = self.drawing_shape(&segment, defaults.scale(), &scales);
                 let shaped = match &drawing {

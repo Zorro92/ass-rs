@@ -77,8 +77,8 @@ impl<'c> TagReader<'c> {
         let (font, format) = (&mut tags.font, &mut tags.formatting);
         match tag.name {
             "fs" => step.font_size(&mut font.size, style.font_size),
-            "fscx" => step.length(&mut font.scale_x, style.scale.0),
-            "fscy" => step.length(&mut font.scale_y, style.scale.1),
+            "fscx" => step.scale(&mut font.scale_x, style.scale.0),
+            "fscy" => step.scale(&mut font.scale_y, style.scale.1),
             "fsc" => (font.scale_x, font.scale_y) = (None, None),
             "fsp" => step.number(&mut font.spacing, style.spacing),
             "fn" => {

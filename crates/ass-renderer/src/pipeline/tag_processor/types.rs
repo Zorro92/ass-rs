@@ -76,7 +76,9 @@ pub struct ColorOverrides {
 pub struct FontOverrides {
     pub name: Option<String>,
     pub size: Option<f64>,
+    /// `\fscx` as a fraction, 1 for 100 percent
     pub scale_x: Option<f64>,
+    /// `\fscy` as a fraction, 1 for 100 percent
     pub scale_y: Option<f64>,
     pub spacing: Option<f64>,
     pub rotation_x: Option<f64>, // \frx

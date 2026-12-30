@@ -60,7 +60,7 @@ mod tests {
     /// `db` has for `family`.
     fn edges(db: Database, family: &str, ch: char, lines: TextLines) -> [f32; 4] {
         let fonts = FontSet::new(db);
-        let size = GlyphSize::scaled(0.0, (100.0, 100.0));
+        let size = GlyphSize::scaled(0.0, (1.0, 1.0));
         let shaped = shape_text(&ch.to_string(), family, size, &fonts).expect("shape");
         let glyph = &shaped.glyphs[0];
         let outline = |data: &[u8], index| {

@@ -12,9 +12,10 @@ impl OwnedStyle {
         c_atof(&self.fontsize)
     }
 
-    /// `ScaleX` and `ScaleY` in percent.
+    /// `ScaleX` and `ScaleY`, 1 for 100 percent.
     pub(super) fn scale(&self) -> (f64, f64) {
-        (not_below_zero(&self.scale_x), not_below_zero(&self.scale_y))
+        let fraction = |percent| not_below_zero(percent) / 100.0;
+        (fraction(&self.scale_x), fraction(&self.scale_y))
     }
 
     pub(super) fn letter_spacing(&self) -> f64 {
