@@ -47,11 +47,45 @@ impl BidiDataSource for UnpairedBrackets {
     }
 }
 
+/// Resolve `text`, whose paragraphs have the direction of `base`, for lines that
+/// are cut out of them later. As in libass, marks that only set the direction of
+/// others have the level of the character before them, even if that one is on
+/// another line. At the end of a line they are like spaces, and marks around
+/// isolated text are that only at the end of a paragraph.
+fn resolve(text: &str, base: Option<Level>) -> BidiInfo<'_> {
+    use BidiClass::{BN, FSI, LRE, LRI, LRO, ON, PDF, PDI, RLE, RLI, RLO, WS};
+    let mut info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, base);
+    for paragraph in &info.paragraphs {
+        let mut before = paragraph.level;
+        for at in paragraph.range.clone() {
+            let class = &mut info.original_classes[at];
+            if matches!(class, LRE | RLE | LRO | RLO | PDF | BN) {
+                *class = WS;
+                info.levels[at] = before;
+            }
+            before = info.levels[at];
+        }
+    }
+    let mut levels = Vec::with_capacity(text.len());
+    for paragraph in &info.paragraphs {
+        let range = paragraph.range.clone();
+        let resolved = info.reordered_levels(paragraph, range.clone());
+        levels.extend_from_slice(&resolved[range]);
+    }
+    info.levels = levels;
+    for class in &mut info.original_classes {
+        if matches!(class, FSI | LRI | RLI | PDI) {
+            *class = ON;
+        }
+    }
+    info
+}
+
 /// Split the line `line` of `text` into directional runs in display order (left
 /// to right on screen), resolving the text with a left-to-right base direction.
 /// A number in Arabic digits is a run of its own.
 pub(super) fn visual_runs(text: &str, line: Range<usize>) -> Vec<DirectionalRun> {
-    let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, Some(Level::ltr()));
+    let info = resolve(text, Some(Level::ltr()));
     line_runs(&info, &line)
 }
 
@@ -59,7 +93,7 @@ pub(super) fn visual_runs(text: &str, line: Range<usize>) -> Vec<DirectionalRun>
 /// [`visual_runs`]. Each paragraph has the direction of its first character that
 /// has one.
 pub(crate) fn visual_lines(text: &str, lines: &[Range<usize>]) -> Vec<Vec<DirectionalRun>> {
-    let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, None);
+    let info = resolve(text, None);
     lines.iter().map(|line| line_runs(&info, line)).collect()
 }
 
@@ -84,12 +118,11 @@ fn line_runs(info: &BidiInfo<'_>, line: &Range<usize>) -> Vec<DirectionalRun> {
 /// in the order of the text. Each paragraph has the direction of its first
 /// character that has one.
 pub(super) fn level_runs(text: &str) -> Vec<(Range<usize>, u8)> {
-    let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, None);
+    let info = resolve(text, None);
     let mut runs: Vec<(Range<usize>, u8)> = Vec::new();
     for paragraph in &info.paragraphs {
-        let levels = info.reordered_levels(paragraph, paragraph.range.clone());
         let mut start = paragraph.range.start;
-        for run in levels[paragraph.range.clone()].chunk_by(|a, b| a == b) {
+        for run in info.levels[paragraph.range.clone()].chunk_by(|a, b| a == b) {
             runs.push((start..start + run.len(), run[0].number()));
             start += run.len();
         }
@@ -174,6 +207,36 @@ mod tests {
             vec![("ب (ج", true), (")", false)],
             "the closing bracket takes the base direction at the end of the line"
         );
+    }
+
+    /// The runs of the two parts of `text`, which is broken into lines at `|`.
+    fn broken(text: &str) -> [Vec<String>; 2] {
+        let first = text.find('|').expect("a break");
+        let text = text.replace('|', "");
+        [0..first, first..text.len()].map(|line| {
+            let runs = visual_runs(&text, line).into_iter();
+            runs.map(|run| text[run.range].to_string()).collect()
+        })
+    }
+
+    #[test]
+    fn marks_follow_the_character_before_them() {
+        let [_, line] = broken("אב |\u{202b}ab");
+        assert_eq!(line, ["ab", "\u{202b}"]);
+        let [line, _] = broken("אב\t\u{200b}גד| ab");
+        assert_eq!(line, ["אב", "\t", "\u{200b}גד"]);
+    }
+
+    #[test]
+    fn marks_at_the_end_of_a_line_are_spaces() {
+        let [line, _] = broken("אב \u{202b}|גד");
+        assert_eq!(line, ["אב", " \u{202b}"]);
+    }
+
+    #[test]
+    fn marks_around_isolated_text_are_no_spaces_within_paragraphs() {
+        let [line, _] = broken("אב \u{2067}|גד\u{2069} הו");
+        assert_eq!(line, ["אב \u{2067}"]);
     }
 
     #[test]
