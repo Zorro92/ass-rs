@@ -20,8 +20,9 @@ use super::hinter::{HintedGlyph, Hinters};
 use super::ink::glyph_ink;
 use super::joiners::joiners_around;
 use super::script_language::run_language;
+use super::text_flow::PieceFlow;
 use super::vertical::{turns, vertical_advance};
-use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle, TextFlow};
+use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle};
 
 /// What the runs of a text are shaped with, whichever face they use.
 pub(super) struct RunFeatures<'a> {
@@ -31,8 +32,8 @@ pub(super) struct RunFeatures<'a> {
     pub(super) vertical: bool,
     /// The language that the script's header names.
     pub(super) language: Option<[u8; 2]>,
-    /// What is around the text, if it counts.
-    pub(super) flow: Option<&'a TextFlow>,
+    /// The place of the text, if it is a piece of a longer one.
+    pub(super) piece: Option<&'a PieceFlow>,
 }
 
 /// A part of a text that is shaped as one.
@@ -199,8 +200,8 @@ impl<'a> SizedFace<'a> {
         with: &RunFeatures,
     ) -> Result<Buffer, RenderError> {
         let mut buffer = Buffer::new();
-        let [before, after] = match with.flow {
-            Some(flow) => flow.around(text, &piece.range),
+        let [before, after] = match with.piece {
+            Some(place) => place.around(text, &piece.range),
             None => joiners_around(text, &piece.range).map(String::from),
         };
         buffer.set_pre_context(&before);
@@ -252,7 +253,7 @@ mod tests {
             features: Vec::new(),
             vertical: false,
             language: None,
-            flow: None,
+            piece: None,
         };
         let piece = TextPiece {
             range: 7..7 + text.len(),

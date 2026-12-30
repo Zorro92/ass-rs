@@ -14,7 +14,7 @@ const MAX_BYTES: usize = 16 << 20;
 #[derive(PartialEq, Eq, Hash)]
 pub(super) struct ShapeKey {
     pub(super) text: String,
-    /// What is around the text.
+    /// The place of the text in its event.
     pub(super) flow: Option<TextFlow>,
     pub(super) family: String,
     pub(super) size: GlyphSizeKey,

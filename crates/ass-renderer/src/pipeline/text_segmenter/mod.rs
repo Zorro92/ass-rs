@@ -11,13 +11,13 @@ use super::shaping::TextFlow;
 use super::tag_processor::{KaraokeData, ProcessedTags, TagContext, TagReader};
 use super::TextPart;
 
-/// The place of a segment in an event whose text is cut where its direction
-/// changes.
+/// The place of a run in the text of its event, or that of a piece of a run where
+/// the text is cut where its direction changes.
 #[derive(Debug, Clone)]
 pub struct FlowPiece {
-    /// The direction of the text and what is around it.
+    /// What the text around it says about it.
     pub flow: TextFlow,
-    /// The number of the style run that it is a piece of.
+    /// The number of the style run that it is or belongs to.
     pub run: usize,
     /// Its own number, in the order of the text.
     pub number: usize,
@@ -42,8 +42,7 @@ pub struct TextSegment {
     pub later_fade: Option<(usize, i32)>,
     /// Where in `text` lines start that would not fit on the one before.
     pub breaks: Vec<usize>,
-    /// The place of `text` in the event's text, when the direction is worked
-    /// out over all of it.
+    /// The place of `text` in the event's text, if there is more than this run.
     pub piece: Option<FlowPiece>,
 }
 

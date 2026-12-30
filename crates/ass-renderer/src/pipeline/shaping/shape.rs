@@ -20,7 +20,7 @@ use super::shaped_run::{FaceHeight, ShapedRun};
 use super::shaped_texts::ShapeKey;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::vertical::is_vertical_family;
-use super::{GlyphSize, RunText, ShapeStyle, ShapedText};
+use super::{GlyphSize, RunText, ShapeStyle, ShapedText, TextFlow};
 
 /// Shape text into glyphs
 pub fn shape_text(
@@ -90,7 +90,8 @@ pub(super) fn shape_run(
         whole: text, flow, ..
     } = *text;
     let ShapeStyle { weight, italic, .. } = style;
-    let is_apart = style.spaced && flow.is_none();
+    let piece = flow.and_then(TextFlow::piece);
+    let is_apart = style.spaced && piece.is_none();
     let primary = LoadedFace::load(fonts, find_font(fonts, font_family, weight, italic)?)?;
     let runs = {
         let face = primary.ttf()?;
@@ -126,7 +127,7 @@ pub(super) fn shape_run(
         features: style.features(vertical, is_apart),
         vertical,
         language: style.language,
-        flow,
+        piece,
     };
     let scripts = match flow {
         Some(flow) => script_runs_from(text, flow.script()),
@@ -135,11 +136,11 @@ pub(super) fn shape_run(
     let face_of = |id| faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
     let mut glyphs = Vec::new();
     let mut cursor = (0.0, 0.0);
-    let directions = match flow {
-        Some(flow) => vec![(0..text.len(), flow.direction())],
+    let directions = match piece {
+        Some(piece) => vec![(0..text.len(), piece.direction())],
         None => directional_runs(text, is_apart),
     };
-    let is_mixed = flow.is_none()
+    let is_mixed = piece.is_none()
         && !is_apart
         && directions
             .iter()

@@ -42,7 +42,7 @@ mod wrap;
 
 use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
-use directions::{cut_directions, in_text_order, order_line, Climb, AUTOMATIC};
+use directions::{cut_directions, in_text_order, order_line, place_runs, Climb, AUTOMATIC};
 use event_room::event_room;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
@@ -120,6 +120,8 @@ impl super::SoftwarePipeline {
         if is_flowing {
             segments = cut_directions(segments);
             self.add_faces(&segments, &defaults, &scales)?;
+        } else {
+            place_runs(&mut segments);
         }
         self.mark_italic_ends(&mut segments, &defaults, &scales)?;
 

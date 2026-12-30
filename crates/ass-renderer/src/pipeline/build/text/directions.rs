@@ -1,5 +1,6 @@
-//! The reading direction of an event whose `Encoding` is -1, for which libass
-//! works it out over all of the text instead of in each style run.
+//! The place of each run in the text of its event, and the reading direction of an
+//! event whose `Encoding` is -1, for which libass works it out over all of the
+//! text instead of in each style run.
 
 #[cfg(feature = "nostd")]
 use alloc::{boxed::Box, string::String, vec::Vec};
@@ -17,13 +18,35 @@ pub(super) const AUTOMATIC: i32 = -1;
 /// What stands for a drawing in the text of its event.
 const DRAWING: &str = "\u{FFFC}";
 
+/// The text that `run` is in its event.
+fn text_of(run: &TextSegment) -> &str {
+    if run.is_drawing() {
+        DRAWING
+    } else {
+        &run.text
+    }
+}
+
+/// Tell the `runs` of an event their places in its text.
+pub(super) fn place_runs(runs: &mut [TextSegment]) {
+    if runs.len() < 2 {
+        return;
+    }
+    let event = EventText::new(runs.iter().map(text_of).collect());
+    let mut start = 0;
+    for (number, run) in runs.iter_mut().enumerate() {
+        run.piece = Some(FlowPiece {
+            flow: event.run(start),
+            run: number,
+            number,
+        });
+        start += text_of(run).len();
+    }
+}
+
 /// Cut the `runs` of an event where the direction of its text changes.
 pub(super) fn cut_directions(runs: Vec<TextSegment>) -> Vec<TextSegment> {
-    let text_of = |run: &TextSegment| {
-        let text = if run.is_drawing() { DRAWING } else { &run.text };
-        String::from(text)
-    };
-    let event = EventText::new(runs.iter().map(text_of).collect());
+    let event = EventText::with_directions(runs.iter().map(text_of).collect());
     let mut pieces = Vec::with_capacity(runs.len());
     let mut end = 0;
     for (number, mut run) in runs.into_iter().enumerate() {

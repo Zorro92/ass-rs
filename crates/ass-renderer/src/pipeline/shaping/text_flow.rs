@@ -1,6 +1,10 @@
-//! Text whose reading direction is worked out over the whole event.
+//! What the text of an event says about each of its runs.
 //!
-//! A script asks for it with the `Encoding` -1 of a style or of `\fe`, which
+//! Characters that many scripts use, such as digits, belong to the script of the
+//! letters before them, even if those are in another style run.
+//!
+//! The reading direction is only worked out over the whole event if a script
+//! asks for it with the `Encoding` -1 of a style or of `\fe`, which
 //! libass has for text that was not written for `VSFilter`: subtitles in
 //! Hebrew or Arabic converted from another format. Each paragraph then reads
 //! in the direction of its first letter that has one, over all of its style
@@ -23,32 +27,47 @@ use crate::pipeline::TextPart;
 /// How many characters next to a piece the shaper looks at.
 const CONTEXT: usize = 5;
 
-/// A piece of an event's text and its place in the whole of it.
+/// The place that a run, or a piece of one, has in the text of its event.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TextFlow {
-    /// The embedding level of the piece, odd when it reads right to left.
-    level: u8,
-    /// The characters right before and after the piece.
-    around: [String; 2],
     /// The script of the first character if many scripts use that one.
     script: Script,
+    /// The direction of a piece, or `None` for a run whose directions are worked
+    /// out on its own.
+    piece: Option<PieceFlow>,
+}
+
+/// The place of a text that reads in one direction.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct PieceFlow {
+    /// The embedding level, odd when it reads right to left.
+    level: u8,
+    /// The characters right before and after.
+    around: [String; 2],
 }
 
 impl TextFlow {
+    /// The embedding level of a piece.
     pub(crate) fn level(&self) -> u8 {
-        self.level
+        self.piece.as_ref().map_or(0, |piece| piece.level)
     }
 
+    pub(super) fn script(&self) -> Script {
+        self.script
+    }
+
+    pub(super) fn piece(&self) -> Option<&PieceFlow> {
+        self.piece.as_ref()
+    }
+}
+
+impl PieceFlow {
     pub(super) fn direction(&self) -> Direction {
         if self.level % 2 == 1 {
             Direction::RightToLeft
         } else {
             Direction::LeftToRight
         }
-    }
-
-    pub(super) fn script(&self) -> Script {
-        self.script
     }
 
     /// The characters before and after the `part` of the piece's `text`.
@@ -66,16 +85,35 @@ pub(crate) struct EventText {
     text: String,
     /// Where its characters start and the scripts they belong to.
     scripts: Vec<(usize, Script)>,
-    /// Its runs of one embedding level.
+    /// Its runs of one embedding level, if its directions are worked out.
     levels: Vec<(Range<usize>, u8)>,
 }
 
 impl EventText {
+    /// The `text` of an event whose directions are worked out in each run.
     pub(crate) fn new(text: String) -> Self {
         Self {
             scripts: scripts_of(&text),
-            levels: level_runs(&text),
+            levels: Vec::new(),
             text,
+        }
+    }
+
+    /// The `text` of an event whose directions are worked out over all of it.
+    pub(crate) fn with_directions(text: String) -> Self {
+        Self {
+            levels: level_runs(&text),
+            ..Self::new(text)
+        }
+    }
+
+    /// The place of the run that starts at the byte `start` of the text.
+    pub(crate) fn run(&self, start: usize) -> TextFlow {
+        let first = self.scripts.partition_point(|&(at, _)| at < start);
+        let script = self.scripts.get(first);
+        TextFlow {
+            script: script.map_or(Script::Common, |&(_, script)| script),
+            piece: None,
         }
     }
 
@@ -93,13 +131,12 @@ impl EventText {
 
     fn flow(&self, piece: &Range<usize>, level: u8) -> TextFlow {
         let (before, after) = (&self.text[..piece.start], &self.text[piece.end..]);
-        let first = self
-            .scripts
-            .partition_point(|&(start, _)| start < piece.start);
         TextFlow {
-            level,
-            around: [last_chars(before).into(), first_chars(after).into()],
-            script: self.scripts[first].1,
+            piece: Some(PieceFlow {
+                level,
+                around: [last_chars(before).into(), first_chars(after).into()],
+            }),
+            ..self.run(piece.start)
         }
     }
 }
@@ -164,7 +201,8 @@ mod tests {
 
     /// The pieces of the bytes `part` of `text` and their levels.
     fn levels(text: &str, part: core::ops::Range<usize>) -> Vec<(String, u8)> {
-        let pieces = EventText::new(text.into()).pieces(part).collect::<Vec<_>>();
+        let event = EventText::with_directions(text.into());
+        let pieces = event.pieces(part).collect::<Vec<_>>();
         let piece = |(range, flow): (core::ops::Range<usize>, super::TextFlow)| {
             (text[range].to_string(), flow.level())
         };
@@ -190,15 +228,16 @@ mod tests {
 
     #[test]
     fn a_piece_knows_what_is_around_it() {
-        let event = EventText::new("123 אבגדהו 456789".into());
+        let event = EventText::with_directions("123 אבגדהו 456789".into());
         let pieces: Vec<_> = event.pieces(0..23).collect();
         assert_eq!(pieces.len(), 3);
         let (range, flow) = &pieces[1];
         assert_eq!((range.clone(), flow.level()), (3..17, 1));
-        assert_eq!(flow.around, ["123", "45678"]);
         let text = " אבגדהו ";
-        assert_eq!(flow.around(text, &(0..1)), ["123", "אבגדה45678"]);
-        assert_eq!(flow.around(text, &(13..14)), ["123בגדהו", "45678"]);
+        let around = |part| flow.piece().expect("a piece").around(text, &part);
+        assert_eq!(around(0..text.len()), ["123", "45678"]);
+        assert_eq!(around(0..1), ["123", "אבגדה45678"]);
+        assert_eq!(around(13..14), ["123בגדהו", "45678"]);
         let scripts: Vec<Script> = pieces.iter().map(|(_, flow)| flow.script()).collect();
         assert_eq!(scripts, [Script::Hebrew; 3]);
     }
@@ -215,7 +254,7 @@ mod tests {
             spaced,
             ..ShapeStyle::default()
         };
-        let event = EventText::new(text.into());
+        let event = EventText::with_directions(text.into());
         let mut glyphs = Vec::new();
         for (range, flow) in event.pieces(part) {
             let run = RunText {
@@ -237,5 +276,31 @@ mod tests {
             assert_eq!(glyphs("ببب", 4..6, spaced), [2]);
             assert_eq!(glyphs("ب ب", 0..2, spaced), [1]);
         }
+    }
+
+    /// The font has another form of its digit for Arabic text.
+    #[test]
+    fn digits_are_in_the_script_of_the_run_before() {
+        let names: [Name<'_>; 2] = [(1, 0, 1, b"Digits"), (1, 0, 6, b"Digits")];
+        let mut font = build_with_forms(&[(0x0031, 1)], &names, &[(*b"ccmp", 1, 2)]);
+        let at = font.windows(4).position(|bytes| bytes == b"DFLT");
+        let at = at.expect("the script of the forms");
+        font[at..at + 4].copy_from_slice(b"arab");
+        let mut fonts = fontdb::Database::new();
+        fonts.load_font_data(font);
+        let fonts = FontSet::new(fonts);
+        let digit = |event: &str| {
+            let start = event.find('1').expect("a digit");
+            let flow = EventText::new(event.into()).run(start);
+            let run = RunText {
+                flow: Some(&flow),
+                ..event[start..=start].into()
+            };
+            let style = ShapeStyle::default();
+            let shaped = shape_text_with_style(run, "Digits", 40.0, style, &fonts);
+            shaped.expect("shape").glyphs[0].glyph_id
+        };
+        assert_eq!([digit("1"), digit("a1"), digit("ب a 1")], [1; 3]);
+        assert_eq!([digit("ب1"), digit("a ب. 1"), digit("1 ب")], [2; 3]);
     }
 }

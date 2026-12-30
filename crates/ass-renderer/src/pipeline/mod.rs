@@ -216,8 +216,8 @@ pub struct TextData {
     pub kerning: bool,
     /// The two-letter code of the script's `Language` header, if it has one.
     pub language: Option<[u8; 2]>,
-    /// The place of the text in its event, when the direction of the text is
-    /// worked out over the whole event (`Encoding` -1).
+    /// The place of the text in its event, if there is more text in that. With
+    /// the `Encoding` -1, its direction is worked out over the whole event.
     pub flow: Option<Box<shaping::TextFlow>>,
     /// Whether this is more of the style run that the layer before is a piece
     /// of. The pieces of a run read in different directions but are drawn as
