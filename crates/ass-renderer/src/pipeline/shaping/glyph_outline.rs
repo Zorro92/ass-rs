@@ -5,12 +5,15 @@
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
+use harfrust::Font;
 use tiny_skia::{Path, PathBuilder};
-use ttf_parser::{Face, GlyphId, OutlineBuilder};
+use ttf_parser::GlyphId;
 
-/// How far from the middle of two control points a point that the font leaves
-/// out may be after `ttf_parser` has worked it out, in font units.
-const MIDDLE_TOLERANCE: f32 = 0.01;
+use super::font_outline::contours;
+
+/// The furthest from the origin that libass draws a point of a glyph. One
+/// with a point beyond it is not drawn (`OUTLINE_MAX`).
+const FURTHEST: u32 = (1 << 28) - 1;
 
 /// What a point of an outline is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,13 +43,16 @@ pub(super) struct GlyphOutline {
 }
 
 impl GlyphOutline {
-    /// The outline of `glyph`, where a font unit is `steps` units, or `None`
-    /// for a glyph without ink.
-    pub(super) fn of(face: &Face<'_>, glyph: GlyphId, steps: f64) -> Option<Self> {
-        face.glyph_bounding_box(glyph)?;
-        let mut contours = FontContours::default();
-        face.outline_glyph(glyph, &mut contours);
-        Some(contours.scaled(steps))
+    /// The outline of `glyph`, where a font unit is `factor` 65536ths of a unit,
+    /// or `None` for a glyph without ink.
+    pub(super) fn of(font: &Font, glyph: GlyphId, factor: i64) -> Option<Self> {
+        let contours = contours(font, glyph.0, factor)?;
+        let is_near = |place: i32| place.unsigned_abs() <= FURTHEST;
+        let mut points = contours.iter().flatten().peekable();
+        points.peek()?;
+        points
+            .all(|point| is_near(point.x) && is_near(point.y))
+            .then_some(Self { contours })
     }
 
     /// Move every point to the right by `slant` of its height.
@@ -124,88 +130,14 @@ fn add_segment(controls: &[(i32, i32)], to: (i32, i32), builder: &mut PathBuilde
     }
 }
 
-/// The contours that `ttf_parser` gives, in font units.
-#[derive(Default)]
-struct FontContours {
-    contours: Vec<Vec<(f32, f32, Kind)>>,
-}
-
-impl FontContours {
-    fn add(&mut self, x: f32, y: f32, kind: Kind) {
-        if let Some(contour) = self.contours.last_mut() {
-            contour.push((x, y, kind));
-        }
-    }
-
-    /// The points that the font has, where a font unit is `steps` units.
-    fn scaled(self, steps: f64) -> GlyphOutline {
-        let whole = |units: f32| (f64::from(units) * steps).round() as i32;
-        let contours = self.contours.into_iter().map(|contour| {
-            let points = font_points(contour).into_iter();
-            let scale = |(x, y, kind)| OutlinePoint {
-                x: whole(x),
-                y: whole(y),
-                kind,
-            };
-            points.map(scale).collect()
-        });
-        GlyphOutline {
-            contours: contours.collect(),
-        }
-    }
-}
-
-/// `contour` without the points that `ttf_parser` has added: the start once
-/// more at the end, and the middles between control points.
-fn font_points(mut contour: Vec<(f32, f32, Kind)>) -> Vec<(f32, f32, Kind)> {
-    if contour.len() > 1 && contour.first() == contour.last() {
-        contour.pop();
-    }
-    let count = contour.len();
-    let is_middle = |at: usize| {
-        let (before, after) = (contour[(at + count - 1) % count], contour[(at + 1) % count]);
-        let point = contour[at];
-        let near = |a: f32, middle: f32, b: f32| (a + b - 2.0 * middle).abs() < MIDDLE_TOLERANCE;
-        (before.2, point.2, after.2) == (Kind::Conic, Kind::On, Kind::Conic)
-            && near(before.0, point.0, after.0)
-            && near(before.1, point.1, after.1)
-    };
-    let own = (0..count).filter(|&at| !is_middle(at));
-    own.map(|at| contour[at]).collect()
-}
-
-impl OutlineBuilder for FontContours {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.contours.push([(x, y, Kind::On)].into());
-    }
-
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.add(x, y, Kind::On);
-    }
-
-    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.add(x1, y1, Kind::Conic);
-        self.add(x, y, Kind::On);
-    }
-
-    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.add(x1, y1, Kind::Cubic);
-        self.add(x2, y2, Kind::Cubic);
-        self.add(x, y, Kind::On);
-    }
-
-    fn close(&mut self) {}
-}
-
 #[cfg(test)]
 mod tests {
+    use harfrust::Font;
     use tiny_skia::{PathSegment, Point};
-    use ttf_parser::{Face, GlyphId, OutlineBuilder};
+    use ttf_parser::GlyphId;
 
-    use super::super::hinted_advance::HintedAdvances;
     use super::super::test_font::build_with_boxes;
-    use super::super::FontMetrics;
-    use super::{FontContours, GlyphOutline, Kind, OutlinePoint};
+    use super::{GlyphOutline, Kind, OutlinePoint};
 
     fn outline(points: &[(i32, i32, Kind)]) -> GlyphOutline {
         let point = |&(x, y, kind): &(i32, i32, Kind)| OutlinePoint { x, y, kind };
@@ -222,38 +154,33 @@ mod tests {
         Point::from_xy(x as f32, y as f32)
     }
 
-    /// The font's lines are 1000 units high, so at a size of 256 a unit is
-    /// 16.384 steps.
+    /// A unit is 16.384 steps when the lines of the font are 1000 units high.
     #[test]
     fn points_are_whole_64ths_at_the_shaping_size() {
         let font = build_with_boxes(1, &[], &[], None, &[[1, 0, 101, 500]]);
-        let face = Face::parse(&font, 0).expect("face");
-        let advances = HintedAdvances::of(&face, &FontMetrics::from_face(&face), 20.0.into());
-        let outline = GlyphOutline::of(&face, GlyphId(0), advances.steps()).expect("outline");
+        let font = Font::new(font, 0).expect("font");
+        let factor = (16.384 * 65_536.0_f64).round() as i64;
+        let outline = GlyphOutline::of(&font, GlyphId(0), factor).expect("outline");
         let bounds = outline.path().expect("path").bounds();
         let edges = [bounds.left(), bounds.right(), bounds.top()];
         assert_eq!(edges, [16.0, 1655.0, -8192.0]);
     }
 
-    /// A contour of control points alone, which `ttf_parser` starts at the
-    /// middle of the last and the first.
+    /// At this scale the last one is 2^28 steps from the origin.
     #[test]
-    fn points_that_the_font_leaves_out_are_not_kept() {
-        let mut contours = FontContours::default();
-        contours.move_to(0.0, 5.0);
-        contours.quad_to(0.0, 0.0, 5.5, 0.0);
-        contours.quad_to(11.0, 0.0, 11.0, 5.0);
-        contours.quad_to(11.0, 10.0, 6.0, 10.0);
-        contours.quad_to(0.0, 10.0, 0.0, 5.0);
-        contours.close();
-        let expected = [
-            (0, 0, Kind::Conic),
-            (22, 0, Kind::Conic),
-            (22, 20, Kind::Conic),
-            (12, 20, Kind::On),
-            (0, 20, Kind::Conic),
-        ];
-        assert_eq!(contours.scaled(2.0), outline(&expected));
+    fn glyphs_with_points_too_far_away_have_no_outline() {
+        let boxes = [[0; 4], [0, 0, 32_767, 9], [0, 0, 9, 16_384]];
+        let font = build_with_boxes(3, &[], &[], None, &boxes);
+        let font = Font::new(font, 0).expect("font");
+        let is_drawn = |glyph, factor| GlyphOutline::of(&font, GlyphId(glyph), factor).is_some();
+        assert_eq!(
+            [0, 1, 2].map(|glyph| is_drawn(glyph, 8192 << 16)),
+            [false, true, true]
+        );
+        assert_eq!(
+            [1, 2].map(|glyph| is_drawn(glyph, 16_384 << 16)),
+            [false, false]
+        );
     }
 
     #[test]

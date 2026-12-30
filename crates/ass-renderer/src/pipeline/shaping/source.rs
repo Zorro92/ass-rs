@@ -1,6 +1,7 @@
 //! Glyphs as libass keeps them, before anything scales or turns them
 //! (`ass_get_glyph_outline`).
 
+use harfrust::Font;
 use tiny_skia::Path;
 use ttf_parser::{Face, GlyphId};
 
@@ -10,17 +11,18 @@ use super::vertical::Turn;
 use super::{FontMetrics, ShapedGlyph, SyntheticStyle, TextLines};
 use crate::pipeline::outline::SourceOutline;
 
-/// The outline of `glyph` of `face`, with the `lines` along it, or `None` when
-/// nothing is drawn for it.
+/// The outline of `glyph` of `face`, which is `font`, with the `lines` along it,
+/// or `None` when nothing is drawn for it.
 pub(super) fn source_outline(
     glyph: &ShapedGlyph,
     face: &Face<'_>,
+    font: &Font,
     lines: TextLines,
 ) -> Option<SourceOutline> {
     let id = GlyphId(glyph.glyph_id as u16);
     let advances = HintedAdvances::of(face, &FontMetrics::from_face(face), glyph.size);
     let turn = glyph.turned.then(|| Turn::of(face, id, advances));
-    let outline = glyph_path(face, id, advances, glyph.synthetic, turn.as_ref());
+    let outline = glyph_path(face, font, id, advances, glyph.synthetic, turn.as_ref());
     let length = match &turn {
         Some(turn) => turn.line,
         None => advances.exact(face.glyph_hor_advance(id).map_or(0, i32::from)),
@@ -33,12 +35,13 @@ pub(super) fn source_outline(
 /// `turn`, or `None` for a glyph without ink.
 pub(super) fn glyph_path(
     face: &Face<'_>,
+    font: &Font,
     glyph: GlyphId,
     advances: HintedAdvances,
     synthetic: SyntheticStyle,
     turn: Option<&Turn>,
 ) -> Option<Path> {
-    let mut outline = GlyphOutline::of(face, glyph, advances.steps())?;
+    let mut outline = GlyphOutline::of(font, glyph, advances.factor())?;
     synthetic.apply(&mut outline, face, advances.height_steps());
     let path = outline.path()?;
     match turn {
@@ -49,12 +52,12 @@ pub(super) fn glyph_path(
 
 #[cfg(test)]
 mod tests {
+    use super::super::faces::LoadedFace;
     use super::super::test_font::build_with_boxes;
     use super::super::{shape_text, GlyphSize, TextLines};
     use super::source_outline;
     use crate::pipeline::font_set::FontSet;
     use fontdb::Database;
-    use ttf_parser::Face;
 
     /// The edges of the outline of `ch` at a font size of 0 in the font that
     /// `db` has for `family`.
@@ -63,11 +66,10 @@ mod tests {
         let size = GlyphSize::scaled(0.0, (1.0, 1.0));
         let shaped = shape_text(&ch.to_string(), family, size, &fonts).expect("shape");
         let glyph = &shaped.glyphs[0];
-        let outline = |data: &[u8], index| {
-            source_outline(glyph, &Face::parse(data, index).expect("face"), lines)
-        };
-        let outline = fonts.database().with_face_data(glyph.font_id, outline);
-        let bounds = outline.flatten().expect("outline").path().bounds();
+        let face = LoadedFace::load(&fonts, glyph.font_id).expect("load");
+        let font = face.shaping_font(&fonts).expect("font");
+        let outline = source_outline(glyph, &face.ttf().expect("face"), &font, lines);
+        let bounds = outline.expect("outline").path().bounds();
         [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()]
     }
 

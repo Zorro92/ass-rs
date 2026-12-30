@@ -15,14 +15,15 @@ pub(super) fn glyph_ink(
     turned: bool,
     synthetic: SyntheticStyle,
 ) -> Option<(f32, f32)> {
-    let is_plain = !turned && synthetic == SyntheticStyle::default();
-    if is_plain {
-        let bbox = face.ttf.glyph_bounding_box(glyph)?;
-        let column = |units: i16| face.size.x(face.advances.exact(units.into()));
-        return Some((column(bbox.x_min), column(bbox.x_max)));
-    }
     let turn = turned.then(|| Turn::of(&face.ttf, glyph, face.advances));
-    let outline = glyph_path(&face.ttf, glyph, face.advances, synthetic, turn.as_ref())?;
+    let outline = glyph_path(
+        &face.ttf,
+        &face.font,
+        glyph,
+        face.advances,
+        synthetic,
+        turn.as_ref(),
+    )?;
     let bounds = outline.bounds();
     let column = |units: f32| face.size.x(units.round() as i64);
     Some((column(bounds.left()), column(bounds.right())))

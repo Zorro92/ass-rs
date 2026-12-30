@@ -13,6 +13,7 @@ pub(crate) mod faces;
 pub(crate) mod fallback;
 pub(crate) mod font_file;
 mod font_metrics;
+mod font_outline;
 mod font_queries;
 pub(crate) mod font_select;
 mod glyph_outline;

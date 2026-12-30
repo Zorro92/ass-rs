@@ -44,6 +44,31 @@ pub(super) fn build_with_boxes(
     assemble(&tables(glyphs, cmaps, names, charset, boxes))
 }
 
+/// A font whose glyph 1 has one contour with these points `(x, y)`, which are
+/// on the curve or control points.
+pub(super) fn build_with_points(points: &[(i16, i16, bool)]) -> Vec<u8> {
+    let header = [1, 0, 0, 1000, 1000, points.len() as i16 - 1, 0];
+    let mut glyf: Vec<u8> = header.iter().flat_map(|word| word.to_be_bytes()).collect();
+    glyf.extend(points.iter().map(|(_, _, on)| u8::from(*on)));
+    let (columns, rows): (Vec<_>, Vec<_>) = points.iter().map(|&(x, y, _)| (x, y)).unzip();
+    for places in [columns, rows] {
+        let before = core::iter::once(&0).chain(&places);
+        let steps = places.iter().zip(before);
+        glyf.extend(steps.flat_map(|(to, from)| (to - from).to_be_bytes()));
+    }
+    glyf.resize(glyf.len().next_multiple_of(2), 0);
+    let end = (glyf.len() / 2) as u16;
+    let mut tables = tables(2, &[], &[], None, &[]);
+    for (tag, table) in &mut tables {
+        match &*tag {
+            b"glyf" => table.clone_from(&glyf),
+            b"loca" => *table = [0, 0, end].iter().flat_map(|at| at.to_be_bytes()).collect(),
+            _ => {}
+        }
+    }
+    assemble(&tables)
+}
+
 /// A variable font with one empty glyph and one axis, which has a tag and a
 /// least, default and greatest value. Its `styles` are the ids of their names
 /// and their places on the axis.
@@ -163,7 +188,13 @@ fn tables(
     let mut maxp = vec![0, 0, 0x50, 0];
     maxp.extend(glyphs.to_be_bytes());
     let hmtx: Vec<u8> = (1..=glyphs)
-        .flat_map(|g| [(g * 100).to_be_bytes(), [0, 0]].concat())
+        .zip(
+            boxes
+                .iter()
+                .map(|edges| edges[0])
+                .chain(core::iter::repeat(0)),
+        )
+        .flat_map(|(g, left)| [(g * 100).to_be_bytes(), left.to_be_bytes()].concat())
         .collect();
     let (glyf, loca) = outlines(glyphs, boxes);
     let mut os2 = vec![0u8; 78];

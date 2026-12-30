@@ -55,7 +55,7 @@ pub(super) struct SizedFace<'a> {
     is_auto_hinted: bool,
     pub(super) ttf: ttf_parser::Face<'a>,
     /// The rules of the face.
-    font: Arc<Font>,
+    pub(super) font: Arc<Font>,
     pub(super) advances: HintedAdvances,
     /// The ASS font size.
     pub(super) size: GlyphSize,
@@ -328,12 +328,12 @@ mod tests {
         let map: Vec<(u16, u16)> = "onlא7中".chars().map(|ch| ch as u16).zip(1..).collect();
         let boxes = [
             [0; 4],
-            [51, -90, 171, 625],
-            [19, 0, 251, 484],
-            [36, -90, 199, 773],
-            [38, 0, 239, 632],
-            [37, -90, 479, 614],
-            [50, 0, 313, 501],
+            [0, -90, 120, 625],
+            [0, 0, 232, 484],
+            [0, -90, 163, 773],
+            [0, 0, 201, 632],
+            [0, -90, 442, 614],
+            [0, 0, 263, 501],
         ];
         let font = build_with_boxes(7, &[(3, 1, &map)], NAMES, None, &boxes);
         let glyphs = shape(font, "onlא7中", Direction::LeftToRight, 256.0);
