@@ -5,6 +5,7 @@ use alloc::{string::ToString, sync::Arc};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
+use super::charmap::glyph_index;
 use super::instances::parse_face;
 use crate::utils::RenderError;
 use fontdb::{Database as FontDatabase, ID as FontId};
@@ -47,6 +48,12 @@ impl LoadedFace {
     pub(super) fn ttf(&self) -> Result<ttf_parser::Face<'_>, RenderError> {
         parse_face(self.data.as_ref().as_ref(), self.index)
             .ok_or_else(|| RenderError::FontError("Failed to parse font".to_string()))
+    }
+
+    /// Whether the face has a glyph for `ch`.
+    pub(super) fn has(&self, ch: char) -> bool {
+        self.ttf()
+            .is_ok_and(|face| glyph_index(&face, ch).is_some())
     }
 
     /// Parse the face for shaping.

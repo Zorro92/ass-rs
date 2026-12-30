@@ -13,7 +13,7 @@ use super::bidi::{single_runs, visual_runs, DirectionalRun};
 use super::charmap::Charmap;
 use super::face_runs::face_runs;
 use super::faces::LoadedFace;
-use super::font_select::{find_font, find_font_for_char, has_glyph};
+use super::font_select::{find_font, find_font_for_char};
 use super::ink::ink_extents;
 use super::script_runs::script_runs;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
@@ -111,7 +111,7 @@ pub fn shape_text_with_style(
             style.spaced,
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
-            |id, ch| has_glyph(font_database, id, Some(ch)),
+            |id, ch| LoadedFace::load(font_database, id).is_ok_and(|face| face.has(ch)),
             |ch| find_font_for_char(fonts, font_family, weight, italic, ch),
         )
     };
