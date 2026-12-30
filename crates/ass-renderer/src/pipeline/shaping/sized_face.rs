@@ -23,7 +23,7 @@ use super::script_language::run_language;
 use super::shaping_fonts::StyledFont;
 use super::text_flow::PieceFlow;
 use super::vertical::{turns, vertical_advance};
-use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle};
+use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle, TextLines};
 
 /// What the runs of a text are shaped with, whichever face they use.
 pub(super) struct RunFeatures<'a> {
@@ -69,6 +69,8 @@ pub(super) struct SizedFace<'a> {
     pub(super) descent: f32,
     /// What the face lacks of the style asked for.
     synthetic: SyntheticStyle,
+    /// The lines along the text.
+    pub(super) lines: TextLines,
 }
 
 impl<'a> SizedFace<'a> {
@@ -92,6 +94,7 @@ impl<'a> SizedFace<'a> {
             advances,
             size,
             synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),
+            lines: style.lines,
             ttf,
             em_size: (size.units().1 * advances.steps()) as f32 * metrics.units_per_em,
             ascent: height(metrics.ascender),

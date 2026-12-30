@@ -20,38 +20,56 @@ pub(super) fn source_outline(
     font: &StyledFont,
     lines: TextLines,
 ) -> Option<SourceOutline> {
-    let id = GlyphId(glyph.glyph_id as u16);
-    let advances = HintedAdvances::of(face, &FontMetrics::from_face(face), glyph.size);
-    let turn = glyph.turned.then(|| Turn::of(face, font, id, advances));
-    let outline = glyph_path(face, font, id, advances, glyph.synthetic, turn.as_ref());
-    if lines == TextLines::default() {
-        return SourceOutline::new(&outline?);
-    }
-    let length = match &turn {
-        Some(turn) => turn.line,
-        None => length(font, id.0, advances.factor())
-            .unwrap_or_else(|| advances.exact(font.width(face, id))),
+    let source = Source {
+        face,
+        font,
+        advances: HintedAdvances::of(face, &FontMetrics::from_face(face), glyph.size),
+        synthetic: glyph.synthetic,
+        lines,
     };
-    let outline = lines.add_to(outline, face, length as f32, advances.height_steps())?;
-    SourceOutline::new(&outline)
+    SourceOutline::new(&source.outline(GlyphId(glyph.glyph_id as u16), glyph.turned)?)
 }
 
-/// The outline of `glyph` in the style that `synthetic` makes, turned by
-/// `turn`, or `None` for a glyph without ink.
-pub(super) fn glyph_path(
-    face: &Face<'_>,
-    font: &StyledFont,
-    glyph: GlyphId,
-    advances: HintedAdvances,
-    synthetic: SyntheticStyle,
-    turn: Option<&Turn>,
-) -> Option<Path> {
-    let mut outline = GlyphOutline::of(font, glyph, advances.factor())?;
-    synthetic.apply(&mut outline, face, advances.height_steps());
-    let path = outline.path()?;
-    match turn {
-        Some(turn) => path.transform(turn.transform()),
-        None => Some(path),
+/// What the outlines of a text are made of.
+pub(super) struct Source<'a> {
+    pub(super) face: &'a Face<'a>,
+    /// The same as `face`.
+    pub(super) font: &'a StyledFont,
+    pub(super) advances: HintedAdvances,
+    /// The style that is made of the glyphs.
+    pub(super) synthetic: SyntheticStyle,
+    /// The lines along them.
+    pub(super) lines: TextLines,
+}
+
+impl Source<'_> {
+    /// The outline of `glyph`, which may be `turned`, or `None` when nothing is
+    /// drawn for it.
+    pub(super) fn outline(&self, glyph: GlyphId, turned: bool) -> Option<Path> {
+        let (face, font, advances) = (self.face, self.font, self.advances);
+        let turn = turned.then(|| Turn::of(face, font, glyph, advances));
+        let outline = self.glyph_path(glyph, turn.as_ref());
+        if self.lines == TextLines::default() {
+            return outline;
+        }
+        let length = match &turn {
+            Some(turn) => turn.line,
+            None => length(font, glyph.0, advances.factor())
+                .unwrap_or_else(|| advances.exact(font.width(face, glyph))),
+        };
+        let steps = advances.height_steps();
+        self.lines.add_to(outline, face, length as f32, steps)
+    }
+
+    fn glyph_path(&self, glyph: GlyphId, turn: Option<&Turn>) -> Option<Path> {
+        let mut outline = GlyphOutline::of(self.font, glyph, self.advances.factor())?;
+        let steps = self.advances.height_steps();
+        self.synthetic.apply(&mut outline, self.face, steps);
+        let path = outline.path()?;
+        match turn {
+            Some(turn) => path.transform(turn.transform()),
+            None => Some(path),
+        }
     }
 }
 

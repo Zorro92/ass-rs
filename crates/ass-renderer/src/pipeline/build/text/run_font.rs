@@ -6,7 +6,7 @@ use super::types::TextDefaults;
 use super::Scales;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::{
-    shape_text_cached, GlyphSize, RunText, ShapeStyle, ShapedGlyph, ShapedText,
+    shape_text_cached, GlyphSize, RunText, ShapeStyle, ShapedGlyph, ShapedText, TextLines,
 };
 use crate::pipeline::tag_processor::ProcessedTags;
 use crate::pipeline::text_segmenter::TextSegment;
@@ -57,6 +57,10 @@ impl<'a> RunFont<'a> {
                 kerning: defaults.kerning,
                 language: defaults.language,
                 spaced: spacing != 0.0,
+                lines: TextLines {
+                    underline: tags.formatting.underline.unwrap_or(defaults.underline),
+                    strikeout: tags.formatting.strikeout.unwrap_or(defaults.strikeout),
+                },
             },
             spacing: to_64ths(spacing * scale_x) as f32,
             scale: (of_glyphs(scale_x), of_glyphs(scale_y)),

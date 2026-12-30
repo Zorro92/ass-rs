@@ -7,7 +7,6 @@ use alloc::{collections::BTreeMap, vec::Vec};
 use std::{collections::BTreeMap, vec::Vec};
 
 use super::run_font::RunFont;
-use super::types::TextDefaults;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::ShapedGlyph;
 use crate::pipeline::text_segmenter::TextSegment;
@@ -37,12 +36,8 @@ impl RunFont<'_> {
     pub(super) fn characters(
         &self,
         run: &TextSegment,
-        defaults: &TextDefaults,
         fonts: &FontSet,
     ) -> Result<Vec<Character>, RenderError> {
-        let format = &run.tags.formatting;
-        let is_lined = format.underline.unwrap_or(defaults.underline)
-            || format.strikeout.unwrap_or(defaults.strikeout);
         let shaped = self.shape_run(run, fonts)?;
         let letters: BTreeMap<usize, &[ShapedGlyph]> = shaped
             .glyphs
@@ -54,14 +49,14 @@ impl RunFont<'_> {
             let letter = letters.get(&start).copied().unwrap_or_default();
             last = letter.first().or(last);
             let ink = match (letter.first(), last) {
-                (Some(glyph), _) => edges(glyph, is_lined),
-                (None, Some(whole)) => edges(&self.part(whole, ch, fonts)?, is_lined),
-                (None, None) => (0.0, 0.0),
+                (Some(glyph), _) => glyph.ink,
+                (None, Some(whole)) => self.part(whole, ch, fonts)?.ink,
+                (None, None) => None,
             };
             Ok(Character {
                 ch,
                 start,
-                ink,
+                ink: ink.unwrap_or_default(),
                 advance: letter
                     .iter()
                     .map(|glyph| glyph.x_advance + glyph.room)
@@ -70,13 +65,4 @@ impl RunFont<'_> {
         });
         characters.collect()
     }
-}
-
-/// Left and right edge of `glyph`, with the line along it when it `is_lined`.
-fn edges(glyph: &ShapedGlyph, is_lined: bool) -> (f32, f32) {
-    let line = (is_lined && glyph.x_advance > 0.0).then_some((0.0, glyph.x_advance));
-    let parts = glyph.ink.into_iter().chain(line);
-    parts
-        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
-        .unwrap_or_default()
 }

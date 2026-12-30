@@ -146,6 +146,7 @@ impl super::SoftwareBackend {
             kerning: data.kerning,
             language: data.language,
             spaced: data.spaced,
+            lines: data.lines(),
         };
         let text = RunText::new(&data.text, data.flow.as_deref());
         let (family, size) = (&data.font_family, data.font_size);

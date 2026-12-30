@@ -6,6 +6,8 @@ use alloc::vec::Vec;
 
 use harfrust::{Feature, Tag};
 
+use super::TextLines;
+
 /// The weight of text that is not bold.
 pub(crate) const REGULAR: u16 = 400;
 /// The weight of bold text.
@@ -29,6 +31,8 @@ pub struct ShapeStyle {
     /// `Language` header. Without one it is the usual language of each writing
     /// system.
     pub language: Option<[u8; 2]>,
+    /// The lines along the text, which are a part of what its glyphs cover.
+    pub lines: TextLines,
 }
 
 impl Default for ShapeStyle {
@@ -39,6 +43,7 @@ impl Default for ShapeStyle {
             kerning: false,
             spaced: false,
             language: None,
+            lines: TextLines::default(),
         }
     }
 }

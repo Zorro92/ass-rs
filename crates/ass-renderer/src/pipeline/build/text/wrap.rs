@@ -82,7 +82,7 @@ impl super::super::SoftwarePipeline {
                 continue;
             }
             let font = RunFont::resolve(&run.tags, defaults, scales);
-            let characters = font.characters(run, defaults, &self.fonts)?;
+            let characters = font.characters(run, &self.fonts)?;
             row.push_text(index, &characters, font.spacing);
         }
         for start in wrapped_starts(&row.cells, max_width, balance) {

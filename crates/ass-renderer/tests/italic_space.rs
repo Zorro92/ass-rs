@@ -99,6 +99,16 @@ fn the_last_character_with_ink_gets_the_room() {
     assert_near(left, h_at(shape("f ", true).width));
 }
 
+/// An underline is as long as its letter is wide without the letter spacing.
+#[test]
+fn lined_letters_take_as_much_room_as_their_line() {
+    let width = |text| shape(text, true).width;
+    let (left, _) = blue_columns(&format!(r"{{\i1\u1\fsp-30}}a {{\u0\fsp0}}{BLUE_H}"));
+    assert_near(left, h_at(width("a ") - 30.0));
+    let (left, _) = blue_columns(&format!(r"{{\i1\s1\fsp-30}}aa{{\s0\fsp0}}{BLUE_H}"));
+    assert_near(left, h_at(width("aa") - 30.0));
+}
+
 /// A character that joined the letter before it is measured, but not placed.
 #[test]
 fn a_part_of_a_letter_keeps_the_room_from_it() {
