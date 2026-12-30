@@ -217,6 +217,10 @@ pub struct TextData {
     /// The place of the text in its event, when the direction of the text is
     /// worked out over the whole event (`Encoding` -1).
     pub flow: Option<Box<shaping::TextFlow>>,
+    /// Whether this is more of the style run that the layer before is a piece
+    /// of. The pieces of a run read in different directions but are drawn as
+    /// one, in the look of the first one.
+    pub goes_on: bool,
     /// Where the letter starts in the text that takes as much room as it covers,
     /// because upright text follows its slant.
     pub roomy_letter: Option<usize>,
@@ -261,6 +265,7 @@ impl TextData {
             kerning: false,
             language: None,
             flow: None,
+            goes_on: false,
             roomy_letter: None,
             border_under_fill: true,
             shadow_under_fill: true,

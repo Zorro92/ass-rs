@@ -10,6 +10,18 @@ use std::{string::String, vec::Vec};
 use super::shaping::TextFlow;
 use super::tag_processor::{KaraokeData, ProcessedTags, TagContext, TagReader};
 
+/// The place of a segment in an event whose text is cut where its direction
+/// changes.
+#[derive(Debug, Clone)]
+pub struct FlowPiece {
+    /// The direction of the text and what is around it.
+    pub flow: TextFlow,
+    /// The number of the style run that it is a piece of.
+    pub run: usize,
+    /// Its own number, in the order of the text.
+    pub number: usize,
+}
+
 /// A text segment with its own formatting
 #[derive(Debug, Clone)]
 pub struct TextSegment {
@@ -29,7 +41,7 @@ pub struct TextSegment {
     pub later_fade: Option<(usize, i32)>,
     /// The place of `text` in the event's text, when the direction is worked
     /// out over all of it.
-    pub flow: Option<TextFlow>,
+    pub piece: Option<FlowPiece>,
 }
 
 impl TextSegment {
@@ -140,7 +152,7 @@ pub fn segment_text_with_tags(
                         tags: reader.tags.clone(),
                         roomy_letter: None,
                         later_fade: None,
-                        flow: None,
+                        piece: None,
                     });
                     reader.tags.karaoke = None;
                 }
@@ -157,7 +169,7 @@ pub fn segment_text_with_tags(
                 tags: reader.tags.clone(),
                 roomy_letter: None,
                 later_fade: None,
-                flow: None,
+                piece: None,
             });
             reader.tags.karaoke = None;
             pos = end;
@@ -179,7 +191,7 @@ pub fn segment_text_with_tags(
             tags: last_tags.clone(),
             roomy_letter: None,
             later_fade: None,
-            flow: None,
+            piece: None,
         });
     }
 

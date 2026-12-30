@@ -37,6 +37,16 @@ pub(super) struct RunGlyph {
     pub(super) backdrop: Option<PlacedOutline>,
 }
 
+impl RunGlyph {
+    /// Move the glyph `way` pixels along the baseline.
+    pub(super) fn move_right(&mut self, way: f32) {
+        let outlines = [Some(&mut self.glyph), self.backdrop.as_mut()];
+        for outline in outlines.into_iter().flatten() {
+            outline.place.pen.x += way;
+        }
+    }
+}
+
 /// What is drawn of a glyph, from the pixel of its run's [`Placement`].
 pub(super) struct GlyphShapes {
     pub(super) fill: Option<GlyphShape>,

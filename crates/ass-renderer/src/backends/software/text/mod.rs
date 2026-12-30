@@ -45,15 +45,19 @@ pub(super) struct TextMasks {
 }
 
 impl super::SoftwareBackend {
-    /// Add the bitmaps of a text run to the `passes` of its event.
+    /// Add the bitmaps of a text run, which is made of `pieces`, to the `passes`
+    /// of its event.
     ///
     /// The background of `BorderStyle: 4` is already cut to whole pixels
     /// in the frame. Like libass's `add_background`, fill it solid.
     pub(super) fn draw_run(
         &mut self,
-        data: &TextData,
+        pieces: &[&TextData],
         passes: &mut EventPasses,
     ) -> Result<(), RenderError> {
+        let Some(data) = pieces.first() else {
+            return Ok(());
+        };
         if let (DrawPass::Shadow, Some(shape)) = (data.fill_pass, &data.drawing) {
             let width = shape.advance as u32;
             let height = (shape.ascent + shape.descent) as u32;
@@ -69,13 +73,23 @@ impl super::SoftwareBackend {
             return Ok(());
         }
         let run = RunEffects::of(data);
-        let shaped = self.shaped_run(data, &run)?;
-        let glyphs = self.run_glyphs(data, &run, &shaped)?;
+        let mut glyphs = Vec::new();
+        let (mut width, mut sung_width) = (0.0, 0.0);
+        for piece in pieces {
+            let shaped = self.shaped_run(piece, &run)?;
+            let start = (piece.view.pen.0 - data.view.pen.0) as f32;
+            for mut glyph in self.run_glyphs(piece, &run, &shaped)? {
+                glyph.move_right(start);
+                glyphs.push(glyph);
+            }
+            sung_width = width + shaped.sung_width(data.spacing);
+            width += f64::from(shaped.spaced_width(data.spacing));
+        }
         let projection = RunProjection::new(&data.view, data.pixel_aspect, &run);
-        let width = run.border.filter(|_| run.is_bordered());
-        let width = width.map(|(_, across, down)| (across, down));
+        let border = run.border.filter(|_| run.is_bordered());
+        let border = border.map(|(_, across, down)| (across, down));
         let kept = &mut self.text_masks.glyphs;
-        let Some(placement) = Placement::new(&glyphs, &projection, width, kept) else {
+        let Some(placement) = Placement::new(&glyphs, &projection, border, kept) else {
             return Ok(());
         };
         let masks = self.run_masks(&run, &placement);
@@ -96,7 +110,7 @@ impl super::SoftwareBackend {
             let (sung, unsung) = match run.karaoke {
                 Some((f64::NEG_INFINITY, unsung)) => (None, Some(fill(unsung))),
                 Some((progress, unsung)) if progress.is_finite() => {
-                    let sung = to_64ths(shaped.sung_width(data.spacing) * progress);
+                    let sung = to_64ths(sung_width * progress);
                     let column = sweep_column(&glyphs, &projection, sung);
                     let sung = split_bitmap(fill(data.color), column).0;
                     (sung, split_bitmap(fill(unsung), column).1)

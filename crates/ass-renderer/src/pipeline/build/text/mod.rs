@@ -42,7 +42,7 @@ mod wrap;
 
 use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
-use directions::{cut_directions, order_line, AUTOMATIC};
+use directions::{cut_directions, in_text_order, order_line, AUTOMATIC};
 use event_room::event_room;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
@@ -178,6 +178,7 @@ impl super::SoftwarePipeline {
                 continue;
             }
             let mut pen_x = measure.start;
+            let mut line_layers = Vec::with_capacity(line_segments.len());
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
                 let line_text = &segment.text;
@@ -241,7 +242,11 @@ impl super::SoftwarePipeline {
                     language: defaults.language,
                     border_under_fill: colors.border_under_fill,
                     shadow_under_fill: colors.shadow_under_fill,
-                    flow: segment.flow.clone().map(Box::new),
+                    flow: segment
+                        .piece
+                        .as_ref()
+                        .map(|piece| Box::new(piece.flow.clone())),
+                    goes_on: false,
                     roomy_letter: segment.roomy_letter,
                     drawing: drawing.map(Box::new),
                     boxes: None,
@@ -268,8 +273,10 @@ impl super::SoftwarePipeline {
 
                 layer.effects.extend(karaoke);
 
-                all_layers.push(IntermediateLayer::Text(Box::new(layer)));
+                line_layers.push((segment.piece, Box::new(layer)));
             }
+            let layers = in_text_order(line_layers);
+            all_layers.extend(layers.map(IntermediateLayer::Text));
         }
 
         if let Some(shadow_box) = shadow_box {

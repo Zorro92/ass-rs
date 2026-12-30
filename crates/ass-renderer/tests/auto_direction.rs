@@ -3,14 +3,16 @@
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
+use ass_renderer::backends::coverage::RenderBitmap;
 use ass_renderer::backends::BackendType;
 use ass_renderer::renderer::{RenderContext, Renderer};
 
 const W: usize = 640;
 
-/// Render `text` in 40 px Arial from the corner of the frame, in a style with this
-/// `encoding`. The style `Auto` has the encoding -1 and `Plain` the encoding 1.
-fn render(encoding: &str, text: &str) -> Vec<u8> {
+/// A script with `text` in 40 px Arial at the corner of the frame, in a style
+/// with this `encoding`. The style `Auto` has the encoding -1 and `Plain` the
+/// encoding 1.
+fn script(encoding: &str, text: &str) -> String {
     let style = |name: &str, encoding: &str| {
         format!("Style: {name},Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,{encoding}\n")
     };
@@ -19,15 +21,33 @@ fn render(encoding: &str, text: &str) -> Vec<u8> {
         style("Auto", "-1"),
         style("Plain", "1"),
     ];
-    let script = format!(
+    format!(
         "[Script Info]\nPlayResX: 640\nPlayResY: 360\nWrapStyle: 1\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n{}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n",
         styles.concat()
-    );
-    let script = Script::parse(&script).expect("parse");
-    let mut renderer =
-        Renderer::new(BackendType::Software, RenderContext::new(640, 360)).expect("renderer");
-    let frame = renderer.render_frame(&script, 100).expect("render");
+    )
+}
+
+fn renderer() -> Renderer {
+    Renderer::new(BackendType::Software, RenderContext::new(640, 360)).expect("renderer")
+}
+
+fn render(encoding: &str, text: &str) -> Vec<u8> {
+    let source = script(encoding, text);
+    let script = Script::parse(&source).expect("parse");
+    let frame = renderer().render_frame(&script, 100).expect("render");
     frame.data().to_vec()
+}
+
+/// The columns that the bitmaps of `text` start in, in the order they are
+/// drawn.
+fn drawn(text: &str) -> Vec<i32> {
+    let source = script("-1", text);
+    let script = Script::parse(&source).expect("parse");
+    let bitmaps = renderer().render_frame_bitmaps(&script, 100);
+    let left = |bitmap: &RenderBitmap| match bitmap {
+        RenderBitmap::Coverage { x, .. } | RenderBitmap::Rgba { x, .. } => *x,
+    };
+    bitmaps.expect("render").iter().map(left).collect()
 }
 
 fn auto(text: &str) -> Vec<u8> {
@@ -129,4 +149,24 @@ fn the_last_encoding_of_the_event_counts() {
             assert!(&render(encoding, &text) == expected, "{encoding} {text}");
         }
     }
+}
+
+#[test]
+fn runs_are_drawn_in_the_order_of_the_text() {
+    let columns = drawn(r"{\c&H0000FF&}שלום {\c&H00FF00&}עולם {\c&HFF0000&}Hello");
+    assert_eq!(columns.len(), 3);
+    assert!(
+        columns[0] > columns[1] && columns[1] > columns[2],
+        "{columns:?}"
+    );
+}
+
+/// The pieces of a run that read in different directions share their masks: no
+/// seams show in a border that is not opaque.
+#[test]
+fn a_run_is_drawn_as_one() {
+    let tags = r"{\bord4\shad3\3a&H80&}";
+    assert_eq!(drawn(&format!("{tags}שלום עולם, Hello 12!")).len(), 3);
+    assert_eq!(drawn(&format!("{tags}שלום Hello{{\\i1}} Hi שלום")).len(), 6);
+    assert_eq!(drawn(&format!(r"{tags}שלום Hello\NHello שלום")).len(), 6);
 }

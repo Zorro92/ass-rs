@@ -8,9 +8,10 @@ use std::{boxed::Box, vec::Vec};
 use crate::backends::coverage::{composite_bitmap, RenderBitmap};
 use crate::backends::{BackendType, RenderBackend};
 use crate::pipeline::font_set::FontSet;
-use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline};
+use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline, TextData};
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
+use smallvec::{smallvec, SmallVec};
 use tiny_skia::Pixmap;
 
 mod drawing_cache;
@@ -83,7 +84,8 @@ impl SoftwareBackend {
         let mut bitmaps = Vec::new();
         let mut passes = EventPasses::default();
         let mut event = None;
-        for layer in layers {
+        let mut layers = layers.into_iter().peekable();
+        while let Some(layer) = layers.next() {
             let next = match layer {
                 IntermediateLayer::Text(run) => Some(run.event),
                 _ => None,
@@ -93,7 +95,15 @@ impl SoftwareBackend {
                 event = next;
             }
             match layer {
-                IntermediateLayer::Text(run) => self.draw_run(run, &mut passes)?,
+                IntermediateLayer::Text(run) => {
+                    let mut pieces: SmallVec<[&TextData; 1]> = smallvec![&**run];
+                    while let Some(IntermediateLayer::Text(piece)) = layers.next_if(
+                        |layer| matches!(layer, IntermediateLayer::Text(piece) if piece.goes_on),
+                    ) {
+                        pieces.push(piece);
+                    }
+                    self.draw_run(&pieces, &mut passes)?;
+                }
                 IntermediateLayer::Vector(drawing) => {
                     bitmaps.extend(vector::vector_bitmaps(
                         drawing,

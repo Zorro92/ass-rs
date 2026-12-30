@@ -86,7 +86,7 @@ impl<'a> RunFont<'a> {
     ) -> Result<ShapedText, RenderError> {
         let text = RunText {
             text: &run.text,
-            flow: run.flow.as_ref(),
+            flow: run.piece.as_ref().map(|piece| &piece.flow),
         };
         let mut shaped = self.shape(text, fonts)?;
         if let Some(letter) = run.roomy_letter {
