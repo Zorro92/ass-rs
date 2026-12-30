@@ -75,13 +75,15 @@ impl<'a> StylesParser<'a> {
             });
         }
 
-        let get_field = |name: &str| -> &'a str {
+        let raw_field = |name: &str| -> &'a str {
             format
                 .iter()
                 .position(|&field| field.eq_ignore_ascii_case(name))
                 .and_then(|idx| parts.get(idx))
-                .map_or("", |s| s.trim())
+                .copied()
+                .unwrap_or_default()
         };
+        let get_field = |name: &str| raw_field(name).trim();
         let optional_field = |name: &str| {
             format
                 .iter()
@@ -93,7 +95,7 @@ impl<'a> StylesParser<'a> {
         let span = Span::new(0, 0, line_number, 1);
 
         Ok(Style {
-            name: get_field("Name"),
+            name: raw_field("Name").trim_start(),
             parent,
             fontname: get_field("Fontname"),
             fontsize: get_field("Fontsize"),

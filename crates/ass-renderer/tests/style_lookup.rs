@@ -54,6 +54,15 @@ fn stars_before_a_name_mean_nothing() {
     assert_size(&starred, "Nothing", 30);
 }
 
+/// Spaces before a name do not.
+#[test]
+fn spaces_after_a_name_belong_to_it() {
+    let styles = [("Default", 30), ("Sign", 50), ("  Sign  ", 12)];
+    assert_size(&styles, "Sign", 50);
+    assert_size(&styles, " Sign  ", 12);
+    assert_size(&styles, "Sign ", 30);
+}
+
 #[test]
 fn default_can_be_written_in_any_case() {
     for name in ["default", "*DEFAULT"] {

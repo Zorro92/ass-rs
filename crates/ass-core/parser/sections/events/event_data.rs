@@ -100,7 +100,7 @@ impl<'a> EventsParser<'a> {
             layer: get_field("Layer"),
             start: get_field("Start"),
             end: get_field("End"),
-            style: get_field("Style"),
+            style: raw_field("Style").trim_start(),
             name: get_field("Name"),
             margin_l: get_field("MarginL"),
             margin_r: get_field("MarginR"),

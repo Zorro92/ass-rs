@@ -170,3 +170,13 @@ fn test_parse_style_line_starred_name_without_parent() {
     assert_eq!((style.name, style.parent), ("Sign", Some("Default")));
     assert!(parse("*Default,Arial").is_err());
 }
+
+#[test]
+fn test_parse_style_line_keeps_spaces_after_the_name() {
+    let format = ["Name", "Fontname", "Fontsize"];
+    let style = StylesParser::parse_style_line(" Sign  , Arial , 24 ", &format, 1).unwrap();
+    assert_eq!(
+        (style.name, style.fontname, style.fontsize),
+        ("Sign  ", "Arial", "24")
+    );
+}

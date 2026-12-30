@@ -96,7 +96,8 @@ fn first_text<'a>(script: &Script<'a>) -> &'a str {
 }
 
 /// The spaces before a text belong to it. Of those after it only the ones
-/// libass drops go, so an ideographic or no-break space stays.
+/// libass drops go, so an ideographic or no-break space stays. Other fields are
+/// trimmed, but the end of a style's name is a part of it.
 #[test]
 fn test_spaces_around_the_text() {
     for (written, text) in [
@@ -117,6 +118,6 @@ fn test_spaces_around_the_text() {
             .parse_event_line_with_context(&line, 1)
             .expect("the line should parse");
         assert_eq!(event.text, text, "on its own: {written:?}");
-        assert_eq!((event.layer, event.style), ("0", "Default"));
+        assert_eq!((event.layer, event.style), ("0", "Default "));
     }
 }
