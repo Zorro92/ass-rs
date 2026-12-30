@@ -22,6 +22,8 @@ rustybuzz = "0.20"
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
 unicode-script = "0.5"
 encoding_rs = { version = "0.8.35", optional = true }
+# Before 0.47 some fonts keep its auto-hinter busy forever.
+skrifa = { version = "0.47", optional = true }
 tiny-skia = "0.11"
 fontdb = "0.23"
 ttf-parser = "0.25"
@@ -60,11 +62,11 @@ pretty_assertions = "1.4"
 env_logger = "0.11"
 
 [features]
-default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings"]
+default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "auto-hinting"]
 
 # Main feature sets
 minimal = ["nostd", "analysis-integration"]
-full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings"]
+full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "auto-hinting"]
 
 # Core features
 analysis-integration = ["ass-core/analysis"]
@@ -99,6 +101,11 @@ libass-compare = []
 # Fonts whose only Windows character map uses a legacy East Asian encoding
 # (Shift-JIS, GBK, Big5, Wansung), as libass reads them.
 legacy-encodings = ["dep:encoding_rs"]
+
+# The letter widths of TrueType fonts without hinting code, as FreeType's
+# auto-hinter makes them. Without this they are rounded, which leaves some of
+# them a pixel off at the size of 256 that libass lays text out at.
+auto-hinting = ["dep:skrifa"]
 
 # Unicode wrapping support
 unicode-wrap = ["ass-core/unicode-wrap"]

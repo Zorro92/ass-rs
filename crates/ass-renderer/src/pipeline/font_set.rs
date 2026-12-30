@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 use fontdb::Database as FontDatabase;
 
 use super::shaping::{
-    face_names::NameIndex, faces::FontFiles, font_file::add_font_file, font_select::FoundFaces,
-    shaped_texts::ShapedTexts,
+    auto_hinter::AutoHinters, face_names::NameIndex, faces::FontFiles, font_file::add_font_file,
+    font_select::FoundFaces, shaped_texts::ShapedTexts,
 };
 
 /// Id of the installed fonts, which every renderer shares.
@@ -29,6 +29,7 @@ pub struct FontSet {
     names: Arc<OnceLock<NameIndex>>,
     found: Arc<FoundFaces>,
     files: Arc<FontFiles>,
+    auto_hinters: Arc<AutoHinters>,
     shaped: Arc<ShapedTexts>,
     /// The set this one is made of. Its fonts are the last ones here.
     base: Option<Arc<FontSet>>,
@@ -43,6 +44,7 @@ impl FontSet {
             names: Arc::default(),
             found: Arc::default(),
             files: Arc::default(),
+            auto_hinters: Arc::default(),
             shaped: Arc::default(),
             base: None,
             id: new_id(),
@@ -61,12 +63,14 @@ impl FontSet {
             names: Arc::default(),
             found: Arc::default(),
             files: Arc::default(),
+            auto_hinters: Arc::default(),
             shaped: Arc::default(),
             base: None,
             id: SYSTEM_ID,
         };
         Self {
             files: Arc::default(),
+            auto_hinters: Arc::default(),
             shaped: Arc::default(),
             ..SYSTEM.get_or_init(fonts).clone()
         }
@@ -104,6 +108,7 @@ impl FontSet {
         self.id = new_id();
         self.names = Arc::default();
         self.found = Arc::default();
+        self.auto_hinters = Arc::default();
         self.shaped = Arc::default();
         self.base = None;
         Arc::make_mut(&mut self.database)
@@ -125,6 +130,11 @@ impl FontSet {
     /// The files of these fonts that were read last.
     pub(crate) fn files(&self) -> &FontFiles {
         &self.files
+    }
+
+    /// The auto-hinters for those of these fonts that need one.
+    pub(crate) fn auto_hinters(&self) -> &AutoHinters {
+        &self.auto_hinters
     }
 
     /// The texts that were shaped with these fonts last.

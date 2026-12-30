@@ -28,7 +28,8 @@ impl HintedAdvances {
     /// The factors for `face`, whose metrics are `metrics`.
     pub(super) fn of(face: &Face<'_>, metrics: &FontMetrics) -> Self {
         let units_per_em = i64::from(face.units_per_em());
-        Self::new(units_per_em, unrounded_factor(metrics), has_whole_em(face))
+        let has_whole_em = asks_for_whole_em(face) && is_hinted_by_code(face) == Some(true);
+        Self::new(units_per_em, unrounded_factor(metrics), has_whole_em)
     }
 
     /// The factors for a face with this `exact` one. With `whole_em` its em is
@@ -44,12 +45,14 @@ impl HintedAdvances {
     }
 
     /// The advance, in 64ths of a pixel at the shaping size, of a glyph that is
-    /// `own` units wide and has been given an advance of `shaped` units.
-    pub(super) fn hinted(self, own: i32, shaped: i32) -> i64 {
+    /// `own` units wide and has been given an advance of `shaped` units. The
+    /// auto-hinter may have made something else of its own width.
+    pub(super) fn hinted(self, auto_hinted: Option<i64>, own: i32, shaped: i32) -> i64 {
         if shaped == 0 {
             return 0;
         }
-        self.whole(own) + self.exact(shaped.saturating_sub(own))
+        let whole = auto_hinted.unwrap_or_else(|| self.whole(own));
+        whole + self.exact(shaped.saturating_sub(own))
     }
 
     /// The 64ths of a pixel at the shaping size that a glyph `own` units wide
@@ -80,15 +83,20 @@ fn unrounded_factor(metrics: &FontMetrics) -> i64 {
     divide((SHAPING_SIZE * 64) << 16, height)
 }
 
-/// Whether the hinted advances of `face` are for an em of whole pixels: a
-/// TrueType font can ask for that in its header, and the programs that hint
-/// it, if it has any, see to it.
-fn has_whole_em(face: &Face<'_>) -> bool {
+/// Whether the header of `face` asks for an em of whole pixels. The programs
+/// that hint a font see to it, if it has any.
+fn asks_for_whole_em(face: &Face<'_>) -> bool {
+    let head = face.raw_face().table(Tag::from_bytes(b"head"));
+    head.is_some_and(|head| head.get(17).is_some_and(|flags| flags & 8 != 0))
+}
+
+/// Whether `face` has programs that hint it, if it is a TrueType font. One
+/// without them is hinted by the auto-hinter.
+pub(super) fn is_hinted_by_code(face: &Face<'_>) -> Option<bool> {
     let table = |tag| face.raw_face().table(Tag::from_bytes(tag));
-    let asks = table(b"head").is_some_and(|head| head.get(17).is_some_and(|flags| flags & 8 != 0));
-    let hints = table(b"fpgm").is_some()
-        || table(b"prep").is_some_and(|program| program.len() > EMPTY_PROGRAM);
-    asks && hints && table(b"glyf").is_some()
+    let size = |tag| table(tag).map_or(0, <[u8]>::len);
+    table(b"glyf")?;
+    Some(size(b"fpgm") > 0 || size(b"prep") > EMPTY_PROGRAM)
 }
 
 /// `units` times `factor`, rounded to a whole number away from zero.
@@ -116,23 +124,23 @@ mod tests {
     #[test]
     fn advances_are_whole_pixels_at_the_shaping_size() {
         let advances = factors(2048, 2288, false);
-        assert_eq!(advances.hinted(1479, 1479), 165 * 64);
-        assert_eq!(advances.hinted(1139, 1139), 127 * 64);
-        assert_eq!(factors(1000, 1250, false).hinted(600, 600), 123 * 64);
+        assert_eq!(advances.hinted(None, 1479, 1479), 165 * 64);
+        assert_eq!(advances.hinted(None, 1139, 1139), 127 * 64);
+        assert_eq!(factors(1000, 1250, false).hinted(None, 600, 600), 123 * 64);
     }
 
     #[test]
     fn a_whole_em_changes_the_rounding() {
-        assert_eq!(factors(2048, 2288, false).hinted(684, 684), 77 * 64);
-        assert_eq!(factors(2048, 2288, true).hinted(684, 684), 76 * 64);
+        assert_eq!(factors(2048, 2288, false).hinted(None, 684, 684), 77 * 64);
+        assert_eq!(factors(2048, 2288, true).hinted(None, 684, 684), 76 * 64);
     }
 
     #[test]
     fn positioning_is_not_rounded_to_pixels() {
         let advances = factors(1000, 1000, false);
-        assert_eq!(advances.hinted(500, 500), 128 * 64);
-        assert_eq!(advances.hinted(500, 490), 128 * 64 - 164);
-        assert_eq!(advances.hinted(500, 0), 0);
+        assert_eq!(advances.hinted(None, 500, 500), 128 * 64);
+        assert_eq!(advances.hinted(None, 500, 490), 128 * 64 - 164);
+        assert_eq!(advances.hinted(None, 500, 0), 0);
     }
 
     #[test]
@@ -145,11 +153,19 @@ mod tests {
     }
 
     #[test]
+    fn what_the_auto_hinter_made_of_an_advance_counts() {
+        let advances = factors(1000, 1000, false);
+        assert_eq!(advances.hinted(Some(129 * 64), 500, 500), 129 * 64);
+        assert_eq!(advances.hinted(Some(129 * 64), 500, 490), 129 * 64 - 164);
+        assert_eq!(advances.hinted(Some(129 * 64), 500, 0), 0);
+    }
+
+    #[test]
     fn huge_fonts_do_no_harm() {
         let huge = GlyphSize::from(f32::MAX);
         let advances = factors(16, 65535, true);
-        assert_eq!(huge.x(advances.hinted(1, i32::MIN)).signum(), -1.0);
+        assert_eq!(huge.x(advances.hinted(None, 1, i32::MIN)).signum(), -1.0);
         let advances = factors(65535, 1, true);
-        assert!(huge.x(advances.hinted(65535, i32::MAX)).is_infinite());
+        assert!(huge.x(advances.hinted(None, 65535, i32::MAX)).is_infinite());
     }
 }

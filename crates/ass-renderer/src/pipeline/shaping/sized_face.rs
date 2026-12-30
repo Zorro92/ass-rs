@@ -5,13 +5,16 @@ use alloc::{string::String, vec::Vec};
 
 use core::ops::Range;
 
+use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use fontdb::ID as FontId;
 use rustybuzz::{Direction, Feature, Script, UnicodeBuffer};
+use ttf_parser::GlyphId;
 
+use super::auto_hinter::AutoHinters;
 use super::charmap::Charmap;
 use super::faces::LoadedFace;
-use super::hinted_advance::HintedAdvances;
+use super::hinted_advance::{is_hinted_by_code, HintedAdvances};
 use super::ink::glyph_ink;
 use super::joiners::joiners_around;
 use super::legacy_layout::{legacy_units, GlyphUnits};
@@ -44,6 +47,9 @@ pub(super) struct TextPiece {
 /// the ASS font size, as libass sizes every face of a font.
 pub(super) struct SizedFace<'a> {
     pub(super) id: FontId,
+    face: &'a LoadedFace,
+    /// What hints the face if it has no code for that.
+    auto_hinters: Option<&'a AutoHinters>,
     pub(super) ttf: ttf_parser::Face<'a>,
     shaper: rustybuzz::Face<'a>,
     charmap: Charmap<'a>,
@@ -61,8 +67,9 @@ pub(super) struct SizedFace<'a> {
 }
 
 impl<'a> SizedFace<'a> {
-    /// Parse `face` and give it a `size`, to be drawn in `style`.
+    /// Parse `face` of `fonts` and give it a `size`, to be drawn in `style`.
     pub(super) fn new(
+        fonts: &'a FontSet,
         face: &'a LoadedFace,
         size: GlyphSize,
         style: ShapeStyle,
@@ -72,6 +79,8 @@ impl<'a> SizedFace<'a> {
         let advances = HintedAdvances::of(&ttf, &metrics);
         Ok(Self {
             id: face.id,
+            face,
+            auto_hinters: (is_hinted_by_code(&ttf) == Some(false)).then(|| fonts.auto_hinters()),
             shaper: face.shaper()?,
             charmap: Charmap::of(&ttf),
             advances,
@@ -115,15 +124,15 @@ impl<'a> SizedFace<'a> {
                     .get(cluster as usize..)
                     .and_then(|rest| rest.chars().next())
                     .is_some_and(turns);
-            let id = ttf_parser::GlyphId(glyph_id as u16);
-            let (own, shaped) = if turned {
+            let id = GlyphId(glyph_id as u16);
+            let (auto_hinted, own, shaped) = if turned {
                 let advance = vertical_advance(&self.ttf, id) as i32;
-                (advance, advance)
+                (None, advance, advance)
             } else {
                 let own = self.ttf.glyph_hor_advance(id).map_or(0, i32::from);
-                (own, x_advance)
+                (self.auto_hinted_advance(id), own, x_advance)
             };
-            let advance = advances.hinted(own, shaped);
+            let advance = advances.hinted(auto_hinted, own, shaped);
             if letter.0 != cluster {
                 letter = (cluster, 0);
             }
@@ -154,6 +163,13 @@ impl<'a> SizedFace<'a> {
             cursor.0 += x_advance;
             cursor.1 += y_advance;
         }
+    }
+
+    /// The advance of `glyph` in 64ths of a pixel at the shaping size, if the
+    /// auto-hinter hints it.
+    fn auto_hinted_advance(&self, glyph: GlyphId) -> Option<i64> {
+        let em = self.advances.exact(self.ttf.units_per_em().into());
+        self.auto_hinters?.advance(self.face, &self.ttf, em, glyph)
     }
 
     /// Glyphs, clusters and positions in font units of a `piece` of `text`,
@@ -190,7 +206,7 @@ impl<'a> SizedFace<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::faces::LoadedFace;
-    use super::super::test_font::{build, build_with_boxes, Name};
+    use super::super::test_font::{build, build_with_boxes, build_with_forms, Name};
     use super::super::{ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace, TextPiece};
     use crate::pipeline::font_set::FontSet;
@@ -204,8 +220,10 @@ mod tests {
         let mut db = fontdb::Database::new();
         db.load_font_data(font);
         let id = db.faces().next().expect("face").id;
-        let loaded = LoadedFace::load(&FontSet::new(db), id).expect("load");
-        let face = SizedFace::new(&loaded, size.into(), ShapeStyle::default()).expect("size");
+        let fonts = FontSet::new(db);
+        let loaded = LoadedFace::load(&fonts, id).expect("load");
+        let face =
+            SizedFace::new(&fonts, &loaded, size.into(), ShapeStyle::default()).expect("size");
         let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
         let with = RunFeatures {
             features: Vec::new(),
@@ -263,5 +281,42 @@ mod tests {
         assert_eq!(fatha.glyph_id, 3);
         let up = -(4.62_f32 * 64.0).round() / 64.0;
         assert_eq!((fatha.y_position, fatha.y_offset), (up, up));
+    }
+
+    /// The advances are what FreeType makes of the same font. Rounded, those
+    /// of n and l would be 77 and 102.
+    #[cfg(feature = "auto-hinting")]
+    #[test]
+    fn letters_without_hinting_code_are_auto_hinted() {
+        let map: Vec<(u16, u16)> = "onlא7中".chars().map(|ch| ch as u16).zip(1..).collect();
+        let boxes = [
+            [0; 4],
+            [51, -90, 171, 625],
+            [19, 0, 251, 484],
+            [36, -90, 199, 773],
+            [38, 0, 239, 632],
+            [37, -90, 479, 614],
+            [50, 0, 313, 501],
+        ];
+        let font = build_with_boxes(7, &[(3, 1, &map)], NAMES, None, &boxes);
+        let glyphs = shape(font, "onlא7中", Direction::LeftToRight, 256.0);
+        let advances: Vec<_> = glyphs.iter().map(|g| g.x_advance).collect();
+        assert_eq!(advances, [51.0, 76.0, 103.0, 128.0, 154.0, 179.0]);
+    }
+
+    #[test]
+    fn a_font_that_the_auto_hinter_cannot_count_is_drawn_without_it() {
+        let map = [(0x41, 1), (0x61, 2)];
+        let forms = [(*b"smcp", 2, 3), (*b"c2sc", 1, 3)];
+        let mut font = build_with_forms(&map, NAMES, &forms);
+        let maxp = [0, 0, 0x50, 0, 0, 4];
+        let at = font
+            .windows(6)
+            .position(|bytes| bytes == maxp)
+            .expect("maxp");
+        font[at..at + 3].copy_from_slice(&[0, 1, 0]);
+        let glyphs = shape(font, "Aa", Direction::LeftToRight, 256.0);
+        let advances: Vec<_> = glyphs.iter().map(|g| g.x_advance).collect();
+        assert_eq!(advances, [51.0, 77.0]);
     }
 }

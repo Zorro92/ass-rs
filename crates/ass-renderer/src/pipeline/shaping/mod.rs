@@ -5,6 +5,7 @@ mod arabic_charset;
 mod arabic_forms;
 mod arabic_joining;
 mod arabic_pua;
+pub(crate) mod auto_hinter;
 pub(crate) mod bidi;
 mod charmap;
 mod embolden;

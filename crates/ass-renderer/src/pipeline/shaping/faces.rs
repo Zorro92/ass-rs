@@ -38,6 +38,12 @@ impl LoadedFace {
         Ok(Self { id, data, index })
     }
 
+    /// The font file and the index of the face in it.
+    #[cfg(feature = "auto-hinting")]
+    pub(super) fn file(&self) -> (&[u8], u32) {
+        (self.data.as_ref().as_ref(), self.index)
+    }
+
     /// Parse the face for tables and outlines.
     pub(super) fn ttf(&self) -> Result<ttf_parser::Face<'_>, RenderError> {
         parse_face(self.data.as_ref().as_ref(), self.index)
