@@ -46,7 +46,7 @@ mod resize;
 #[cfg(test)]
 mod tests;
 
-use coeff::find_best_method;
+use coeff::{find_best_method, Method};
 use filters::{blur_horz, blur_vert};
 use plane::{pack, unpack};
 use resize::{expand_horz, expand_vert, shrink_horz, shrink_vert};
@@ -65,6 +65,32 @@ pub struct Blurred {
     pub top: i32,
     /// `width * height` coverage bytes.
     pub data: Vec<u8>,
+}
+
+/// How the pixels of a blurred line depend on the ones around them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Reach {
+    /// How many pixels away one counts at most.
+    pub(crate) spread: i32,
+    /// How many pixels a picture can be moved by for the same result: it is
+    /// halved a few times, and dithered in squares of two.
+    pub(crate) period: i32,
+}
+
+impl Reach {
+    /// The reach of a blur of the variance `r2`.
+    pub(crate) fn of(r2: f64) -> Self {
+        let method = find_best_method(r2);
+        Self {
+            spread: spread(&method),
+            period: 1 << method.level.clamp(1, 30),
+        }
+    }
+}
+
+/// How far the picture grows on each side.
+fn spread(method: &Method) -> i32 {
+    i32::try_from(((method.radius + 4) << method.level) - 4).unwrap_or(i32::MAX)
 }
 
 /// Blur a `width * height` A8 bitmap with libass's cascade approximation of
@@ -105,14 +131,11 @@ pub fn gaussian_blur(src: &[u8], width: usize, height: usize, r2x: f64, r2y: f64
         plane = expand_vert(&plane);
     }
 
-    let spread = |method: coeff::Method| {
-        i32::try_from(((method.radius + 4) << method.level) - 4).unwrap_or(i32::MAX)
-    };
     Blurred {
         width: plane.width,
         height: plane.height,
-        left: -spread(blur_x),
-        top: -spread(blur_y),
+        left: -spread(&blur_x),
+        top: -spread(&blur_y),
         data: pack(&plane),
     }
 }

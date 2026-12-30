@@ -8,8 +8,10 @@ use std::sync::Arc;
 
 use tiny_skia::Pixmap;
 
-use super::cascade_blur::{gaussian_blur, gaussian_blur_in_place};
-use super::coverage::{ops::Positioned, CoverageTile};
+use super::be_blur;
+use super::cascade_blur::{gaussian_blur, gaussian_blur_in_place, Reach};
+use super::coverage::ops::{pad, Positioned};
+use super::coverage::CoverageTile;
 
 /// The standard deviation of a `\blur` with `radius` in screen pixels
 /// (libass's `blur_radius_scale`, `2 / sqrt(ln 256)`).
@@ -39,22 +41,39 @@ fn step_variance(step: u32) -> f64 {
     sigma * sigma
 }
 
+/// The reach of a `\blur` with the `radius` in screen pixels across and down, or
+/// `None` when it changes nothing.
+pub(crate) fn blur_reach(radius: (f64, f64)) -> Option<(Reach, Reach)> {
+    let (x, y) = (blur_step(radius.0), blur_step(radius.1));
+    ((x, y) != (0, 0)).then(|| (Reach::of(step_variance(x)), Reach::of(step_variance(y))))
+}
+
 /// `tile` softened by a `\blur` with the `radius` in screen pixels across and
-/// down, and grown by as much as the blur spreads.
-pub(crate) fn blur_tile((tile, x, y): Positioned, radius: (f64, f64)) -> Positioned {
+/// down and by a `\be` with these `passes`, and grown by as much as they
+/// spread. libass makes room for the `\be` first (`ass_composite_construct`).
+pub(crate) fn blur_tile(tile: Positioned, radius: (f64, f64), passes: u32) -> Positioned {
     let steps = (blur_step(radius.0), blur_step(radius.1));
-    if steps == (0, 0) {
-        return (tile, x, y);
-    }
-    let (width, height) = (tile.width as usize, tile.height as usize);
-    let (r2x, r2y) = (step_variance(steps.0), step_variance(steps.1));
-    let blurred = gaussian_blur(&tile.data, width, height, r2x, r2y);
-    let tile = CoverageTile {
-        width: blurred.width as u32,
-        height: blurred.height as u32,
-        data: Arc::new(blurred.data),
+    let (mut tile, mut x, mut y) = match be_blur::padding(passes) {
+        0 => tile,
+        padding => pad(&tile, padding),
     };
-    (tile, x + blurred.left, y + blurred.top)
+    if steps != (0, 0) {
+        let (width, height) = (tile.width as usize, tile.height as usize);
+        let (r2x, r2y) = (step_variance(steps.0), step_variance(steps.1));
+        let blurred = gaussian_blur(&tile.data, width, height, r2x, r2y);
+        tile = CoverageTile {
+            width: blurred.width as u32,
+            height: blurred.height as u32,
+            data: Arc::new(blurred.data),
+        };
+        (x, y) = (x + blurred.left, y + blurred.top);
+    }
+    if passes > 0 {
+        let (width, height) = (tile.width as usize, tile.height as usize);
+        let data = Arc::make_mut(&mut tile.data);
+        be_blur::blur(data, width, height, 1, passes);
+    }
+    (tile, x, y)
 }
 
 /// Apply a Gaussian blur of standard deviation `sigma` (screen pixels) to a

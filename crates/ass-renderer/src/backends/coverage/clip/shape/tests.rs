@@ -12,9 +12,10 @@ fn rectangle(x0: f32, y0: f32, x1: f32, y1: f32) -> ShapeMask {
     let columns = ((x0 as i32).max(0), (x1.ceil() as i32).min(10));
     let rows = ((y0 as i32).max(0), (y1.ceil() as i32).min(10));
     let area = (columns.0, rows.0, columns.1, rows.1);
-    ShapeMask::new(CoverageTile::rasterize_within(
+    ShapeMask::new(CoverageTile::rasterize_pair(
         &PathBuilder::from_rect(rect),
-        area,
+        None,
+        Some(area),
     ))
 }
 

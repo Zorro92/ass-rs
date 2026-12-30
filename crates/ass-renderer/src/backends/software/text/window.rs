@@ -5,10 +5,8 @@
 //! is zoomed into, only this part is, which bounds the memory and the time it
 //! takes. libass rasterizes all of it, or nothing when memory runs out.
 
-use tiny_skia::Path;
-
-use crate::backends::be_blur;
-use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
+use crate::backends::blur::blur_reach;
+use crate::backends::coverage::PixelArea;
 
 use super::effects::RunEffects;
 use super::glyph_mask::GlyphShape;
@@ -31,10 +29,12 @@ impl Window {
             i32::try_from(frame.0).unwrap_or(i32::MAX),
             i32::try_from(frame.1).unwrap_or(i32::MAX),
         );
-        let edge = be_blur::padding(run.edge_blur) as i32 + 1;
+        let blur = blur_reach(run.blur).map(|(x, y)| (x.spread, y.spread));
+        let blur = blur.unwrap_or_default();
+        let edge = run.edge_blur as i32 + 1;
         let (shadow_x, shadow_y) = run.shadow.map_or((0.0, 0.0), |(_, x, y)| (x, y));
-        let along = |pixel: i32, size: i32, shadow: f64, blur: f64| {
-            let spread = (blur * 3.0).ceil() as i32 + edge;
+        let along = |pixel: i32, size: i32, shadow: f64, blur: i32| {
+            let spread = blur.saturating_add(edge);
             let shadow = (shadow.ceil() as i32).clamp(-size, size);
             let start = 0_i32.saturating_sub(pixel).saturating_sub(spread);
             let end = size.saturating_sub(pixel).saturating_add(spread);
@@ -43,8 +43,8 @@ impl Window {
                 end.saturating_sub(shadow.min(0)),
             )
         };
-        let (left, right) = along(pixel.0, frame.0, shadow_x, run.blur.0);
-        let (top, bottom) = along(pixel.1, frame.1, shadow_y, run.blur.1);
+        let (left, right) = along(pixel.0, frame.0, shadow_x, blur.0);
+        let (top, bottom) = along(pixel.1, frame.1, shadow_y, blur.1);
         Self {
             area: (left, top, right, bottom),
             whole: MAX_FRAMES * i64::from(frame.0) * i64::from(frame.1),
@@ -71,36 +71,6 @@ impl Window {
         let all = pixels(left, right).saturating_mul(pixels(top, bottom));
         (all > self.whole).then_some(self.area)
     }
-}
-
-/// The coverage of the outlines, or of what lies in the area `cut`.
-pub(super) fn rasterize(
-    outline: &Path,
-    second: Option<&Path>,
-    cut: Option<PixelArea>,
-) -> Option<Positioned> {
-    let mut whole = CoverageTile::area(outline);
-    if let Some(side) = second {
-        let b = CoverageTile::area(side);
-        whole = (
-            whole.0.min(b.0),
-            whole.1.min(b.1),
-            whole.2.max(b.2),
-            whole.3.max(b.3),
-        );
-    }
-    let area = cut.map_or(whole, |cut| {
-        (
-            whole.0.max(cut.0),
-            whole.1.max(cut.1),
-            whole.2.min(cut.2),
-            whole.3.min(cut.3),
-        )
-    });
-    if area.0 >= area.2 || area.1 >= area.3 {
-        return None;
-    }
-    CoverageTile::rasterize_pair(outline, second, area)
 }
 
 #[cfg(test)]

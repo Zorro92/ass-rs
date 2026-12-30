@@ -80,7 +80,7 @@ impl DrawingMasks {
             return Some(mask);
         }
         let tile = CoverageTile::rasterize(local)?;
-        let mask = Arc::new(blur_tile(tile, (blur.into(), blur.into())));
+        let mask = Arc::new(blur_tile(tile, (blur.into(), blur.into()), 0));
         let size = key.size() + mask.0.data.len();
         self.0.store(key, Arc::clone(&mask), size);
         Some(mask)

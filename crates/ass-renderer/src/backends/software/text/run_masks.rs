@@ -10,8 +10,8 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
-use crate::backends::{be_blur, blur};
+use crate::backends::blur;
+use crate::backends::coverage::{ops, ops::Positioned, CoverageTile, PixelArea};
 use crate::utils::LimitedCache;
 
 use super::effects::RunEffects;
@@ -102,9 +102,10 @@ impl RunMasks {
         let fills = shapes.iter().filter_map(|shapes| shapes.fill.as_ref());
         let borders = shapes.iter().filter_map(|shapes| shapes.border.as_ref());
         let cut = window.cut(fills.clone().chain(borders.clone()));
+        let steps = blur::blur_reach(run.blur).map(|(x, y)| (x.period, y.period));
         Self {
-            fill: composed(fills, cut, kept),
-            border: composed(borders, cut, kept),
+            fill: composed(fills, cut, steps, kept),
+            border: composed(borders, cut, steps, kept),
             is_bordered: run.is_bordered(),
             is_boxed: run.boxed,
             cut,
@@ -116,8 +117,7 @@ impl RunMasks {
     /// or the fill without one, or both the fill and the boxes behind it.
     pub(super) fn softened(&self, run: &RunEffects) -> Self {
         let soften = |mask: &Option<Positioned>| {
-            let blurred = blur::blur_tile(mask.clone()?, run.blur);
-            Some(be_blur::blur_tile(blurred, run.edge_blur))
+            Some(blur::blur_tile(mask.clone()?, run.blur, run.edge_blur))
         };
         let fill = if self.is_bordered {
             self.fill.clone()
@@ -193,15 +193,32 @@ impl RunMasks {
 
 /// The masks of `shapes` together, or what lies of them in the area `cut`.
 /// Where some cover a part of the same pixel, it is covered by all these parts.
+/// For a blur, a cut mask starts a multiple of these `steps` from the corner of
+/// the whole one.
 fn composed<'a>(
-    shapes: impl Iterator<Item = &'a GlyphShape>,
+    shapes: impl Iterator<Item = &'a GlyphShape> + Clone,
     cut: Option<PixelArea>,
+    steps: Option<(i32, i32)>,
     kept: &mut GlyphMasks,
 ) -> Option<Positioned> {
     let Some(cut) = cut else {
         let masks: Vec<_> = shapes.filter_map(|shape| shape.mask(kept)).collect();
         return ops::sum(&masks);
     };
+    if let Some(steps) = steps {
+        let corners = shapes.clone().filter_map(GlyphShape::corner);
+        let corner = corners.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)))?;
+        let start = |cut: i32, corner: i32, step: i32| cut - (cut - corner).max(0) % step;
+        let left = start(cut.0, corner.0, steps.0).max(corner.0);
+        let top = start(cut.1, corner.1, steps.1).max(corner.1);
+        let mask = composed(shapes, Some((left, top, cut.2, cut.3)), None, kept)?;
+        let first_pixel = CoverageTile {
+            width: 1,
+            height: 1,
+            data: Arc::new(vec![0]),
+        };
+        return ops::sum(&[mask, (first_pixel, left, top)]);
+    }
     let mut masks = Vec::new();
     for mask in shapes.filter_map(|shape| shape.mask_within(cut)) {
         if ops::covers(&mask, cut) {
@@ -267,7 +284,7 @@ mod tests {
         let coverage = |cut| {
             let drawn = Cell::new(0);
             let shapes = shapes.iter().inspect(|_| drawn.set(drawn.get() + 1));
-            let (tile, ..) = composed(shapes, cut, &mut GlyphMasks::default()).expect("mask");
+            let (tile, ..) = composed(shapes, cut, None, &mut GlyphMasks::default()).expect("mask");
             (
                 drawn.get(),
                 tile.data.iter().all(|&coverage| coverage == 255),

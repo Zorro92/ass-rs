@@ -16,7 +16,7 @@ fn triangle(points: [(i32, i32); 3]) -> Path {
 #[test]
 fn libass_cut_out() {
     let path = triangle([(-375, 18), (2800, 1701), (222, 1800)]);
-    let (tile, ..) = CoverageTile::rasterize_within(&path, (13, 9, 17, 13)).unwrap();
+    let (tile, ..) = CoverageTile::rasterize_pair(&path, None, Some((13, 9, 17, 13))).unwrap();
     assert_eq!(
         tile.data.as_slice(),
         [0, 0, 0, 0, 117, 8, 0, 0, 255, 229, 102, 1, 255, 255, 255, 220]
@@ -27,7 +27,7 @@ fn libass_cut_out() {
 fn libass_border() {
     let a = triangle([(-375, 18), (-100, 1701), (-222, 1800)]);
     let b = triangle([(12, 17), (2800, 1701), (222, 1800)]);
-    let (tile, ..) = CoverageTile::rasterize_pair(&a, Some(&b), (13, 9, 17, 13)).unwrap();
+    let (tile, ..) = CoverageTile::rasterize_pair(&a, Some(&b), Some((13, 9, 17, 13))).unwrap();
     assert_eq!(
         tile.data.as_slice(),
         [255, 247, 123, 3, 255, 255, 255, 220, 255, 255, 255, 255, 255, 255, 255, 255]
@@ -55,7 +55,7 @@ fn libass_border_overlap() {
     };
     let a = rect(12, 17, 200, 200, false);
     let b = rect(48, 48, 232, 230, true);
-    let (tile, ..) = CoverageTile::rasterize_pair(&a, Some(&b), (0, 0, 4, 4)).unwrap();
+    let (tile, ..) = CoverageTile::rasterize_pair(&a, Some(&b), Some((0, 0, 4, 4))).unwrap();
     assert_eq!(
         tile.data.as_slice(),
         [152, 188, 188, 42, 207, 255, 255, 160, 207, 255, 255, 160, 38, 152, 152, 96]
@@ -65,7 +65,7 @@ fn libass_border_overlap() {
 #[test]
 fn libass_half_plane_across_tile_boundaries() {
     let path = triangle([(0, 0), (6201, 6333), (0, 6400)]);
-    let (tile, ..) = CoverageTile::rasterize_within(&path, (62, 62, 66, 66)).unwrap();
+    let (tile, ..) = CoverageTile::rasterize_pair(&path, None, Some((62, 62, 66, 66))).unwrap();
     assert_eq!(
         tile.data.as_slice(),
         [0, 0, 0, 0, 54, 0, 0, 0, 243, 51, 0, 0, 255, 241, 48, 0]

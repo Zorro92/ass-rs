@@ -100,64 +100,55 @@ impl CoverageTile {
     /// unrasterizable path.
     #[must_use]
     pub fn rasterize(path: &Path) -> Option<(Self, i32, i32)> {
-        Self::rasterize_within(path, Self::area(path))
+        Self::rasterize_pair(path, None, None)
     }
 
-    /// The pixels that `path` covers, and one more on every side so that
-    /// anti-aliased edges fit in.
-    pub(crate) fn area(path: &Path) -> PixelArea {
-        let bounds = path.bounds();
-        (
-            (bounds.left().floor() as i32).saturating_sub(1),
-            (bounds.top().floor() as i32).saturating_sub(1),
-            (bounds.right().ceil() as i32).saturating_add(1),
-            (bounds.bottom().ceil() as i32).saturating_add(1),
-        )
+    /// The pixels that a tile of `path` has, or one of a border whose other
+    /// side is the `second` one. libass blurs a mask in steps from its corner.
+    pub(crate) fn area(path: &Path, second: Option<&Path>) -> Option<PixelArea> {
+        let second = second.map(outline);
+        Some(outline(path).grid(second.as_ref())?.area())
     }
 
-    /// Rasterize the part of `path` in the pixel columns `min_x..max_x` and
-    /// rows `min_y..max_y` as [`Self::rasterize`] does.
-    pub(crate) fn rasterize_within(path: &Path, area: PixelArea) -> Option<(Self, i32, i32)> {
-        Self::rasterize_pair(path, None, area)
-    }
-
+    /// Rasterize what either `path` or the `second` one covers, or the part of
+    /// it in the area `cut`.
+    ///
     /// A border has two independent windings on one grid. Both outlines
     /// determine the grid even if only one intersects the requested area.
     pub(crate) fn rasterize_pair(
         path: &Path,
         second: Option<&Path>,
-        (min_x, min_y, max_x, max_y): PixelArea,
+        cut: Option<PixelArea>,
     ) -> Option<ops::Positioned> {
-        let width = u32::try_from(max_x.saturating_sub(min_x).max(1)).ok()?;
-        let height = u32::try_from(max_y.saturating_sub(min_y).max(1)).ok()?;
-        let prepare = |path| outline(path, width, height);
-        let first = prepare(path);
-        let second = second.map(prepare);
-        let grid = first.grid(second.as_ref());
-        let render = |r: Rasterizer| {
-            let data = Arc::new(r.render([min_x, min_y], grid));
-            (
-                Self {
-                    width,
-                    height,
-                    data,
-                },
-                min_x,
-                min_y,
-            )
+        let first = outline(path);
+        let second = second.map(outline);
+        let grid = first.grid(second.as_ref())?;
+        let whole = grid.area();
+        let cut = cut.unwrap_or(whole);
+        let (left, top) = (whole.0.max(cut.0), whole.1.max(cut.1));
+        let (right, bottom) = (whole.2.min(cut.2), whole.3.min(cut.3));
+        if left >= right || top >= bottom {
+            return None;
+        }
+        let render = |side: Rasterizer| {
+            let tile = Self {
+                width: (right - left) as u32,
+                height: (bottom - top) as u32,
+                data: Arc::new(side.render((left, top, right, bottom), grid)),
+            };
+            (tile, left, top)
         };
         let tile = render(first);
-        Some(if let Some(side) = second {
-            ops::union(&tile, &render(side))
-        } else {
-            tile
+        Some(match second {
+            Some(side) => ops::union(&tile, &render(side)),
+            None => tile,
         })
     }
 }
 
 /// Close each contour in screen coordinates before clipping to a window.
-fn outline(path: &Path, width: u32, height: u32) -> Rasterizer {
-    let mut raster = Rasterizer::new(width as usize, height as usize);
+fn outline(path: &Path) -> Rasterizer {
+    let mut raster = Rasterizer::default();
     let mut start = tiny_skia::Point::zero();
     let mut cur = start;
     for segment in path.segments() {
@@ -208,7 +199,8 @@ mod tests {
         builder.close();
         let path = builder.finish().expect("path");
         let (whole, x, y) = CoverageTile::rasterize(&path).expect("tile");
-        let (window, ..) = CoverageTile::rasterize_within(&path, (3, 2, 25, 20)).expect("tile");
+        let (window, ..) =
+            CoverageTile::rasterize_pair(&path, None, Some((3, 2, 25, 20))).expect("tile");
         assert_eq!((window.width, window.height), (22, 18));
         for row in 0..18 {
             for column in 0..22 {

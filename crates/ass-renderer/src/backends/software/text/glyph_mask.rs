@@ -8,14 +8,13 @@ use std::sync::Arc;
 
 use tiny_skia::Path;
 
-use crate::backends::coverage::{ops::Positioned, PixelArea};
+use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
 use crate::backends::stroker::border_outlines;
 use crate::pipeline::outline::SourceOutline;
 use crate::utils::LimitedCache;
 
 use super::glyph_map::Extent;
 use super::step_map::StepMap;
-use super::window::rasterize;
 
 /// The memory that the masks may take, as in libass.
 const MAX_BYTES: usize = 128 << 20;
@@ -178,12 +177,20 @@ impl GlyphShape {
         sides.filter_map(move |side| projection.outline(side))
     }
 
+    /// The first pixel of the mask across and down.
+    pub(super) fn corner(&self) -> Option<(i32, i32)> {
+        let mut outlines = self.drawn();
+        let first = outlines.next()?;
+        let (left, top, ..) = CoverageTile::area(&first, outlines.next().as_ref())?;
+        Some((self.pixel.0 + left, self.pixel.1 + top))
+    }
+
     /// The mask from the pixel of the middle, or the part of it in the area
     /// `cut`: what any of the outlines covers.
     fn rasterized(&self, cut: Option<PixelArea>) -> Option<Positioned> {
         let mut outlines = self.drawn();
         let first = outlines.next()?;
-        rasterize(&first, outlines.next().as_ref(), cut)
+        CoverageTile::rasterize_pair(&first, outlines.next().as_ref(), cut)
     }
 }
 

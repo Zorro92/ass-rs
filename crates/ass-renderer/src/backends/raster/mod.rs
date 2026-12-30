@@ -6,12 +6,14 @@ mod grid;
 mod segment;
 mod tree;
 
+use super::coverage::PixelArea;
 use curves::{point, Point};
-use grid::Grid;
+pub(crate) use grid::Grid;
 use segment::Segment;
 use tree::Output;
 
 /// A set of directed edges and the size of the A8 bitmap to render.
+#[derive(Default)]
 pub struct Rasterizer {
     width: usize,
     height: usize,
@@ -79,15 +81,15 @@ impl Rasterizer {
     /// Resolve the edges to `width * height` coverage bytes in row order.
     #[must_use]
     pub fn finish(&self) -> Vec<u8> {
-        let grid = Grid::new(self.lines.iter());
-        Self {
-            width: self.width,
-            height: self.height,
-            lines: self.lines.clone(),
-        }
-        .render([0, 0], grid)
+        let size = [self.width, self.height];
+        let Some(grid) = self.grid(None) else {
+            return vec![0; self.width * self.height];
+        };
+        draw(self.lines.clone(), grid, [0, 0], size)
     }
 
+    /// The grid that libass draws the edges in, with those of a `second` side,
+    /// or `None` without any.
     pub(crate) fn grid(&self, second: Option<&Self>) -> Option<Grid> {
         Grid::new(
             self.lines
@@ -96,21 +98,28 @@ impl Rasterizer {
         )
     }
 
-    pub(crate) fn render(mut self, offset: [i32; 2], grid: Option<Grid>) -> Vec<u8> {
-        if self.width == 0 || self.height == 0 {
-            return Vec::new();
-        }
-        let mut output = Output {
-            width: self.width,
-            height: self.height,
-            data: vec![0; self.width * self.height],
-        };
-        if let Some(grid) = grid {
-            let area = grid.prepare(&mut self.lines, offset);
-            output.draw(area, &mut self.lines, 0, &mut Vec::new(), 0);
-        }
-        output.data
+    /// The coverage of the pixels in `area`, in row order.
+    pub(crate) fn render(self, area: PixelArea, grid: Grid) -> Vec<u8> {
+        let (left, top, right, bottom) = area;
+        let size = [right - left, bottom - top].map(|length| length.max(0) as usize);
+        draw(self.lines, grid, [left, top], size)
     }
+}
+
+/// The coverage of a bitmap of this `size` whose corner is at `offset`.
+fn draw(mut lines: Vec<Segment>, grid: Grid, offset: [i32; 2], size: [usize; 2]) -> Vec<u8> {
+    let [width, height] = size;
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let mut output = Output {
+        width,
+        height,
+        data: vec![0; width * height],
+    };
+    let area = grid.prepare(&mut lines, offset);
+    output.draw(area, &mut lines, 0, &mut Vec::new(), 0);
+    output.data
 }
 
 #[cfg(test)]

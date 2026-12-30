@@ -92,15 +92,22 @@ fn shown(mask: Option<&Positioned>, pixel: (i32, i32)) -> Vec<u8> {
         .collect()
 }
 
-/// One pixel may differ by more than rounding: the fill is cut out of a border
-/// where it is as dense, and only halved where the border is a hair denser.
 #[test]
 fn a_cut_mask_shows_what_the_whole_one_does() {
-    for (x, y) in [(-20, -30), (-355, -385), (40, 25), (-770, -300), (60, -790)] {
+    for (x, y) in [
+        (-20, -30),
+        (-355, -385),
+        (-771, -300),
+        (-300, -771),
+        (40, 25),
+        (-770, -300),
+        (60, -790),
+    ] {
         let place = (f64::from(x), f64::from(y));
         let (cut, pixel) = masks(place, FRAME);
         let (whole, _) = masks(place, (4000, 4000));
         assert!(cut.cut.is_some() && whole.cut.is_none());
+        let (cut, whole) = (cut.softened(&effects()), whole.softened(&effects()));
         for (kind, under_fill) in [
             ("fill", true),
             ("border", true),
@@ -119,14 +126,9 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
                 "{kind} at {place:?}: {got_size} pixels"
             );
             let (got, want) = (shown(got.as_ref(), pixel), shown(want.as_ref(), pixel));
-            let differ = got
-                .iter()
-                .zip(&want)
-                .filter(|(a, b)| a.abs_diff(**b) > 2)
-                .count();
             assert!(
-                differ <= 1,
-                "{kind} at {place:?}, under the fill: {under_fill}: {differ} pixels differ"
+                got == want,
+                "{kind} at {place:?}, under the fill: {under_fill}"
             );
         }
     }
