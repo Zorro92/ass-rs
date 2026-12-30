@@ -45,7 +45,7 @@ pub(super) struct RunKey {
     /// The steps of the blur across and down.
     blur: (u32, u32),
     edge_blur: u32,
-    border: Option<(u32, u32)>,
+    border: Option<(u64, u64)>,
     placement: PlacementKey,
     /// What is drawn in place of the text.
     drawing: Option<Vec<OutlineKey>>,
@@ -211,7 +211,7 @@ impl RunMasks {
     /// The shadow at `offset` from the run, with the fill cut out unless it
     /// stays `under_fill`. Without a border and the area under the fill there
     /// is none, and neither is there one of a border too wide to be drawn.
-    pub(super) fn shadow(&self, offset: (f32, f32), under_fill: bool) -> Option<Positioned> {
+    pub(super) fn shadow(&self, offset: (f64, f64), under_fill: bool) -> Option<Positioned> {
         let source = match &self.border {
             Some(_) => self.border(under_fill)?,
             None if under_fill && !self.is_bordered => self.fill.as_ref()?,
@@ -255,7 +255,7 @@ fn composed<'a>(
 
 /// A shadow offset in whole pixels and the 64ths of a pixel left over, to the
 /// nearest eighth of a pixel as in libass.
-fn shadow_offset(offset: f32) -> (i32, u8) {
+fn shadow_offset(offset: f64) -> (i32, u8) {
     let eighths = ((offset * 64.0).round_ties_even() as i32).saturating_add(3) >> 3;
     (eighths >> 3, (eighths & 7) as u8 * 8)
 }

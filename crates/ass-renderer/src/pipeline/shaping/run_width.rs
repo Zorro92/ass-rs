@@ -65,13 +65,13 @@ impl ShapedText {
     pub(crate) fn pens(
         &self,
         spacing: f32,
-        fay: f32,
+        fay: f64,
     ) -> impl Iterator<Item = (&ShapedGlyph, Point)> {
-        let cut = |pixels: f32| (pixels * 64.0).trunc() / 64.0;
+        let cut = |pixels: f64| (pixels * 64.0).trunc() / 64.0;
         self.spaced_glyphs(spacing)
             .scan(0.0, move |climb, (glyph, x)| {
-                let y = glyph.y_position + cut(*climb + fay * glyph.x_offset);
-                *climb = cut(*climb + fay * glyph.x_advance);
+                let y = glyph.y_position + cut(*climb + fay * f64::from(glyph.x_offset)) as f32;
+                *climb = cut(*climb + fay * f64::from(glyph.x_advance));
                 Some((glyph, Point::from_xy(x, y)))
             })
     }

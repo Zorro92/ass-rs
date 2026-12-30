@@ -18,10 +18,10 @@ pub(super) fn clip_effect(ctx: &RunCtx) -> Option<TextEffect> {
         _ => None,
     };
     let clip = ctx.clip.as_ref().map(|clip| TextEffect::Clip {
-        x1: (f64::from(clip.x1) * scale_x) as f32,
-        y1: (f64::from(clip.y1) * scale_y) as f32,
-        x2: (f64::from(clip.x2) * scale_x) as f32,
-        y2: (f64::from(clip.y2) * scale_y) as f32,
+        x1: (clip.x1 * scale_x) as f32,
+        y1: (clip.y1 * scale_y) as f32,
+        x2: (clip.x2 * scale_x) as f32,
+        y2: (clip.y2 * scale_y) as f32,
         inverse: clip.inverse,
     });
     match (clip, band) {

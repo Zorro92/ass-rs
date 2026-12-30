@@ -39,7 +39,7 @@ impl ShadowBox {
             return None;
         }
         let shadow = script_shadow(tags, defaults);
-        let grow = |shadow: f32, scale: f64| (f64::from(shadow) * scale).max(0.0).round() as f32;
+        let grow = |shadow: f64, scale: f64| (shadow * scale).max(0.0).round() as f32;
         Some(Self {
             color: resolve_run_colors(tags, defaults).shadow,
             grow: (

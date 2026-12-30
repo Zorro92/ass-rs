@@ -48,7 +48,7 @@ fn stretched(effects: &[TextEffect], anchor: (f64, f64), aspect: f64) -> Placeme
     Placement::new(&run, &shaped, anchor, aspect, Some(first))
 }
 
-fn turned(x: f32, z: f32) -> TextEffect {
+fn turned(x: f64, z: f64) -> TextEffect {
     TextEffect::Rotation {
         x,
         y: 0.0,
@@ -128,7 +128,7 @@ fn places_far_outside_stay_in_range() {
 fn borders_grow_in_steps() {
     let here = placement(&[], (20.0, 30.0));
     let left = |width: f32| {
-        let shapes = here.shapes(&glyph(0.0), Some((width, width)));
+        let shapes = here.shapes(&glyph(0.0), Some((width.into(), width.into())));
         edges(&shapes.expect("shapes").border.expect("border")).0
     };
     assert_eq!(left(0.0), 0.0 + left(0.01), "the glyph itself");

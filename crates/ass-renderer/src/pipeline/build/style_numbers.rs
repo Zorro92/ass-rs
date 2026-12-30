@@ -6,20 +6,20 @@ use crate::pipeline::script_res::parse_int_header;
 use crate::utils::c_atof;
 
 /// The font size of a style without one, in script pixels.
-const DEFAULT_SIZE: f32 = 48.0;
+const DEFAULT_SIZE: f64 = 48.0;
 
 impl OwnedStyle {
     /// The font size, which is drawn as large below zero as above. At a size of
     /// zero libass still draws the text, in small letters.
-    pub(super) fn font_size(&self) -> f32 {
-        match c_atof(&self.fontsize) as f32 {
+    pub(super) fn font_size(&self) -> f64 {
+        match c_atof(&self.fontsize) {
             0.0 => DEFAULT_SIZE,
             size => size,
         }
     }
 
     /// `ScaleX` and `ScaleY` in percent.
-    pub(super) fn scale(&self) -> (f32, f32) {
+    pub(super) fn scale(&self) -> (f64, f64) {
         let percent = |field: &str| match field.trim() {
             "" => 100.0,
             field => not_below_zero(field),
@@ -27,21 +27,21 @@ impl OwnedStyle {
         (percent(&self.scale_x), percent(&self.scale_y))
     }
 
-    pub(super) fn letter_spacing(&self) -> f32 {
+    pub(super) fn letter_spacing(&self) -> f64 {
         not_below_zero(&self.spacing)
     }
 
-    pub(super) fn border_width(&self) -> f32 {
+    pub(super) fn border_width(&self) -> f64 {
         not_below_zero(&self.outline)
     }
 
-    pub(super) fn shadow_offset(&self) -> f32 {
+    pub(super) fn shadow_offset(&self) -> f64 {
         not_below_zero(&self.shadow)
     }
 
     /// The style's Angle in degrees.
-    pub(super) fn rotation(&self) -> f32 {
-        c_atof(&self.angle) as f32
+    pub(super) fn rotation(&self) -> f64 {
+        c_atof(&self.angle)
     }
 
     /// The place on the numpad (1 to 9) that `Alignment` stands for. Larger
@@ -57,6 +57,6 @@ impl OwnedStyle {
     }
 }
 
-fn not_below_zero(field: &str) -> f32 {
-    (c_atof(field) as f32).max(0.0)
+fn not_below_zero(field: &str) -> f64 {
+    c_atof(field).max(0.0)
 }

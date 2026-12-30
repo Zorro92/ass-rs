@@ -197,7 +197,7 @@ pub struct TextData {
     /// the shadow, the blur and the clips, which are in the frame's.
     pub pixel_aspect: f64,
     /// Text effects
-    pub effects: SmallVec<[TextEffect; 4]>,
+    pub effects: SmallVec<[TextEffect; 3]>,
     /// Letter spacing in pixels, scaled by `\fscx`
     pub spacing: f32,
     /// Whether the run has letter spacing, however little: its letters are
@@ -293,21 +293,21 @@ pub enum TextEffect {
     /// common symmetric case `width_x == width_y`.
     Outline {
         color: [u8; 4],
-        width_x: f32,
-        width_y: f32,
+        width_x: f64,
+        width_y: f64,
     },
     /// Shadow with color and offset
     Shadow {
         color: [u8; 4],
-        x_offset: f32,
-        y_offset: f32,
+        x_offset: f64,
+        y_offset: f64,
     },
     /// Blur (`\blur`), with its radius across and down in pixels of the frame.
-    Blur { radius_x: f32, radius_y: f32 },
+    Blur { radius_x: f64, radius_y: f64 },
     /// Edge blur (`\be`): `radius` is the number of libass box-blur passes
     /// (a whole number, 1 to 127). Like `\blur`, it softens the border and
     /// shadow, and the fill only when the text has no border.
-    EdgeBlur { radius: f32 },
+    EdgeBlur { radius: f64 },
     /// Karaoke effect. The left part of the run, as wide as `progress` (0 to 1)
     /// of it, has the layer's `color` and the rest `secondary`: the sung and
     /// the unsung colour, or the other way round for text that reads from
@@ -321,14 +321,14 @@ pub enum TextEffect {
     /// (`\org`), in square pixels like the run's place; otherwise the text's
     /// own centre is used. `camera` is the distance that the run is seen from.
     Rotation {
-        x: f32,
-        y: f32,
-        z: f32,
+        x: f64,
+        y: f64,
+        z: f64,
         origin: Option<(f64, f64)>,
-        camera: f32,
+        camera: f64,
     },
     /// `\fax` and `\fay` for glyphs that have their `\fscx` and `\fscy`
-    Shear { x: f32, y: f32 },
+    Shear { x: f64, y: f64 },
     /// Clip region
     Clip {
         x1: f32,

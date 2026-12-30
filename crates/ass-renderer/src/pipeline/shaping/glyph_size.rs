@@ -29,10 +29,10 @@ impl From<f32> for GlyphSize {
 impl GlyphSize {
     /// Glyphs of a font `size` in pixels with an `\fscx` and `\fscy` of these
     /// percentages.
-    pub(crate) fn scaled(size: f64, (scale_x, scale_y): (f32, f32)) -> Self {
+    pub(crate) fn scaled(size: f64, (scale_x, scale_y): (f64, f64)) -> Self {
         Self {
-            across: f64::from(scale_x) / 100.0 * size,
-            down: f64::from(scale_y) / 100.0 * size,
+            across: scale_x / 100.0 * size,
+            down: scale_y / 100.0 * size,
         }
     }
 

@@ -20,18 +20,18 @@ use crate::pipeline::text_segmenter::TextSegment;
 struct Look<'a> {
     family: &'a str,
     /// Size, stretch per axis and letter spacing.
-    font: [f32; 4],
+    font: [f64; 4],
     weight: u16,
     /// Italic, underline and strikeout.
     flags: [bool; 3],
     colors: [[u8; 4]; 4],
-    border: (f32, f32),
-    shadow: (f32, f32),
+    border: (f64, f64),
+    shadow: (f64, f64),
     border_style: &'a str,
     /// `\blur` and `\be`.
-    blur: [f32; 2],
+    blur: [f64; 2],
     /// `\frx`, `\fry`, `\frz`, `\fax` and `\fay`.
-    angles: [f32; 5],
+    angles: [f64; 5],
 }
 
 impl<'a> Look<'a> {

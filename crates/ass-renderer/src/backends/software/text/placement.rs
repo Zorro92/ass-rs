@@ -87,7 +87,7 @@ impl Placement {
         aspect: f64,
         first: Option<FirstGlyph>,
     ) -> Self {
-        let (fax, fay) = (f64::from(run.shear.0), f64::from(run.shear.1));
+        let (fax, fay) = run.shear;
         let (column, part) = split_column(anchor.0 * aspect, aspect);
         let mut placement = Self {
             pixel: (0, 0),
@@ -161,7 +161,7 @@ impl Placement {
     pub(super) fn shapes(
         &self,
         glyph: &PlacedOutline,
-        border: Option<(f32, f32)>,
+        border: Option<(f64, f64)>,
     ) -> Option<GlyphShapes> {
         let matrix = self.matrix(&glyph.place);
         let outlines = Outlines::Glyph(Arc::clone(&glyph.outline));
@@ -169,7 +169,7 @@ impl Placement {
         let fill = self.shape(outlines, &map)?;
         let border = border.and_then(|width| {
             let scale = glyph.place.scale;
-            let width = (f64::from(width.0) / scale.0, f64::from(width.1) / scale.1);
+            let width = (width.0 / scale.0, width.1 / scale.1);
             let powers = map.border_powers(width);
             let steps = (steps(width.0, powers.0)?, steps(width.1, powers.1)?);
             if steps == (0, 0) {
@@ -250,9 +250,8 @@ fn view(
         },
         |(x, y)| (x - anchor.0, y - anchor.1),
     );
-    let turn = |degrees: f32| f64::from(degrees).to_radians().sin_cos();
+    let turn = |degrees: f64| degrees.to_radians().sin_cos();
     let ((sin_x, cos_x), (sin_y, cos_y), (sin_z, cos_z)) = (turn(x), turn(y), turn(z));
-    let camera = f64::from(camera);
     let flat = Matrix([[cos_z, sin_z, 0.0], [-sin_z, cos_z, 0.0], [0.0, 0.0, 1.0]]);
     let depth = [sin_y / camera, -sin_x * cos_y / camera, 1.0];
     let seen = |centre: f64, way: [f64; 2]| {

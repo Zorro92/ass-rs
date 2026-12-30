@@ -17,7 +17,7 @@ use crate::renderer::RenderContext;
 pub(in super::super) struct TextDefaults<'a> {
     pub(super) font_name: &'a str,
     /// The style's font size in script pixels, which can be below zero.
-    pub(super) font_size_base: f32,
+    pub(super) font_size_base: f64,
     /// Font weight: 400, or 700 for a bold style.
     pub(super) weight: u16,
     pub(super) italic: bool,
@@ -29,14 +29,14 @@ pub(in super::super) struct TextDefaults<'a> {
     pub(super) back_color: [u8; 4],
     /// Border width and shadow offset in script pixels, which are scaled per
     /// axis later (see `border_scale`).
-    pub(super) outline: f32,
-    pub(super) shadow: f32,
-    pub(super) scale_x: f32,
-    pub(super) scale_y: f32,
-    pub(super) spacing: f32,
+    pub(super) outline: f64,
+    pub(super) shadow: f64,
+    pub(super) scale_x: f64,
+    pub(super) scale_y: f64,
+    pub(super) spacing: f64,
     pub(super) alignment: u8,
     /// The style's Angle: the `\frz` of runs that set none.
-    pub(super) angle: f32,
+    pub(super) angle: f64,
     /// Whether the script asks for kerning.
     pub(super) kerning: bool,
     /// The two-letter code of the script's language, if it names one.

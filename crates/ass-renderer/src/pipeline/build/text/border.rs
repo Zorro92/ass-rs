@@ -12,9 +12,9 @@ pub(super) struct RunBorder {
     pub(super) shadow_color: [u8; 4],
     /// Border width (`\bord`, `\xbord`, `\ybord`) per axis in square pixels,
     /// as the border is stretched with the text.
-    pub(super) width: (f32, f32),
+    pub(super) width: (f64, f64),
     /// Shadow offset (`\shad`, `\xshad`, `\yshad`) per axis in frame pixels.
-    pub(super) shadow: (f32, f32),
+    pub(super) shadow: (f64, f64),
     /// Whether the border is an opaque box behind the text (`BorderStyle: 3`)
     /// rather than an outline around it.
     pub(super) boxed: bool,
@@ -40,11 +40,8 @@ impl RunBorder {
         Self {
             outline_color,
             shadow_color,
-            width: ((width.0 / ctx.scales.aspect) as f32, width.1 as f32),
-            shadow: (
-                (f64::from(shadow.0) * scale.0) as f32,
-                (f64::from(shadow.1) * scale.1) as f32,
-            ),
+            width: (width.0 / ctx.scales.aspect, width.1),
+            shadow: (shadow.0 * scale.0, shadow.1 * scale.1),
             boxed: border_style(style) == 3,
         }
     }
@@ -57,10 +54,7 @@ pub(super) fn border_width(
     scales: &Scales,
 ) -> (f64, f64) {
     let (x, y) = script_border(tags, defaults);
-    (
-        f64::from(x) * scales.border.0,
-        f64::from(y) * scales.border.1,
-    )
+    (x * scales.border.0, y * scales.border.1)
 }
 
 /// The `BorderStyle` of `style`: 3 for opaque boxes, 4 for a box behind the
@@ -70,7 +64,7 @@ pub(super) fn border_style(style: Option<&OwnedStyle>) -> i32 {
 }
 
 /// The border width of a run with `tags` per axis, in script values.
-pub(super) fn script_border(tags: &ProcessedTags, defaults: &TextDefaults) -> (f32, f32) {
+pub(super) fn script_border(tags: &ProcessedTags, defaults: &TextDefaults) -> (f64, f64) {
     let format = &tags.formatting;
     (
         format.border_x.unwrap_or(defaults.outline),
@@ -79,7 +73,7 @@ pub(super) fn script_border(tags: &ProcessedTags, defaults: &TextDefaults) -> (f
 }
 
 /// The shadow offset of a run with `tags` per axis, in script values.
-pub(super) fn script_shadow(tags: &ProcessedTags, defaults: &TextDefaults) -> (f32, f32) {
+pub(super) fn script_shadow(tags: &ProcessedTags, defaults: &TextDefaults) -> (f64, f64) {
     let format = &tags.formatting;
     (
         format.shadow_x.unwrap_or(defaults.shadow),

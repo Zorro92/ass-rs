@@ -45,7 +45,7 @@ impl ProcessedTags {
         args: &[&str],
         inverse: bool,
         progress: f64,
-        frame: (f32, f32),
+        frame: (f64, f64),
     ) {
         let [x1, y1, x2, y2] = args else {
             if self.clip_drawing.is_none() {
@@ -60,9 +60,9 @@ impl ProcessedTags {
             y2: frame.1,
             inverse,
         });
-        let step = |corner: &mut f32, to: &str| {
+        let step = |corner: &mut f64, to: &str| {
             let to = f64::from(c_atoi(to));
-            *corner = to_i32(f64::from(*corner) * (1.0 - progress) + to * progress) as f32;
+            *corner = to_i32(*corner * (1.0 - progress) + to * progress).into();
         };
         step(&mut clip.x1, x1);
         step(&mut clip.y1, y1);

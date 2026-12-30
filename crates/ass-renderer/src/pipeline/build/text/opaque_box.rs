@@ -22,7 +22,7 @@ pub(super) struct BoxedRun<'a> {
     pub(super) shaped: &'a ShapedText,
     pub(super) border: &'a RunBorder,
     /// `\fscx` and `\fscy`, as fractions.
-    pub(super) font_scale: (f32, f32),
+    pub(super) font_scale: (f64, f64),
 }
 
 /// The room one glyph takes.
@@ -50,9 +50,8 @@ impl BoxedRun<'_> {
     /// least, so that they leave no gaps.
     fn box_shape(&self) -> DrawingShape {
         let (scale_x, scale_y) = self.font_scale;
-        let (scale_x, scale_y) = (f64::from(scale_x), f64::from(scale_y));
-        let grow_x = (f64::from(self.border.width.0) * scale_x).max(1.0);
-        let grow_y = (f64::from(self.border.width.1) * scale_y).max(1.0);
+        let grow_x = (self.border.width.0 * scale_x).max(1.0);
+        let grow_y = (self.border.width.1 * scale_y).max(1.0);
         let boxes = self.cells().into_iter().map(|cell| {
             let height = f64::from(cell.ascent + cell.descent) * scale_y;
             GlyphBox {

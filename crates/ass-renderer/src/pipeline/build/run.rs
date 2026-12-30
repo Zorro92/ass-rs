@@ -56,7 +56,7 @@ impl super::SoftwarePipeline {
             now_ms: times.elapsed_ms(time),
             duration_ms: times.duration_ms(),
             wrap_style: self.wrap_style,
-            play_res: (self.play_res_x as f32, self.play_res_y as f32),
+            play_res: (self.play_res_x.into(), self.play_res_y.into()),
             style: self.resolve_text_defaults(style).style_values(),
             named_style: &|name| {
                 let style = self.styles_map.get(name)?;

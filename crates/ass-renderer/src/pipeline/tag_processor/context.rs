@@ -6,17 +6,17 @@
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StyleValues {
     /// Font size
-    pub font_size: f32,
+    pub font_size: f64,
     /// Horizontal and vertical scale in percent
-    pub scale: (f32, f32),
+    pub scale: (f64, f64),
     /// Letter spacing
-    pub spacing: f32,
+    pub spacing: f64,
     /// Rotation in degrees
-    pub angle: f32,
+    pub angle: f64,
     /// Border width
-    pub border: f32,
+    pub border: f64,
     /// Shadow depth
-    pub shadow: f32,
+    pub shadow: f64,
     /// Primary, secondary, outline and shadow colour, with their opacity
     pub colors: [[u8; 4]; 4],
 }
@@ -45,7 +45,7 @@ pub struct TagContext<'a> {
     /// The script's `WrapStyle`
     pub wrap_style: u8,
     /// `PlayResX` and `PlayResY`: the clipping region until a tag sets it
-    pub play_res: (f32, f32),
+    pub play_res: (f64, f64),
     /// The style of the event
     pub style: StyleValues,
     /// The style with a name, which `\r` can ask for

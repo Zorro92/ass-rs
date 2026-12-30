@@ -33,7 +33,7 @@ impl Window {
         );
         let edge = be_blur::padding(run.edge_blur) as i32 + 1;
         let (shadow_x, shadow_y) = run.shadow.map_or((0.0, 0.0), |(_, x, y)| (x, y));
-        let along = |pixel: i32, size: i32, shadow: f32, blur: f32| {
+        let along = |pixel: i32, size: i32, shadow: f64, blur: f64| {
             let spread = (blur * 3.0).ceil() as i32 + edge;
             let shadow = (shadow.ceil() as i32).clamp(-size, size);
             let start = 0_i32.saturating_sub(pixel).saturating_sub(spread);

@@ -49,10 +49,10 @@ impl DrawingShape {
     /// Lay out `outline` (in drawing units) at `\p` level `level`, scaled by
     /// `scale` across and down and lowered by `pbo` drawing units.
     #[must_use]
-    pub fn new(outline: &DrawingOutline, level: u8, scale: (f64, f64), pbo: f32) -> Self {
+    pub fn new(outline: &DrawingOutline, level: u8, scale: (f64, f64), pbo: f64) -> Self {
         let unit = f64::from(level_unit(i32::from(level)));
         let (scale_x, scale_y) = (scale.0 * unit, scale.1 * unit);
-        let descent = (f64::from(pbo) * UNITS).trunc() / UNITS;
+        let descent = (pbo * UNITS).trunc() / UNITS;
         let ascent = (f64::from(outline.bounds.height()) - descent) * scale_y;
         let advance = f64::from(outline.bounds.width()) * scale_x;
         let mut shape = Self {

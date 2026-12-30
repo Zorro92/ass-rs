@@ -28,8 +28,8 @@ const STEP_SCALE: f64 = 32.0;
 /// libass (`quantize_blur`): the steps are an eighth of a pixel apart at first
 /// and widen as the difference between two blurs gets harder to see. Slowly
 /// animated blurs share their steps.
-pub(crate) fn blur_step(radius: f32) -> u32 {
-    let sigma = f64::from(radius.max(0.0)) * 2.0 / 256.0_f64.ln().sqrt();
+pub(crate) fn blur_step(radius: f64) -> u32 {
+    let sigma = radius.max(0.0) * 2.0 / 256.0_f64.ln().sqrt();
     ((sigma / STEP_SCALE).ln_1p() / PRECISION).round_ties_even() as u32
 }
 
@@ -41,7 +41,7 @@ fn step_variance(step: u32) -> f64 {
 
 /// `tile` softened by a `\blur` with the `radius` in screen pixels across and
 /// down, and grown by as much as the blur spreads.
-pub(crate) fn blur_tile((tile, x, y): Positioned, radius: (f32, f32)) -> Positioned {
+pub(crate) fn blur_tile((tile, x, y): Positioned, radius: (f64, f64)) -> Positioned {
     let steps = (blur_step(radius.0), blur_step(radius.1));
     if steps == (0, 0) {
         return (tile, x, y);

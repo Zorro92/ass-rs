@@ -71,7 +71,10 @@ fn drawing_mask(local: &Path, blur: f32) -> Option<Rc<Positioned>> {
     if let Some(mask) = DRAWING_MASKS.with(|cache| cache.borrow().get(&key).cloned()) {
         return Some(mask);
     }
-    let mask = Rc::new(blur_tile(CoverageTile::rasterize(local)?, (blur, blur)));
+    let mask = Rc::new(blur_tile(
+        CoverageTile::rasterize(local)?,
+        (blur.into(), blur.into()),
+    ));
     DRAWING_MASKS.with(|cache| {
         let mut map = cache.borrow_mut();
         if map.len() >= MAX_ENTRIES {

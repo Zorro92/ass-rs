@@ -17,7 +17,7 @@ use crate::pipeline::shaping::{BOLD, REGULAR};
 use crate::utils::{c_atof, c_atoi};
 
 /// The largest `\blur`.
-const MAX_BLUR: f32 = 100.0;
+const MAX_BLUR: f64 = 100.0;
 
 /// The tags read so far of an event.
 pub(crate) struct TagReader<'c> {
@@ -112,17 +112,17 @@ impl<'c> TagReader<'c> {
                 format.blur = format.blur.map(|blur| blur.min(MAX_BLUR));
             }
             "be" => {
-                let from = f64::from(format.blur_edges.unwrap_or(0.0));
+                let from = format.blur_edges.unwrap_or(0.0);
                 format.blur_edges = value.map(|value| {
                     let passes = step.between(from, c_atof(value));
-                    edge_blur::passes(passes as f32) as f32
+                    edge_blur::passes(passes).into()
                 });
             }
             "c" | "1c" | "2c" | "3c" | "4c" | "alpha" | "1a" | "2a" | "3a" | "4a" => {
                 tags.colors.apply(tag.name, step, &style.colors);
             }
             "p" => tags.drawing_mode = Some(drawing_level(value)),
-            "pbo" => tags.baseline_offset = Some(value.map_or(0.0, c_atof).trunc() as f32),
+            "pbo" => tags.baseline_offset = Some(value.map_or(0.0, c_atof).trunc()),
             "k" | "kf" | "K" | "ko" | "kt" => tags
                 .karaoke
                 .get_or_insert_with(KaraokeData::default)

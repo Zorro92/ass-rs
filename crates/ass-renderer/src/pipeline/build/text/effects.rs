@@ -39,14 +39,14 @@ impl super::super::SoftwarePipeline {
             // blur_radius_scale = 2/sqrt(ln 256).
             let scale = ctx.scales.layout;
             layer.effects.push(TextEffect::Blur {
-                radius_x: (f64::from(blur_radius) * scale.0) as f32,
-                radius_y: (f64::from(blur_radius) * scale.1) as f32,
+                radius_x: blur_radius * scale.0,
+                radius_y: blur_radius * scale.1,
             });
         }
         let edge_blur_passes = crate::pipeline::edge_blur::passes(edge_blur);
         if edge_blur_passes > 0 {
             layer.effects.push(TextEffect::EdgeBlur {
-                radius: edge_blur_passes as f32,
+                radius: edge_blur_passes.into(),
             });
         }
 
@@ -64,11 +64,8 @@ impl super::super::SoftwarePipeline {
                 x: rotation_x,
                 y: rotation_y,
                 z: rotation_z,
-                origin: Some((
-                    -f64::from(shadow_x) / ctx.scales.aspect,
-                    -f64::from(shadow_y),
-                )),
-                camera: (CAMERA_DISTANCE * ctx.scales.layout.1) as f32,
+                origin: Some((-shadow_x / ctx.scales.aspect, -shadow_y)),
+                camera: CAMERA_DISTANCE * ctx.scales.layout.1,
             });
         }
 
@@ -79,8 +76,8 @@ impl super::super::SoftwarePipeline {
             let scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
             let scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
             layer.effects.push(TextEffect::Shear {
-                x: shear_x * (scale_x / scale_y),
-                y: shear_y * (scale_y / scale_x),
+                x: shear_x * scale_x / scale_y,
+                y: shear_y * scale_y / scale_x,
             });
         }
 

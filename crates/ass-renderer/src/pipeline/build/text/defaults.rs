@@ -36,7 +36,7 @@ impl super::super::SoftwarePipeline {
             .unwrap_or([0, 0, 0, 128]);
 
         let (scale_x, scale_y) = style.map_or((100.0, 100.0), OwnedStyle::scale);
-        let length = |field: fn(&OwnedStyle) -> f32, without| style.map_or(without, field);
+        let length = |field: fn(&OwnedStyle) -> f64, without| style.map_or(without, field);
 
         TextDefaults {
             font_name: default_font_name,
@@ -64,7 +64,7 @@ impl super::super::SoftwarePipeline {
 
 impl TextDefaults<'_> {
     /// The style's ScaleX and ScaleY, in percent.
-    pub(super) fn scale(&self) -> (f32, f32) {
+    pub(super) fn scale(&self) -> (f64, f64) {
         (self.scale_x, self.scale_y)
     }
 

@@ -162,6 +162,24 @@ fn the_next_run_starts_at_the_same_64th_whatever_the_fscy() {
     assert_eq!((plain[1] * 64.0).fract(), 0.0);
 }
 
+/// At a size of 256, hinted letters are whole pixels wide, so at sizes such as
+/// 70.8 one in ten or so ends halfway between two 64ths and goes to the even
+/// one. The size has to be exact for that.
+#[test]
+fn half_a_64th_of_a_letters_width_goes_to_the_even_one() {
+    for size in ["70.8", "101.2", "40.4"] {
+        let scale: f64 = size.parse::<f64>().expect("size") / 256.0;
+        for letter in 'a'..='z' {
+            let width = |size: &str| {
+                let starts = run_starts(&format!(r"{{\an7\fs{size}}}{letter}{{\r}}H"));
+                starts[1] * 64.0
+            };
+            let expected = (width("256") * scale).round_ties_even();
+            assert_eq!(width(size), expected, "{letter} at {size}");
+        }
+    }
+}
+
 /// libass spaces every character, so a mark moves away from its letter.
 #[test]
 fn a_mark_is_spaced_like_a_letter() {

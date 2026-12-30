@@ -10,7 +10,7 @@ use crate::pipeline::{TextData, TextEffect};
 /// The widest blur that is drawn, in screen pixels. libass's `\blur100` only
 /// passes it when the picture is ten times larger than the script's, and needs
 /// gigabytes when it is hundreds of times larger.
-const MAX_BLUR: f32 = 1024.0;
+const MAX_BLUR: f64 = 1024.0;
 
 /// A straight RGBA colour.
 pub(super) type Colour = [u8; 4];
@@ -19,11 +19,11 @@ pub(super) type Colour = [u8; 4];
 /// distance of the camera.
 #[derive(Clone, Copy)]
 pub(super) struct Rotation {
-    pub(super) x: f32,
-    pub(super) y: f32,
-    pub(super) z: f32,
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) z: f64,
     pub(super) origin: Option<(f64, f64)>,
-    pub(super) camera: f32,
+    pub(super) camera: f64,
 }
 
 /// The effects of one [`TextData`], each at most once.
@@ -31,20 +31,20 @@ pub(super) struct RunEffects {
     pub(super) weight: u16,
     pub(super) italic: bool,
     /// `\blur` radius across and down in screen pixels, 0 without one.
-    pub(super) blur: (f32, f32),
+    pub(super) blur: (f64, f64),
     /// `\be` passes.
     pub(super) edge_blur: u32,
     /// Whether boxes take the place of the border.
     pub(super) boxed: bool,
     /// Border colour and its width along each axis.
-    pub(super) border: Option<(Colour, f32, f32)>,
+    pub(super) border: Option<(Colour, f64, f64)>,
     /// Shadow colour and offset.
-    pub(super) shadow: Option<(Colour, f32, f32)>,
+    pub(super) shadow: Option<(Colour, f64, f64)>,
     /// How much of the syllable is sung, and the colour of the rest.
     pub(super) karaoke: Option<(f32, Colour)>,
     pub(super) rotation: Option<Rotation>,
     /// `\fax` and `\fay`.
-    pub(super) shear: (f32, f32),
+    pub(super) shear: (f64, f64),
     pub(super) clip: Option<ClipRect>,
     pub(super) clip_shape: Option<Arc<ClipShape>>,
     /// How many pixels the run is moved down once it is clipped.

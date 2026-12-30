@@ -23,13 +23,13 @@ impl super::SoftwarePipeline {
     pub(super) fn drawing_shape(
         &mut self,
         run: &TextSegment,
-        style_scale: (f32, f32),
+        style_scale: (f64, f64),
         screen_scale: (f64, f64),
     ) -> Option<DrawingShape> {
         let tags = &run.tags;
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
         let outline = self.drawing_outline(&run.text);
-        let scale = |screen: f64, percent: f32| screen * (f64::from(percent) / 100.0);
+        let scale = |screen: f64, percent: f64| screen * (percent / 100.0);
         let mut shape = DrawingShape::new(
             &outline,
             level,
