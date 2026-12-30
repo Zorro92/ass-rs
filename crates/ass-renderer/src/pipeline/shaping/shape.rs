@@ -20,7 +20,7 @@ use super::shaped_run::{FaceHeight, ShapedRun};
 use super::shaped_texts::ShapeKey;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::text_flow::PieceFlow;
-use super::vertical::is_vertical_family;
+use super::vertical::{cut_turns, is_vertical_family, turns};
 use super::{GlyphSize, RunText, ShapeStyle, ShapedText, TextFlow};
 
 /// Shape text into glyphs
@@ -94,10 +94,16 @@ pub(super) fn shape_run(
     let piece = flow.and_then(TextFlow::piece);
     let is_apart = style.spaced && piece.is_none();
     let primary = LoadedFace::load(fonts, find_font(fonts, font_family, weight, italic)?)?;
-    let scripts = match flow {
+    let vertical = is_vertical_family(font_family);
+    let mut scripts = match flow {
         Some(flow) => script_runs_from(text, flow.script()),
         None => script_runs(text),
     };
+    let mut follows = piece.and_then(PieceFlow::follows);
+    if vertical {
+        scripts = cut_turns(scripts, text);
+        follows = follows.filter(|&before| text.starts_with(|ch| turns(ch) == turns(before)));
+    }
     let runs = {
         let face = primary.ttf()?;
         let starts_script = |start| scripts.iter().skip(1).any(|run| run.range.start == start);
@@ -111,7 +117,7 @@ pub(super) fn shape_run(
         };
         face_runs(
             text,
-            piece.and_then(PieceFlow::follows),
+            follows,
             |start| is_apart || starts_script(start),
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
@@ -129,7 +135,6 @@ pub(super) fn shape_run(
         .map(|face| SizedFace::new(fonts, face, size, style))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let vertical = is_vertical_family(font_family);
     let with = RunFeatures {
         features: style.features(vertical, is_apart),
         vertical,
