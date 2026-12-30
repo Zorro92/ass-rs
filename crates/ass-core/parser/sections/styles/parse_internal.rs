@@ -3,7 +3,7 @@
 //! Implements [`StylesParser::parse_style_line_internal`], which records issues
 //! on the parser while materializing a [`Style`] during a full-section parse.
 
-use super::fields::{read_style, DEFAULT_FORMAT};
+use super::fields::read_style;
 use super::StylesParser;
 use crate::parser::{
     ast::Style,
@@ -20,7 +20,7 @@ impl<'a> StylesParser<'a> {
         line: &'a str,
         line_start: &PositionTracker<'a>,
     ) -> Option<Style<'a>> {
-        let format = self.format.as_deref().unwrap_or(&DEFAULT_FORMAT);
+        let format = self.format.as_deref().unwrap_or(self.default_format);
         let span = line_start.span_for(self.tracker.current_line().len());
         let read = read_style(line, format, span);
 

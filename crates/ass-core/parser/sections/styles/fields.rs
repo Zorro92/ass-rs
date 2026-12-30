@@ -30,6 +30,28 @@ pub(super) const DEFAULT_FORMAT: [&str; 23] = [
     "Encoding",
 ];
 
+/// The fields of a style in a `[V4 Styles]` section that doesn't name them.
+pub(super) const DEFAULT_V4_FORMAT: [&str; 18] = [
+    "Name",
+    "Fontname",
+    "Fontsize",
+    "PrimaryColour",
+    "SecondaryColour",
+    "TertiaryColour",
+    "BackColour",
+    "Bold",
+    "Italic",
+    "BorderStyle",
+    "Outline",
+    "Shadow",
+    "Alignment",
+    "MarginL",
+    "MarginR",
+    "MarginV",
+    "AlphaLevel",
+    "Encoding",
+];
+
 /// A style as read from its line.
 pub(super) struct StyleLine<'a> {
     /// The style. The fields that the line doesn't have are empty.

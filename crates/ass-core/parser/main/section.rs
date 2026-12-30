@@ -56,6 +56,9 @@ impl<'a> Parser<'a> {
                 SectionType::Fonts => self.resumable = None,
                 _ => self.resumable = Some(section_type),
             }
+            if section_type == SectionType::Styles {
+                self.v4_styles = name.trim().eq_ignore_ascii_case("V4 Styles");
+            }
             return self.parse_content(section_type);
         }
 
@@ -112,6 +115,7 @@ impl<'a> Parser<'a> {
                         let line = u32::try_from(line).unwrap_or(u32::MAX);
                         StylesParser::with_format(source, format, position, line)
                     }
+                    None if self.v4_styles => StylesParser::new_v4(source, position, line),
                     None => StylesParser::new(source, position, line),
                 };
                 let (section, format, issues, final_position, final_line) =

@@ -3,7 +3,7 @@
 //! Hosts the parser constructors, the top-level [`StylesParser::parse`] driver,
 //! and the whitespace/section scanning helpers used while iterating lines.
 
-use super::fields::DEFAULT_FORMAT;
+use super::fields::{DEFAULT_FORMAT, DEFAULT_V4_FORMAT};
 use super::StylesParser;
 use crate::parser::{
     ast::Section, position_tracker::PositionTracker, sections::SectionParseResult, ParseResult,
@@ -30,6 +30,17 @@ impl<'a> StylesParser<'a> {
             ),
             issues: Vec::new(),
             format: None,
+            default_format: &DEFAULT_FORMAT,
+        }
+    }
+
+    /// Create a parser for a `[V4 Styles]` section, whose fields are those of
+    /// old scripts until a line names them.
+    #[must_use]
+    pub fn new_v4(source: &'a str, start_position: usize, start_line: usize) -> Self {
+        Self {
+            default_format: &DEFAULT_V4_FORMAT,
+            ..Self::new(source, start_position, start_line)
         }
     }
 
@@ -45,6 +56,7 @@ impl<'a> StylesParser<'a> {
             tracker: PositionTracker::new_at(source, start_position, start_line, 1),
             issues: Vec::new(),
             format: Some(format.to_vec()),
+            default_format: &DEFAULT_FORMAT,
         }
     }
 
@@ -96,7 +108,7 @@ impl<'a> StylesParser<'a> {
 
         // If no explicit format was provided but styles were parsed, use default format
         let format_to_return = if self.format.is_none() && !styles.is_empty() {
-            Some(DEFAULT_FORMAT.to_vec())
+            Some(self.default_format.to_vec())
         } else {
             self.format
         };

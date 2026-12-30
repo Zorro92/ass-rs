@@ -1,6 +1,7 @@
 //! Tests for parser construction and basic section parsing.
 
 use super::*;
+use crate::parser::ast::{Section, Style};
 
 fn create_test_script(content: &str) -> String {
     format!("[Script Info]\nTitle: Test\n\n{content}")
@@ -137,4 +138,30 @@ fn parser_skip_comments() {
     let parser = Parser::new(content);
     let script = parser.parse();
     assert_ne!(script.sections().len(), 0);
+}
+
+fn first_style(content: &str) -> Style<'_> {
+    let script = Parser::new(content).parse();
+    let styles = script.sections().iter().find_map(|section| match section {
+        Section::Styles(styles) => styles.first().cloned(),
+        _ => None,
+    });
+    styles.expect("style")
+}
+
+/// The fields of old scripts are in another order, which counts for as long as
+/// no line names them.
+#[test]
+fn v4_styles_have_their_own_default_fields() {
+    let line = "Style: Old,Arial,24,1,2,3,4,-1,0,1,2,3,5,10,20,30,&H40,204\n";
+    let content = format!("[v4 styles]\n{line}");
+    let style = first_style(&content);
+    assert_eq!((style.border_style, style.alignment), ("1", "5"));
+    assert_eq!((style.alpha_level, style.encoding), (Some("&H40"), "204"));
+
+    let content = format!("[V4 Styles]\n[V4+ Styles]\n{line}");
+    let style = first_style(&content);
+    assert_eq!((style.underline, style.scale_x), ("1", "3"));
+    let content = format!("[V4 Styles]\nFormat: Name, Alignment\n{line}");
+    assert_eq!(first_style(&content).alignment, "Arial");
 }

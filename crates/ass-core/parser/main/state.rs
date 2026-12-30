@@ -34,6 +34,8 @@ pub(in crate::parser) struct Parser<'a> {
     pub(super) styles_format: Option<Vec<&'a str>>,
     /// Format fields for `[Events\]` section
     pub(super) events_format: Option<Vec<&'a str>>,
+    /// Whether the last styles section is a `[V4 Styles]` one
+    pub(super) v4_styles: bool,
     /// The section that lines after an unknown header belong to
     pub(super) resumable: Option<SectionType>,
     /// Extension registry for custom tag handlers and section processors
@@ -53,6 +55,7 @@ impl<'a> Parser<'a> {
             issues: Vec::new(),
             styles_format: None,
             events_format: None,
+            v4_styles: false,
             resumable: None,
             #[cfg(feature = "plugins")]
             registry: None,
@@ -74,6 +77,7 @@ impl<'a> Parser<'a> {
             issues: Vec::new(),
             styles_format: None,
             events_format: None,
+            v4_styles: false,
             resumable: None,
             registry,
         }
