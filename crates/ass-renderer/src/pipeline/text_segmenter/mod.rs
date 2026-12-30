@@ -9,7 +9,7 @@ use alloc::{string::String, vec::Vec};
 use std::{string::String, vec::Vec};
 
 use super::shaping::TextFlow;
-use super::tag_processor::{KaraokeData, ProcessedTags, TagContext, TagReader};
+use super::tag_processor::{ProcessedTags, TagContext, TagReader};
 use super::TextPart;
 
 /// The place of a run in the text of its event, or that of a piece of a run where
@@ -56,11 +56,9 @@ impl TextSegment {
     }
 
     /// Drop the first `len` bytes of the text. As in libass, the rest is a run
-    /// of its own, which the karaoke syllable of the start does not include
-    /// and a fade does that started in the part dropped.
+    /// of its own, which a fade includes that started in the part dropped.
     pub(crate) fn cut_start(&mut self, len: usize) {
         self.drop_start(len);
-        self.tags.karaoke = self.tags.karaoke.map(KaraokeData::followed);
         if let Some((at, fade)) = self.later_fade.take() {
             if at <= len {
                 self.tags.fade = Some(fade);
@@ -267,7 +265,7 @@ mod tests {
     use super::{segment_text_with_tags, TagContext, TextSegment};
 
     fn run(text: &str, later_fade: Option<(usize, i32)>) -> TextSegment {
-        let segments = segment_text_with_tags(r"{\k50}a", &TagContext::default(), false);
+        let segments = segment_text_with_tags("a", &TagContext::default(), false);
         TextSegment {
             text: text.into(),
             later_fade,
@@ -275,22 +273,17 @@ mod tests {
         }
     }
 
-    /// The text of a part, how far it is faded, where a fade starts in it and
-    /// whether it belongs to the karaoke syllable of the run.
-    fn state(part: &TextSegment) -> (&str, Option<i32>, Option<(usize, i32)>, bool) {
-        let karaoke = part
-            .tags
-            .karaoke
-            .is_some_and(|karaoke| karaoke.duration_ms > 0);
-        (&part.text, part.tags.fade, part.later_fade, karaoke)
+    /// The text of a part, how far it is faded and where a fade starts in it.
+    fn state(part: &TextSegment) -> (&str, Option<i32>, Option<(usize, i32)>) {
+        (&part.text, part.tags.fade, part.later_fade)
     }
 
     #[test]
     fn a_run_goes_on_after_a_cut_in_its_line() {
         let mut start = run("abcd", None);
         let end = start.split_off(3);
-        assert_eq!(state(&start), ("abc", None, None, true));
-        assert_eq!(state(&end), ("d", None, None, true));
+        assert_eq!(state(&start), ("abc", None, None));
+        assert_eq!(state(&end), ("d", None, None));
     }
 
     #[test]
@@ -313,9 +306,9 @@ mod tests {
             (start, end)
         };
         let (start, end) = parts(1);
-        assert_eq!(state(&start), ("a\nb", None, Some((1, 9)), true));
-        assert_eq!(state(&end), ("cd", Some(9), None, false));
+        assert_eq!(state(&start), ("a\nb", None, Some((1, 9))));
+        assert_eq!(state(&end), ("cd", Some(9), None));
         let (_, end) = parts(4);
-        assert_eq!(state(&end), ("cd", None, Some((1, 9)), false));
+        assert_eq!(state(&end), ("cd", None, Some((1, 9))));
     }
 }

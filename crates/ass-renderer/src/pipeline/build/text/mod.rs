@@ -46,7 +46,7 @@ use colors::{resolve_run_colors, split_into_logical_lines};
 use directed_lines::DirectedLines;
 use directions::{cut_directions, in_text_order, place_runs, Climb, AUTOMATIC};
 use event_room::event_room;
-use karaoke::karaoke_effect;
+use karaoke::{karaoke_effect, KaraokeTags};
 use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
 use position::{align_lines, baselines, EventBox, EventPlace};
@@ -118,7 +118,8 @@ impl super::SoftwarePipeline {
 
         segments.retain(|segment| !segment.text.is_empty());
 
-        let mut segments = join_runs(segments, style, &reset_styles, &defaults);
+        let mut karaoke = KaraokeTags::default();
+        let mut segments = join_runs(segments, style, &reset_styles, &defaults, &mut karaoke);
         if is_flowing {
             segments = cut_directions(segments);
             self.add_faces(&segments, &defaults, &scales)?;
@@ -138,6 +139,7 @@ impl super::SoftwarePipeline {
         let directed = is_flowing.then(|| DirectedLines::new(&segments));
         let mut logical_lines = split_into_logical_lines(segments);
         logical_lines.iter_mut().for_each(trim_spaces);
+        karaoke.time(&mut logical_lines);
         if let Some(directed) = directed {
             for (number, line) in logical_lines.iter_mut().enumerate() {
                 directed.order(number, line);

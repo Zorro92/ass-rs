@@ -125,6 +125,28 @@ fn a_line_break_ends_a_syllable() {
     assert!(is_sung_from(&format!(r"{{\k100}}{long}"), 100), "wrapped");
 }
 
+/// Tags that give a syllable no time belong to it only on its line.
+#[test]
+fn text_on_a_new_line_starts_when_the_tags_before_it_say() {
+    for (text, start) in [
+        (r"{\k50}ab\N{\k30\k0}cd", 80),
+        (r"{\k50}ab\N{\kt200}cd", 200),
+        (r"{\k50}ab\N {\k30\k0}cd{\k10}", 80),
+        (r"{\k50}ab\N{\k30\k0} cd{\k10}", 80),
+        (r"{\k50}ab{\k30\k0}\Ncd", 80),
+        (r"{\k50}ab\N{\k30\k0}c{\k20\k0}d{\k10}ef", 100),
+    ] {
+        assert!(is_sung_from(text, start), "{text}");
+    }
+}
+
+/// libass counts such a wait after the first syllable.
+#[test]
+fn a_wait_before_the_first_syllable_comes_after_it() {
+    assert!(is_sung_from(r"ab{\kt100}cd{\k50}ef{\k10}gh", 100));
+    assert!(is_sung_from(r"{\kt100}ab{\k50}cd{\k10}ef", 50));
+}
+
 #[test]
 fn a_leading_space_takes_the_syllable_with_it() {
     assert!(is_sung_from(r"{\k100} ab", 100));
