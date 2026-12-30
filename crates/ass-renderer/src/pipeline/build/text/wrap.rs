@@ -102,8 +102,8 @@ impl super::super::SoftwarePipeline {
         &mut self,
         runs: &mut [TextSegment],
         defaults: &TextDefaults,
-        screen_scale: (f32, f32),
-        max_width: f32,
+        screen_scale: (f64, f64),
+        max_width: f64,
         balance: bool,
     ) -> Result<(), RenderError> {
         let mut row = Row::default();

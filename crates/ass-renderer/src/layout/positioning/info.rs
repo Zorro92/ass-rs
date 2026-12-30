@@ -43,14 +43,14 @@ impl PositionInfo {
         // Check for explicit positioning
         let (render_x, render_y, explicit) = if let Some((pos_x, pos_y)) = tags.position {
             // Explicit \pos tag
-            let render_x = pos_x - Self::get_alignment_offset_x(alignment, bbox);
-            let render_y = pos_y - Self::get_alignment_offset_y(alignment, bbox);
+            let render_x = pos_x as f32 - Self::get_alignment_offset_x(alignment, bbox);
+            let render_y = pos_y as f32 - Self::get_alignment_offset_y(alignment, bbox);
             (render_x, render_y, true)
         } else if let Some((x1, y1, _x2, _y2, _t1, _t2)) = tags.movement {
             // \move tag (simplified - should interpolate based on time)
             // For now just use start position
-            let render_x = x1 - Self::get_alignment_offset_x(alignment, bbox);
-            let render_y = y1 - Self::get_alignment_offset_y(alignment, bbox);
+            let render_x = x1 as f32 - Self::get_alignment_offset_x(alignment, bbox);
+            let render_y = y1 as f32 - Self::get_alignment_offset_y(alignment, bbox);
             (render_x, render_y, true)
         } else {
             // Use alignment-based positioning
@@ -60,7 +60,7 @@ impl PositionInfo {
         // Calculate rotation origin
         let (origin_x, origin_y) = if let Some((org_x, org_y)) = tags.origin {
             // Explicit \org tag
-            (org_x, org_y)
+            (org_x as f32, org_y as f32)
         } else {
             // Default to anchor point (libass behavior)
             (anchor_x + bbox.width / 2.0, anchor_y + bbox.height / 2.0)
@@ -163,7 +163,7 @@ impl PositionInfo {
             // Calculate interpolation factor
             let factor = if t2 > t1 {
                 let (start, end) = (f64::from(t1), f64::from(t2));
-                ((event_time - start) / (end - start)).clamp(0.0, 1.0) as f32
+                ((event_time - start) / (end - start)).clamp(0.0, 1.0)
             } else {
                 1.0 // Instant movement
             };
@@ -179,8 +179,8 @@ impl PositionInfo {
                 .as_ref()
                 .and_then(AlignmentTag::numpad)
                 .unwrap_or(config.default_alignment);
-            pos.render_x = current_x - Self::get_alignment_offset_x(alignment, bbox);
-            pos.render_y = current_y - Self::get_alignment_offset_y(alignment, bbox);
+            pos.render_x = current_x as f32 - Self::get_alignment_offset_x(alignment, bbox);
+            pos.render_y = current_y as f32 - Self::get_alignment_offset_y(alignment, bbox);
             pos.explicit_position = true;
         }
 

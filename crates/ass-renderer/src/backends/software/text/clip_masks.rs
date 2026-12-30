@@ -72,7 +72,7 @@ mod tests {
     use crate::pipeline::outline::SourceOutline;
 
     /// A clip to a square of 8 units, drawn `scale` pixels to a unit.
-    fn square(outline: &Arc<SourceOutline>, scale: f32) -> ClipShape {
+    fn square(outline: &Arc<SourceOutline>, scale: f64) -> ClipShape {
         ClipShape::new(Some(outline), 1, (scale, scale), false)
     }
 

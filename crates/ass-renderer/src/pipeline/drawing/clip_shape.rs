@@ -27,14 +27,14 @@ impl ClipShape {
     pub fn new(
         outline: Option<&Arc<SourceOutline>>,
         level: i32,
-        screen_scale: (f32, f32),
+        screen_scale: (f64, f64),
         inverse: bool,
     ) -> Self {
         let unit = f64::from(level_unit(level)) / UNITS;
         let (width, height) = screen_scale;
         Self {
             outline: outline.filter(|_| unit > 0.0).cloned(),
-            scale: (f64::from(width) * unit, f64::from(height) * unit),
+            scale: (width * unit, height * unit),
             inverse,
         }
     }

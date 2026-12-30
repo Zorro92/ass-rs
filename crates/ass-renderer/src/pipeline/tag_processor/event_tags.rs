@@ -38,16 +38,16 @@ impl TagReader<'_> {
 }
 
 /// The two numbers of a `\pos` or an `\org`.
-fn point(args: &[&str]) -> Option<(f32, f32)> {
+fn point(args: &[&str]) -> Option<(f64, f64)> {
     match args {
-        [x, y] => Some((c_atof(x) as f32, c_atof(y) as f32)),
+        [x, y] => Some((c_atof(x), c_atof(y))),
         _ => None,
     }
 }
 
 /// The two places of a `\move` and its times in milliseconds, which are 0 for
 /// the whole event.
-fn movement(args: &[&str]) -> Option<(f32, f32, f32, f32, i32, i32)> {
+fn movement(args: &[&str]) -> Option<(f64, f64, f64, f64, i32, i32)> {
     let (places, times) = args.split_at_checked(4)?;
     let (start, end) = match times {
         [] => (0, 0),
@@ -56,7 +56,7 @@ fn movement(args: &[&str]) -> Option<(f32, f32, f32, f32, i32, i32)> {
     };
     let (start, end) = (start.min(end), start.max(end));
     let (start, end) = if end <= 0 { (0, 0) } else { (start, end) };
-    let place = |index: usize| c_atof(places[index]) as f32;
+    let place = |index: usize| c_atof(places[index]);
     Some((place(0), place(1), place(2), place(3), start, end))
 }
 

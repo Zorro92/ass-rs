@@ -29,24 +29,4 @@ impl Margins {
             vertical: pick(event.margin_v, style.map(|s| &s.margin_v)),
         }
     }
-
-    /// Horizontal anchor in script pixels for a numpad alignment. libass
-    /// lays a line out in the band between the left and right margins: left
-    /// columns start at the left margin, right columns end at the right one,
-    /// and centre columns are centred in the band.
-    pub(super) fn anchor_x(self, alignment: u8, play_res_x: f32) -> f32 {
-        let left = self.left as f32;
-        let right = play_res_x - self.right as f32;
-        match alignment {
-            1 | 4 | 7 => left,
-            3 | 6 | 9 => right,
-            _ => (left + right) / 2.0,
-        }
-    }
-
-    /// Width of the band between the margins in script pixels, which libass
-    /// wraps lines to.
-    pub(super) fn band_width(self, play_res_x: f32) -> f32 {
-        play_res_x - self.left as f32 - self.right as f32
-    }
 }

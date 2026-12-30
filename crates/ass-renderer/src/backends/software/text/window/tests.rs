@@ -52,7 +52,7 @@ fn wheel() -> PlacedOutline {
 
 /// The masks of the wheel at `(x, y)` in a `frame`-sized picture, and the pixel
 /// they are placed from.
-fn masks((x, y): (f32, f32), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
+fn masks((x, y): (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
     let run = effects();
     let shaped = ShapedText {
         glyphs: Vec::new(),
@@ -93,7 +93,7 @@ fn shown(mask: Option<&Positioned>, pixel: (i32, i32)) -> Vec<u8> {
 #[test]
 fn a_cut_mask_shows_what_the_whole_one_does() {
     for (x, y) in [(-20, -30), (-355, -385), (40, 25), (-770, -300), (60, -790)] {
-        let place = (x as f32, y as f32);
+        let place = (f64::from(x), f64::from(y));
         let (cut, pixel) = masks(place, FRAME);
         let (whole, _) = masks(place, (4000, 4000));
         assert!(cut.cut.is_some() && whole.cut.is_none());

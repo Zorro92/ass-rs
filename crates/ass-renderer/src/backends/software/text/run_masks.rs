@@ -239,7 +239,7 @@ fn composed<'a>(
 /// A shadow offset in whole pixels and the 64ths of a pixel left over, to the
 /// nearest eighth of a pixel as in libass.
 fn shadow_offset(offset: f32) -> (i32, u8) {
-    let eighths = ((offset * 64.0).round() as i32).saturating_add(3) >> 3;
+    let eighths = ((offset * 64.0).round_ties_even() as i32).saturating_add(3) >> 3;
     (eighths >> 3, (eighths & 7) as u8 * 8)
 }
 

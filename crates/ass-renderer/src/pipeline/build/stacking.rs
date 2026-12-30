@@ -12,7 +12,7 @@ use crate::collision::{BoundingBox, CollisionResolver, PositionedEvent};
 use crate::renderer::RenderContext;
 
 /// The frame and script sizes that places hold for.
-type Sizes = (u32, u32, f32, f32);
+type Sizes = (u32, u32, u32, u32);
 
 /// Keeps events clear of each other, each in the same place for as long as
 /// it is shown.
@@ -26,7 +26,7 @@ pub(super) struct Stacking {
 
 impl Stacking {
     /// Forget every place when the frame or the script changes its size.
-    pub(super) fn set_sizes(&mut self, context: &RenderContext, play_res: (f32, f32)) {
+    pub(super) fn set_sizes(&mut self, context: &RenderContext, play_res: (u32, u32)) {
         let sizes = (context.width(), context.height(), play_res.0, play_res.1);
         if self.sizes != sizes {
             self.sizes = sizes;

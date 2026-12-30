@@ -12,12 +12,12 @@ use std::{string::String, vec::Vec};
 #[derive(Debug, Clone, Default)]
 pub struct ProcessedTags {
     /// Position override (x, y)
-    pub position: Option<(f32, f32)>,
+    pub position: Option<(f64, f64)>,
     /// Move command (x1, y1, x2, y2, t1, t2), its times in milliseconds after
     /// the start of the event, both 0 for the whole event
-    pub movement: Option<(f32, f32, f32, f32, i32, i32)>,
+    pub movement: Option<(f64, f64, f64, f64, i32, i32)>,
     /// Origin point for rotation (x, y)
-    pub origin: Option<(f32, f32)>,
+    pub origin: Option<(f64, f64)>,
     /// Color overrides (primary, secondary, outline, shadow)
     pub colors: ColorOverrides,
     /// Font overrides

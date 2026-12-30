@@ -9,11 +9,13 @@ use std::{boxed::Box, string::ToString, vec::Vec};
 use ass_core::parser::Event;
 use smallvec::SmallVec;
 
-use super::{margins::Margins, OwnedStyle};
+use super::{
+    margins::Margins, position::script_position, scale::Scales, transition::Transition, OwnedStyle,
+};
 use crate::collision::BoundingBox;
 use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
 use crate::renderer::RenderContext;
-use crate::utils::{EventTimes, FrameTime, RenderError};
+use crate::utils::{to_64ths, EventTimes, FrameTime, RenderError};
 
 mod border;
 mod clip;
@@ -36,17 +38,20 @@ mod trim;
 mod types;
 mod wrap;
 
+use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
+use event_room::event_room;
 use italic_end::mark_italic_ends;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
+use position::{align_lines, EventBox, EventPlace};
 use reset_style::segment_style;
-use rotation_origin::{set_rotation_centre, EventBox};
+use rotation_origin::set_rotation_centre;
 use run_font::RunFont;
-use shadow_box::drop_shadow;
+use shadow_box::{drop_shadow, ShadowBox};
 use style_runs::join_runs;
-use trim::{has_visible_text, trim_spaces};
+use trim::trim_spaces;
 use types::RunCtx;
 
 /// An event laid out where its tags and margins put it.
@@ -81,21 +86,13 @@ impl super::SoftwarePipeline {
         // Every segment carries the tags that belong to the whole event.
         let event_tags = &segments[0].tags;
         let event_alignment = self.event_alignment(event_tags, &defaults);
-        let org = event_tags.origin.map(|(x, y)| (x * scale.0, y * scale.1));
+        let org = event_tags.origin;
         // libass keeps the style of the last `\r` as the event's own.
         let end = &segments[segments.len() - 1];
         let end_style = segment_style(end, &reset_styles, style);
         let margins = Margins::resolve(event, end_style);
-        let shadow_box = self.shadow_box(&end.tags, end_style, &defaults, context);
-        let anchor = self.calculate_position_from_tags(
-            event_tags,
-            event,
-            scale,
-            time,
-            event_alignment,
-            margins,
-        );
-        let pos_anchor = event_tags.is_positioned().then_some(anchor);
+        let shadow_box = ShadowBox::of_event(&end.tags, end_style, &defaults, &scales);
+        let position = script_position(event_tags, event, time);
         let is_pinned = event_tags.is_pinned();
 
         let transition = self.event_transition(event, time, context);
@@ -119,27 +116,41 @@ impl super::SoftwarePipeline {
         let mut segments = join_runs(segments, style, &reset_styles, &defaults);
         mark_italic_ends(&mut segments, &defaults);
 
+        // The room between the margins.
+        let right = scales.play_res.0 - f64::from(margins.right);
+        let room = scales.column(right) - scales.column(margins.left.into());
         if event_wrap_style != 2 {
-            let available = (margins.band_width(self.play_res_x) * scale.0).max(1.0);
-            self.wrap_lines(
-                &mut segments,
-                &defaults,
-                scale,
-                available,
-                event_wrap_style != 1,
-            )?;
+            let balance = event_wrap_style != 1;
+            self.wrap_lines(&mut segments, &defaults, scale, room, balance)?;
         }
 
         let mut logical_lines = split_into_logical_lines(segments);
         logical_lines.iter_mut().for_each(trim_spaces);
 
-        let measures: Vec<LineMeasure> = logical_lines
+        let mut measures: Vec<LineMeasure> = logical_lines
             .iter()
             .map(|line| self.measure_line(line, &defaults, scale))
             .collect();
-        let block_height: f32 = measures.iter().map(|m| m.ascent + m.descent).sum();
-        let block_width = measures.iter().map(|m| m.width).fold(0.0, f32::max);
+        // The lines of a banner are lined up with the widest one.
+        let room = match transition {
+            Some(Transition::Banner { .. }) => {
+                let widths = measures.iter().map(|line| f64::from(line.width));
+                widths.fold(0.0, f64::max)
+            }
+            _ => room,
+        };
+        align_lines(&mut measures, room, event_alignment);
 
+        let place = EventPlace {
+            alignment: event_alignment,
+            position,
+            margins,
+            transition,
+            scales: &scales,
+        };
+        let event_box = EventBox::around(&measures);
+        let origin = place.origin(&event_box);
+        let room = event_room(&logical_lines, &defaults, &scales, &event_box, origin);
         let run_ctx = RunCtx {
             context,
             scales,
@@ -147,25 +158,16 @@ impl super::SoftwarePipeline {
             clip,
             clip_shape,
         };
-        let size = (block_width, block_height);
-        let block = self.place_block(size, anchor, event_alignment, &run_ctx);
-        let room = self.event_room(&logical_lines, &defaults, context, &block);
 
-        let start = pos_anchor
-            .is_none()
-            .then_some(margins.left as f32 * scale.0);
-        let mut line_top = measures
-            .first()
-            .map_or(block.top, |line| block.first_line_top(line.ascent));
-        let mut event_box = EventBox::new(line_top, block_height);
+        let mut line_top = event_box.top;
         for (line_segments, measure) in logical_lines.into_iter().zip(measures) {
-            let baseline = line_top + measure.ascent;
-            line_top += measure.ascent + measure.descent;
-            if !has_visible_text(&line_segments) {
+            let below_first = to_64ths(line_top + f64::from(measure.ascent));
+            let baseline = to_64ths(origin.1) + below_first;
+            line_top += measure.height();
+            if measure.is_blank {
                 continue;
             }
-            let line_left = block.line_left(measure.width, event_alignment, start);
-            let mut pen_x = line_left;
+            let mut pen_x = measure.start;
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
                 let line_text = &segment.text;
@@ -189,7 +191,7 @@ impl super::SoftwarePipeline {
                 // The next run on the line starts where this one ends, even
                 // when this one has no width or height to be drawn with.
                 let run_x = pen_x;
-                pen_x += run_width;
+                pen_x += f64::from(run_width);
                 if font_scale_x == 0.0 || font_scale_y == 0.0 {
                     continue;
                 }
@@ -209,8 +211,8 @@ impl super::SoftwarePipeline {
                     font_family: font.family.to_string(),
                     font_size,
                     color: colors.fill,
-                    x: run_x,
-                    y: baseline - shaped.baseline,
+                    x: origin.0 + run_x,
+                    y: baseline - f64::from(shaped.baseline),
                     shift: 0,
                     pixel_aspect: scales.aspect,
                     effects: SmallVec::new(),
@@ -225,7 +227,7 @@ impl super::SoftwarePipeline {
 
                 // Add effects (formatting, outline/shadow/blur, rotation, shear,
                 // scale, clip).
-                let border = self.run_border(
+                let border = RunBorder::resolve(
                     &tags,
                     segment_style,
                     &defaults,
@@ -247,15 +249,16 @@ impl super::SoftwarePipeline {
 
                 all_layers.push(IntermediateLayer::Text(layer));
             }
-            event_box.include(line_left, pen_x);
         }
 
-        if let Some(centre) = org
-            .or(pos_anchor.filter(|_| transition.is_none()))
-            .or_else(|| event_box.alignment_point(event_alignment))
-        {
-            set_rotation_centre(&mut all_layers, centre);
-        }
+        let centre = match org {
+            Some((x, y)) => (scales.column(x), scales.row(y)),
+            None => {
+                let (x, y) = event_box.point(event_alignment);
+                (origin.0 + x, origin.1 + y)
+            }
+        };
+        set_rotation_centre(&mut all_layers, centre, origin);
         if let Some(shadow_box) = shadow_box {
             all_layers.iter_mut().for_each(drop_shadow);
             let layer = room.and_then(|room| shadow_box.layer(&room, context));

@@ -1,127 +1,201 @@
-//! Where an event's lines go: they form one block, which its alignment, its
-//! place or the margins, and its transition effect put on the screen.
+//! Where an event's lines go: they are lined up with each other in the room
+//! between the margins, and the box around them is then put at the event's
+//! place, at the margins, or where its transition effect has it. As in libass,
+//! the lines keep whole 64ths of a pixel between them.
 
-use super::super::transition::Transition;
-use super::types::RunCtx;
+use super::super::{margins::Margins, scale::Scales, transition::Transition};
+use super::line_measure::LineMeasure;
 use crate::utils::to_64ths;
 
-/// The room that an event's lines take up together, in square pixels.
-pub(super) struct Block {
-    pub(super) left: f32,
-    pub(super) top: f32,
-    /// The width of the widest line.
-    pub(super) width: f32,
-    /// The height of all lines.
-    pub(super) height: f32,
+/// The box around an event's lines in square pixels, from the point that the
+/// event is laid out from: the left margin on the baseline of the first line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct EventBox {
+    pub(super) left: f64,
+    pub(super) right: f64,
+    pub(super) top: f64,
+    pub(super) bottom: f64,
 }
 
-impl Block {
-    /// Where a line of `width` starts in the block, lined up by numpad
-    /// `alignment`: whole 64ths of a pixel from `start`, which is the left
-    /// margin, or the block itself if it is not placed by its margins.
-    pub(super) fn line_left(&self, width: f32, alignment: u8, start: Option<f32>) -> f32 {
-        let justify = match alignment % 3 {
-            1 => 0.0,
-            2 => 0.5,
-            _ => 1.0,
-        };
-        let start = start.unwrap_or(self.left);
-        start + to_64ths(self.left - start + justify * (self.width - width))
-    }
-
-    /// The top of the first line, which is `ascent` high above its baseline.
-    /// The baseline is at a whole 64th of a pixel.
-    pub(super) fn first_line_top(&self, ascent: f32) -> f32 {
-        to_64ths(self.top + ascent) - ascent
-    }
-}
-
-impl super::super::SoftwarePipeline {
-    /// Place a block of `size` with the point that numpad `alignment` names on
-    /// `anchor`, the `\pos`/`\move` point or one on the margins. A `Banner` or
-    /// `Scroll` effect moves the block on its axis instead, as libass does: a
-    /// banner puts its left edge at `PlayResX - shift` (or its right edge at
-    /// `shift`), a scroll its top at `bottom - shift` (or its bottom at
-    /// `top + shift`).
-    pub(super) fn place_block(
-        &self,
-        (width, height): (f32, f32),
-        anchor: (f32, f32),
-        alignment: u8,
-        ctx: &RunCtx,
-    ) -> Block {
-        let (mut left, mut top) =
-            self.apply_alignment_offset(anchor.0, anchor.1, width, height, alignment);
-        let (scale_x, scale_y) = ctx.scales.square;
-        match ctx.transition {
-            Some(Transition::Banner {
-                left_to_right,
-                shift,
-            }) => {
-                left = if left_to_right {
-                    shift * scale_x - width
-                } else {
-                    (self.play_res_x - shift) * scale_x
-                };
-            }
-            Some(Transition::Scroll {
-                down,
-                top: band_top,
-                bottom: band_bottom,
-                shift,
-            }) => {
-                top = if down {
-                    (band_top + shift) * scale_y - height
-                } else {
-                    (band_bottom - shift) * scale_y
-                };
-            }
-            None => {}
-        }
-        Block {
+impl EventBox {
+    /// The box of `lines`, as high as all of them and as wide as those with
+    /// something on them.
+    pub(super) fn around(lines: &[LineMeasure]) -> Self {
+        let sides = |line: &LineMeasure| (line.start, line.start + f64::from(line.width));
+        let height: f64 = lines.iter().map(LineMeasure::height).sum();
+        let top = lines.first().map_or(0.0, |line| -f64::from(line.ascent));
+        let (left, right) = lines
+            .iter()
+            .filter(|line| !line.is_blank)
+            .map(sides)
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+            .or_else(|| lines.first().map(sides))
+            .unwrap_or_default();
+        Self {
             left,
+            right,
             top,
-            width,
-            height,
+            bottom: top + height,
+        }
+    }
+
+    /// The point of the box that numpad `alignment` names: left, centre or
+    /// right, and bottom (1-3), middle (4-6) or top (7-9).
+    pub(super) fn point(&self, alignment: u8) -> (f64, f64) {
+        let x = match alignment % 3 {
+            1 => self.left,
+            0 => self.right,
+            _ => (self.right + self.left) / 2.0,
+        };
+        let y = match alignment {
+            7..=9 => self.top,
+            4..=6 => (self.bottom + self.top) / 2.0,
+            _ => self.bottom,
+        };
+        (x, y)
+    }
+}
+
+/// Start each of the `lines` where numpad `alignment` puts it in a `room` that
+/// is this wide.
+pub(super) fn align_lines(lines: &mut [LineMeasure], room: f64, alignment: u8) {
+    for line in lines {
+        let rest = room - f64::from(line.width);
+        line.start = to_64ths(match alignment % 3 {
+            1 => 0.0,
+            0 => rest,
+            _ => rest / 2.0,
+        });
+    }
+}
+
+/// What puts an event at its place on the screen.
+pub(super) struct EventPlace<'a> {
+    pub(super) alignment: u8,
+    /// The point of its `\pos` or `\move` in script pixels.
+    pub(super) position: Option<(f64, f64)>,
+    pub(super) margins: Margins,
+    pub(super) transition: Option<Transition>,
+    pub(super) scales: &'a Scales,
+}
+
+impl EventPlace<'_> {
+    /// Where the point is on the screen, in square pixels, that an event with
+    /// this `box` is laid out from. A `Banner` or `Scroll` effect moves the
+    /// event on its axis whatever its place: a banner puts its left edge at
+    /// `PlayResX - shift` (or its right edge at `shift`), a scroll its top at
+    /// `bottom - shift` (or its bottom at `top + shift`).
+    pub(super) fn origin(&self, event: &EventBox) -> (f64, f64) {
+        (self.column(event), self.row(event))
+    }
+
+    fn column(&self, event: &EventBox) -> f64 {
+        let scales = self.scales;
+        match (self.transition, self.position) {
+            (
+                Some(Transition::Banner {
+                    left_to_right,
+                    shift,
+                }),
+                _,
+            ) => {
+                if left_to_right {
+                    scales.column(shift) - (event.right - event.left)
+                } else {
+                    scales.column(scales.play_res.0 - shift)
+                }
+            }
+            (_, Some((x, _))) => scales.column(x) - event.point(self.alignment).0,
+            _ => scales.column(self.margins.left.into()),
+        }
+    }
+
+    fn row(&self, event: &EventBox) -> f64 {
+        let scales = self.scales;
+        let margin = f64::from(self.margins.vertical);
+        let height = scales.play_res.1;
+        match (self.transition, self.position) {
+            (
+                Some(Transition::Scroll {
+                    down: true,
+                    top,
+                    shift,
+                    ..
+                }),
+                _,
+            ) => scales.row(top + shift) - event.bottom,
+            (Some(Transition::Scroll { bottom, shift, .. }), _) => {
+                scales.row(bottom - shift) - event.top
+            }
+            (_, Some((_, y))) => scales.row(y) - event.point(self.alignment).1,
+            _ => {
+                let row = match self.alignment {
+                    7..=9 => margin,
+                    4..=6 => height / 2.0,
+                    _ => height - margin,
+                };
+                scales.row(row) - event.point(self.alignment).1
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Block;
+    use super::{align_lines, EventBox, LineMeasure};
 
-    fn block(left: f32, top: f32) -> Block {
-        Block {
-            left,
-            top,
-            width: 100.0,
-            height: 40.0,
+    /// A line that is `width` 64ths of a pixel wide.
+    fn line(width: u8, is_blank: bool) -> LineMeasure {
+        LineMeasure {
+            width: f32::from(width) / 64.0,
+            ascent: 30.0,
+            descent: 10.0,
+            is_blank,
+            start: 0.0,
         }
     }
 
-    #[test]
-    fn lines_start_whole_64ths_from_the_margin() {
-        let block = block(20.5 / 64.0 + 0.3, 0.0);
-        assert_eq!(block.line_left(100.0, 1, Some(0.3)), 0.3 + 20.0 / 64.0);
-        let narrower = 100.0 - 2.0 / 64.0;
-        assert_eq!(block.line_left(narrower, 2, Some(0.3)), 0.3 + 22.0 / 64.0);
-        assert_eq!(block.line_left(narrower, 3, Some(0.3)), 0.3 + 22.0 / 64.0);
+    /// Where lines of these widths start in the `room`, in 64ths of a pixel.
+    fn starts(widths: [u8; 3], room: f64, alignment: u8) -> [f64; 3] {
+        let mut lines = widths.map(|width| line(width, false));
+        align_lines(&mut lines, room / 64.0, alignment);
+        lines.map(|line| line.start * 64.0)
     }
 
     #[test]
-    fn lines_of_a_placed_block_are_whole_64ths_from_its_edge() {
-        let block = block(0.3, 0.0);
-        assert_eq!(block.line_left(100.0, 2, None), 0.3);
-        assert_eq!(
-            block.line_left(100.0 - 3.0 / 64.0, 2, None),
-            0.3 + 2.0 / 64.0
-        );
+    fn lines_start_at_whole_64ths_of_a_pixel() {
+        let widths = [100, 97, 95];
+        assert_eq!(starts(widths, 200.4, 7), [0.0, 0.0, 0.0]);
+        assert_eq!(starts(widths, 200.4, 6), [100.0, 103.0, 105.0]);
+        assert_eq!(starts(widths, 200.4, 2), [50.0, 52.0, 53.0]);
     }
 
     #[test]
-    fn the_first_baseline_is_at_a_whole_64th() {
-        assert_eq!(block(0.0, 10.3).first_line_top(4.0) + 4.0, 915.0 / 64.0);
-        assert_eq!(block(0.0, 0.5 / 64.0).first_line_top(4.0), 0.0);
+    fn halves_of_a_64th_go_to_the_even_one() {
+        assert_eq!(starts([99, 97, 95], 200.0, 2), [50.0, 52.0, 52.0]);
+    }
+
+    #[test]
+    fn the_box_is_as_wide_as_the_lines_with_text() {
+        let mut lines = [line(128, false), line(0, true), line(64, false)];
+        align_lines(&mut lines, 10.0, 3);
+        let event = EventBox::around(&lines);
+        assert_eq!((event.left, event.right), (8.0, 10.0));
+        assert_eq!((event.top, event.bottom), (-30.0, 90.0));
+    }
+
+    #[test]
+    fn alignment_points_follow_the_numpad() {
+        let event = EventBox {
+            left: 10.0,
+            right: 110.0,
+            top: 20.0,
+            bottom: 100.0,
+        };
+        assert_eq!(event.point(1), (10.0, 100.0));
+        assert_eq!(event.point(2), (60.0, 100.0));
+        assert_eq!(event.point(6), (110.0, 60.0));
+        assert_eq!(event.point(7), (10.0, 20.0));
+        assert_eq!(event.point(9), (110.0, 20.0));
     }
 }

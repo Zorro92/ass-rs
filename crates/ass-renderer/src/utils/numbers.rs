@@ -3,7 +3,7 @@
 
 /// `pixels` as a whole number of 64ths, the unit libass lays text out in. A
 /// half goes to the even one.
-pub(crate) fn to_64ths(pixels: f32) -> f32 {
+pub(crate) fn to_64ths(pixels: f64) -> f64 {
     (pixels * 64.0).round_ties_even() / 64.0
 }
 

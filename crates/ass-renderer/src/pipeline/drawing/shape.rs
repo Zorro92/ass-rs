@@ -65,9 +65,9 @@ impl DrawingShape {
         let advance = f64::from(outline.bounds.width()) * scale_x;
         let mut shape = Self {
             parts: Vec::new(),
-            advance: to_64ths(advance as f32),
-            ascent: to_64ths(ascent as f32),
-            descent: to_64ths((descent * scale_y) as f32),
+            advance: to_64ths(advance) as f32,
+            ascent: to_64ths(ascent) as f32,
+            descent: to_64ths(descent * scale_y) as f32,
         };
         if let Some(outline) = &outline.outline {
             let outline = PlacedOutline {

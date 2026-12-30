@@ -22,7 +22,7 @@ fn glyph(x: f32) -> PlacedOutline {
     }
 }
 
-fn placement(effects: &[TextEffect], anchor: (f32, f32)) -> Placement {
+fn placement(effects: &[TextEffect], anchor: (f64, f64)) -> Placement {
     let shaped = ShapedText {
         glyphs: Vec::new(),
         width: 30.0,
@@ -89,7 +89,7 @@ fn glyphs_are_whole_eighths_from_the_first() {
 #[test]
 fn a_flat_run_has_the_same_shape_wherever_it_is() {
     for effects in [vec![], vec![turned(0.0, 30.0)]] {
-        let key = |x: f32| {
+        let key = |x: f64| {
             let placement = placement(&effects, (x, 30.0));
             (placement.key(), placement.pixel)
         };
@@ -109,7 +109,7 @@ fn a_flat_run_has_the_same_shape_wherever_it_is() {
 
 #[test]
 fn places_far_outside_stay_in_range() {
-    let far = placement(&[], (f32::MAX, f32::MIN));
+    let far = placement(&[], (f64::MAX, f64::MIN));
     assert_eq!(far.pixel, (i32::MAX >> 3, i32::MIN >> 3));
     assert!(far.shapes(&glyph(0.0), Some((2.0, 2.0))).is_some());
 }

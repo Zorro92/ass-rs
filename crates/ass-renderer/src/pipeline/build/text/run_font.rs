@@ -27,13 +27,14 @@ impl<'a> RunFont<'a> {
     pub(super) fn resolve(
         tags: &'a ProcessedTags,
         defaults: &TextDefaults<'a>,
-        screen_scale: (f32, f32),
+        screen_scale: (f64, f64),
     ) -> Self {
         let scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
         let scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
         let size = tags.font.size.unwrap_or(defaults.font_size_base).abs();
-        let size = f64::from(size) * f64::from(screen_scale.1);
-        let spacing = tags.font.spacing.unwrap_or(defaults.spacing) * screen_scale.0;
+        let size = f64::from(size) * screen_scale.1;
+        let spacing = tags.font.spacing.unwrap_or(defaults.spacing);
+        let spacing = f64::from(spacing) * screen_scale.0;
         Self {
             family: tags.font.name.as_deref().unwrap_or(defaults.font_name),
             size: GlyphSize::scaled(size, (scale_x, scale_y)),
@@ -44,7 +45,7 @@ impl<'a> RunFont<'a> {
                 language: defaults.language,
                 spaced: spacing != 0.0,
             },
-            spacing: to_64ths(spacing * scale_x / 100.0),
+            spacing: to_64ths(spacing * (f64::from(scale_x) / 100.0)) as f32,
         }
     }
 

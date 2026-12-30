@@ -47,7 +47,7 @@ fn columns(frame: &[u8]) -> (i32, i32) {
 }
 
 /// Where each run of `text` starts, in pixels.
-fn run_starts(text: &str) -> Vec<f32> {
+fn run_starts(text: &str) -> Vec<f64> {
     let script = script_of(640, text);
     let script = Script::parse(&script).expect("parse");
     let mut pipeline = SoftwarePipeline::default();

@@ -41,7 +41,7 @@ impl super::SoftwareBackend {
     ) -> Result<(), RenderError> {
         let run = RunEffects::of(data);
         let shaped = self.shaped_run(data, &run)?;
-        let baseline = data.y + shaped.baseline;
+        let baseline = data.y + f64::from(shaped.baseline);
         let first = self.first_outline(data, &run, &shaped)?;
         let anchor = (data.x, baseline);
         let placement = Placement::new(&run, &shaped, anchor, data.pixel_aspect, first.as_ref());
@@ -50,7 +50,7 @@ impl super::SoftwareBackend {
         let pixel = placement.pixel;
         let sweep_width = || {
             let width = shaped.spaced_width(data.spacing) - data.spacing;
-            f64::from(width * data.pixel_aspect)
+            f64::from(width) * data.pixel_aspect
         };
         if let Some((colour, x, y)) = run.shadow {
             let shadow = masks.shadow((x, y), data.shadow_under_fill);

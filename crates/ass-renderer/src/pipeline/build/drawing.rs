@@ -24,12 +24,12 @@ impl super::SoftwarePipeline {
         &mut self,
         run: &TextSegment,
         style_scale: (f32, f32),
-        screen_scale: (f32, f32),
+        screen_scale: (f64, f64),
     ) -> Option<DrawingShape> {
         let tags = &run.tags;
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
         let outline = self.drawing_outline(&run.text);
-        let scale = |screen: f32, percent: f32| f64::from(screen) * f64::from(percent) / 100.0;
+        let scale = |screen: f64, percent: f32| screen * (f64::from(percent) / 100.0);
         let mut shape = DrawingShape::new(
             &outline,
             level,
@@ -40,7 +40,7 @@ impl super::SoftwarePipeline {
             tags.baseline_offset.unwrap_or(0.0),
         );
         if run.ends_italics {
-            shape.advance = shape.advance.max(to_64ths(shape.ink().1));
+            shape.advance = shape.advance.max(to_64ths(shape.ink().1.into()) as f32);
         }
         Some(shape)
     }
@@ -50,7 +50,7 @@ impl super::SoftwarePipeline {
     pub(super) fn clip_shape(
         &mut self,
         tags: &ProcessedTags,
-        screen_scale: (f32, f32),
+        screen_scale: (f64, f64),
     ) -> Option<Arc<ClipShape>> {
         let clip = tags.clip_drawing.as_ref()?;
         let outline = self.drawing_outline(&clip.commands);

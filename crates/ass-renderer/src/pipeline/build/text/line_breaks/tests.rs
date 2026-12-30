@@ -19,7 +19,7 @@ fn cells(text: &str) -> Vec<Cell> {
 }
 
 /// `text` with a `|` before the cells that start a line.
-fn wrap(text: &str, max_width: f32, balance: bool) -> String {
+fn wrap(text: &str, max_width: f64, balance: bool) -> String {
     let starts = wrapped_starts(&cells(text), max_width, balance);
     let mut wrapped = String::new();
     for (at, ch) in text.chars().enumerate() {

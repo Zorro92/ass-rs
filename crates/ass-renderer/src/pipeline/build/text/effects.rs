@@ -9,7 +9,7 @@ use crate::pipeline::{tag_processor::ProcessedTags, TextData, TextEffect};
 
 /// The distance between the camera of `\frx` and `\fry` and the text, in
 /// pixels of the video (libass's 20000 64ths).
-const CAMERA_DISTANCE: f32 = 20000.0 / 64.0;
+const CAMERA_DISTANCE: f64 = 20000.0 / 64.0;
 
 impl super::super::SoftwarePipeline {
     /// Push the per-run effects (formatting, outline/shadow/blur, rotation,
@@ -43,8 +43,8 @@ impl super::super::SoftwarePipeline {
             // blur_radius_scale = 2/sqrt(ln 256).
             let scale = ctx.scales.layout;
             layer.effects.push(TextEffect::Blur {
-                radius_x: blur_radius * scale.0,
-                radius_y: blur_radius * scale.1,
+                radius_x: (f64::from(blur_radius) * scale.0) as f32,
+                radius_y: (f64::from(blur_radius) * scale.1) as f32,
             });
         }
         let edge_blur_passes = crate::pipeline::edge_blur::passes(edge_blur);
@@ -68,8 +68,11 @@ impl super::super::SoftwarePipeline {
                 x: rotation_x,
                 y: rotation_y,
                 z: rotation_z,
-                origin: Some((-shadow_x / ctx.scales.aspect, -shadow_y)),
-                camera: CAMERA_DISTANCE * ctx.scales.layout.1,
+                origin: Some((
+                    -f64::from(shadow_x) / ctx.scales.aspect,
+                    -f64::from(shadow_y),
+                )),
+                camera: (CAMERA_DISTANCE * ctx.scales.layout.1) as f32,
             });
         }
 

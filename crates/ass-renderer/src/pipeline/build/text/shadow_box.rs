@@ -11,7 +11,7 @@ use tiny_skia::Point;
 use super::border::{border_style, script_shadow};
 use super::colors::resolve_run_colors;
 use super::types::TextDefaults;
-use super::OwnedStyle;
+use super::{OwnedStyle, Scales};
 use crate::collision::BoundingBox;
 use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::tag_processor::ProcessedTags;
@@ -26,40 +26,29 @@ pub(super) struct ShadowBox {
     grow: (f32, f32),
 }
 
-impl super::super::SoftwarePipeline {
+impl ShadowBox {
     /// The box of an event whose text ends with `tags` in `style`, if that
     /// style has one.
-    pub(super) fn shadow_box(
-        &self,
+    pub(super) fn of_event(
         tags: &ProcessedTags,
         style: Option<&OwnedStyle>,
         defaults: &TextDefaults,
-        context: &RenderContext,
-    ) -> Option<ShadowBox> {
+        scales: &Scales,
+    ) -> Option<Self> {
         if border_style(style) != 4 {
             return None;
         }
-        let scale = self.border_scale(context);
         let shadow = script_shadow(tags, defaults);
-        Some(ShadowBox {
+        let grow = |shadow: f32, scale: f64| (f64::from(shadow) * scale).max(0.0).round() as f32;
+        Some(Self {
             color: resolve_run_colors(tags, defaults).shadow,
             grow: (
-                (shadow.0 * scale.0).max(0.0).round(),
-                (shadow.1 * scale.1).max(0.0).round(),
+                grow(shadow.0, scales.border.0),
+                grow(shadow.1, scales.border.1),
             ),
         })
     }
-}
 
-/// Take the shadow off a layer of an event that has a box instead.
-pub(super) fn drop_shadow(layer: &mut IntermediateLayer) {
-    if let IntermediateLayer::Text(run) = layer {
-        let is_kept = |effect: &mut TextEffect| !matches!(effect, TextEffect::Shadow { .. });
-        run.effects.retain(is_kept);
-    }
-}
-
-impl ShadowBox {
     /// The box around the event's `room` as a layer, or `None` when nothing of
     /// it lies in the frame.
     pub(super) fn layer(&self, room: &BoundingBox, context: &RenderContext) -> Option<TextData> {
@@ -83,8 +72,16 @@ impl ShadowBox {
         Some(TextData::of_shape(
             shape,
             self.color,
-            (x, y),
+            (x.into(), y.into()),
             DrawPass::Shadow,
         ))
+    }
+}
+
+/// Take the shadow off a layer of an event that has a box instead.
+pub(super) fn drop_shadow(layer: &mut IntermediateLayer) {
+    if let IntermediateLayer::Text(run) = layer {
+        let is_kept = |effect: &mut TextEffect| !matches!(effect, TextEffect::Shadow { .. });
+        run.effects.retain(is_kept);
     }
 }

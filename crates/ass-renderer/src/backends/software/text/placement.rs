@@ -15,6 +15,7 @@ use std::sync::Arc;
 use crate::backends::stroker::{MAX_PLACE, PRECISION};
 use crate::pipeline::outline::PlacedOutline;
 use crate::pipeline::shaping::ShapedText;
+use crate::utils::to_64ths;
 
 use super::effects::{Rotation, RunEffects};
 use super::glyph_map::{Extent, GlyphMap, STEPS};
@@ -53,11 +54,10 @@ impl Placement {
     pub(super) fn new(
         run: &RunEffects,
         shaped: &ShapedText,
-        anchor: (f32, f32),
-        aspect: f32,
+        anchor: (f64, f64),
+        aspect: f64,
         first: Option<&PlacedOutline>,
     ) -> Self {
-        let aspect = f64::from(aspect);
         let (fax, fay) = (f64::from(run.shear.0), f64::from(run.shear.1));
         let mut placement = Self {
             pixel: (0, 0),
@@ -68,10 +68,7 @@ impl Placement {
             view: view(run.rotation, shaped, anchor, aspect),
         };
         let from_anchor = placement.middle(first);
-        let anchor = (
-            to_64ths(f64::from(anchor.0) * aspect),
-            to_64ths(f64::from(anchor.1)),
-        );
+        let anchor = (to_64ths(anchor.0 * aspect), to_64ths(anchor.1));
         placement.column = anchor.0 + from_anchor.0;
         let eighths = (
             nearest_eighth(placement.column),
@@ -192,7 +189,7 @@ fn steps(width: f64, power: i32) -> Option<i32> {
 fn view(
     rotation: Option<Rotation>,
     shaped: &ShapedText,
-    anchor: (f32, f32),
+    anchor: (f64, f64),
     aspect: f64,
 ) -> Matrix {
     let stretched = |[across, down, depth]: [[f64; 3]; 3]| {
@@ -208,11 +205,13 @@ fn view(
     else {
         return stretched(Matrix::translation((0.0, 0.0)).0);
     };
-    let centre = origin.map_or(
-        (shaped.width / 2.0, shaped.height / 2.0 - shaped.baseline),
+    let (cx, cy) = origin.map_or_else(
+        || {
+            let middle = shaped.height / 2.0 - shaped.baseline;
+            (f64::from(shaped.width / 2.0), f64::from(middle))
+        },
         |(x, y)| (x - anchor.0, y - anchor.1),
     );
-    let (cx, cy) = (f64::from(centre.0), f64::from(centre.1));
     let turn = |degrees: f32| f64::from(degrees).to_radians().sin_cos();
     let ((sin_x, cos_x), (sin_y, cos_y), (sin_z, cos_z)) = (turn(x), turn(y), turn(z));
     let camera = f64::from(camera);
@@ -236,11 +235,6 @@ fn view(
 /// The nearest whole eighth of a pixel.
 fn nearest_eighth(place: f64) -> i32 {
     (place * STEPS).round_ties_even() as i32
-}
-
-/// The nearest 64th of a pixel to `place`.
-fn to_64ths(place: f64) -> f64 {
-    (place * 64.0).round_ties_even() / 64.0
 }
 
 #[cfg(test)]

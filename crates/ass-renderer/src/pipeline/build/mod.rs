@@ -39,8 +39,8 @@ pub struct SoftwarePipeline {
     /// Default style for fallback
     default_style: Option<OwnedStyle>,
     /// Script playback resolution from PlayResX/PlayResY
-    play_res_x: f32,
-    play_res_y: f32,
+    play_res_x: u32,
+    play_res_y: u32,
     /// Script layout resolution from LayoutResX/LayoutResY, when both are set
     layout_res: Option<(u32, u32)>,
     /// Whether border and shadow widths scale with PlayRes (libass default:
@@ -72,8 +72,8 @@ impl SoftwarePipeline {
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
             styles_map: AHashMap::new(),
             default_style: None,
-            play_res_x: 1920.0, // Default resolution
-            play_res_y: 1080.0, // Default resolution
+            play_res_x: 1920, // Default resolution
+            play_res_y: 1080, // Default resolution
             layout_res: None,
             scaled_border_and_shadow: false,
             wrap_style: 0,
@@ -91,8 +91,8 @@ impl SoftwarePipeline {
             cache: crate::cache::RenderCache::with_limits(5000, 2000),
             styles_map: AHashMap::new(),
             default_style: None,
-            play_res_x: width,  // Use provided dimensions as default
-            play_res_y: height, // Use provided dimensions as default
+            play_res_x: width.max(1.0) as u32, // Use provided dimensions as default
+            play_res_y: height.max(1.0) as u32, // Use provided dimensions as default
             layout_res: None,
             scaled_border_and_shadow: false,
             wrap_style: 0,

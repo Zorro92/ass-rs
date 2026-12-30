@@ -56,7 +56,7 @@ impl super::SoftwarePipeline {
             now_ms: times.elapsed_ms(time),
             duration_ms: times.duration_ms(),
             wrap_style: self.wrap_style,
-            play_res: (self.play_res_x, self.play_res_y),
+            play_res: (self.play_res_x as f32, self.play_res_y as f32),
             style: self.resolve_text_defaults(style).style_values(),
             named_style: &|name| {
                 let style = self.styles_map.get(name)?;
@@ -98,8 +98,8 @@ impl Pipeline for super::SoftwarePipeline {
 
         // Resolution headers, with libass's defaults for missing ones.
         let resolution = crate::pipeline::script_res::ScriptResolution::from_script(script);
-        self.play_res_x = resolution.play_res.0 as f32;
-        self.play_res_y = resolution.play_res.1 as f32;
+        self.play_res_x = resolution.play_res.0;
+        self.play_res_y = resolution.play_res.1;
         self.layout_res = resolution.layout_res;
         self.scaled_border_and_shadow = resolution.scaled_border_and_shadow;
         self.wrap_style = 0;

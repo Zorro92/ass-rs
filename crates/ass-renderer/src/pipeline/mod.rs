@@ -98,13 +98,13 @@ impl IntermediateLayer {
             }
             Self::Text(data) => {
                 let left = data.x * data.pixel_aspect;
-                let width = data.approx_width() * data.pixel_aspect;
-                let top = data.y + data.shift as f32;
+                let width = f64::from(data.approx_width()) * data.pixel_aspect;
+                let top = data.y + f64::from(data.shift);
                 let approx_bounds = (
                     left as u32,
                     top as u32,
                     (left + width.max(200.0)) as u32,
-                    (top + data.font_size.down as f32 * 1.5) as u32,
+                    (top + data.font_size.down * 1.5) as u32,
                 );
                 region.intersects(approx_bounds)
             }
@@ -185,9 +185,9 @@ pub struct TextData {
     /// Text color (RGBA)
     pub color: [u8; 4],
     /// X position in square pixels: `pixel_aspect` pixels of the frame each
-    pub x: f32,
+    pub x: f64,
     /// Y position, where the run is drawn and cut to its clips and the frame
-    pub y: f32,
+    pub y: f64,
     /// How many pixels what is left of it is then moved down, or up if
     /// negative, to keep clear of other events
     pub shift: i32,
@@ -195,7 +195,7 @@ pub struct TextData {
     /// stretched sideways once it is turned. The run's place, its size and all
     /// of its effects are in square pixels before that, except the offset of
     /// the shadow, the blur and the clips, which are in the frame's.
-    pub pixel_aspect: f32,
+    pub pixel_aspect: f64,
     /// Text effects
     pub effects: SmallVec<[TextEffect; 4]>,
     /// Letter spacing in pixels, scaled by `\fscx`
@@ -224,7 +224,7 @@ impl TextData {
     pub(crate) fn of_shape(
         shape: drawing::DrawingShape,
         color: [u8; 4],
-        (x, y): (f32, f32),
+        (x, y): (f64, f64),
         pass: DrawPass,
     ) -> Self {
         Self {
@@ -320,7 +320,7 @@ pub enum TextEffect {
         x: f32,
         y: f32,
         z: f32,
-        origin: Option<(f32, f32)>,
+        origin: Option<(f64, f64)>,
         camera: f32,
     },
     /// `\fax` and `\fay` for glyphs that have their `\fscx` and `\fscy`

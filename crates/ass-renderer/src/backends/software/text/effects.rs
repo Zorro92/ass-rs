@@ -22,7 +22,7 @@ pub(super) struct Rotation {
     pub(super) x: f32,
     pub(super) y: f32,
     pub(super) z: f32,
-    pub(super) origin: Option<(f32, f32)>,
+    pub(super) origin: Option<(f64, f64)>,
     pub(super) camera: f32,
 }
 
