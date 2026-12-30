@@ -2,7 +2,7 @@
 //! and the fades, of which libass takes the first one in the text, and those
 //! whose state at the end of the text counts.
 
-use super::alignment::parse_alignment_tag;
+use super::alignment::{parse_alignment_tag, AlignmentTag};
 use super::fade::fade_alpha;
 use super::reader::TagReader;
 use super::split::Tag;
@@ -72,12 +72,14 @@ impl ProcessedTags {
         self.is_positioned() || self.origin.is_some() || self.has_transform
     }
 
-    /// Apply an `\an` or `\a` tag (`name`). An invalid value stands for the
-    /// style's alignment and counts as the first one too.
+    /// Apply an `\an` or `\a` tag (`name`). An invalid value counts as the
+    /// first one too.
     fn set_alignment(&mut self, name: &str, value: &str) {
-        if !self.formatting.alignment_read {
-            self.formatting.alignment = parse_alignment_tag(name, value);
-            self.formatting.alignment_read = true;
+        if self.formatting.alignment.is_none() {
+            self.formatting.alignment = Some(match parse_alignment_tag(name, value) {
+                Some(numpad) => AlignmentTag::Numpad(numpad),
+                None => AlignmentTag::OfStyle(self.reset.clone()),
+            });
         }
     }
 
@@ -89,8 +91,8 @@ impl ProcessedTags {
         self.has_transform = other.has_transform;
         self.clip.clone_from(&other.clip);
         self.clip_drawing.clone_from(&other.clip_drawing);
-        self.formatting.alignment = other.formatting.alignment;
-        self.formatting.alignment_read = other.formatting.alignment_read;
+        let alignment = &other.formatting.alignment;
+        self.formatting.alignment.clone_from(alignment);
         self.formatting.wrap_style = other.formatting.wrap_style;
     }
 }

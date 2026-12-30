@@ -13,7 +13,10 @@ use std::{string::ToString, vec::Vec};
 
 use super::super::OwnedStyle;
 use super::types::TextDefaults;
-use crate::pipeline::{tag_processor::ProcessedTags, text_segmenter::TextSegment};
+use crate::pipeline::{
+    tag_processor::{AlignmentTag, ProcessedTags},
+    text_segmenter::TextSegment,
+};
 
 impl super::super::SoftwarePipeline {
     /// Fill the unset overrides of every segment that follows a `\rName` tag
@@ -37,6 +40,19 @@ impl super::super::SoftwarePipeline {
             }
         }
         found
+    }
+
+    /// The numpad alignment of the event with `tags`, whose own style gives
+    /// the `defaults`.
+    pub(super) fn event_alignment(&self, tags: &ProcessedTags, defaults: &TextDefaults) -> u8 {
+        match &tags.formatting.alignment {
+            Some(AlignmentTag::Numpad(numpad)) => *numpad,
+            Some(AlignmentTag::OfStyle(Some(name))) => self
+                .styles_map
+                .get(name)
+                .map_or(defaults.alignment, OwnedStyle::numpad_alignment),
+            Some(AlignmentTag::OfStyle(None)) | None => defaults.alignment,
+        }
     }
 }
 

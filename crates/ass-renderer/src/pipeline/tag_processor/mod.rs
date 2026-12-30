@@ -15,7 +15,7 @@ mod step;
 mod timing;
 mod types;
 
-pub use alignment::parse_alignment_tag;
+pub use alignment::{parse_alignment_tag, AlignmentTag};
 pub use clip::ClipDrawing;
 pub use context::{StyleValues, TagContext};
 pub(crate) use fade::faded;

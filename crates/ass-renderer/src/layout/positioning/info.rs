@@ -1,4 +1,4 @@
-use crate::pipeline::tag_processor::ProcessedTags;
+use crate::pipeline::tag_processor::{AlignmentTag, ProcessedTags};
 
 use super::{BoundingBox, PositionConfig};
 
@@ -25,6 +25,8 @@ impl PositionInfo {
         let alignment = tags
             .formatting
             .alignment
+            .as_ref()
+            .and_then(AlignmentTag::numpad)
             .unwrap_or(config.default_alignment);
 
         // Calculate anchor point based on alignment
@@ -174,6 +176,8 @@ impl PositionInfo {
             let alignment = tags
                 .formatting
                 .alignment
+                .as_ref()
+                .and_then(AlignmentTag::numpad)
                 .unwrap_or(config.default_alignment);
             pos.render_x = current_x - Self::get_alignment_offset_x(alignment, bbox);
             pos.render_y = current_y - Self::get_alignment_offset_y(alignment, bbox);

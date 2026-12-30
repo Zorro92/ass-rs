@@ -1,5 +1,6 @@
 //! Processed tag data structures used during rendering
 
+use super::alignment::AlignmentTag;
 use super::clip::ClipDrawing;
 use super::karaoke::KaraokeData;
 #[cfg(feature = "nostd")]
@@ -96,9 +97,8 @@ pub struct FormattingOverrides {
     pub shadow_y: Option<f32>, // \yshad
     pub blur: Option<f32>,
     pub blur_edges: Option<f32>, // \be (edge blur)
-    pub alignment: Option<u8>,
-    /// Whether an `\an` or `\a` was read, even one with an invalid value
-    pub alignment_read: bool,
+    /// The first `\an` or `\a`
+    pub alignment: Option<AlignmentTag>,
     pub margin_l: Option<f32>, // \q
     pub margin_r: Option<f32>,
     pub margin_v: Option<f32>,

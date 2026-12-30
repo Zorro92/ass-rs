@@ -80,10 +80,7 @@ impl super::SoftwarePipeline {
         let reset_styles = self.apply_reset_styles(&mut segments);
         // Every segment carries the tags that belong to the whole event.
         let event_tags = &segments[0].tags;
-        let event_alignment = event_tags
-            .formatting
-            .alignment
-            .unwrap_or(defaults.alignment);
+        let event_alignment = self.event_alignment(event_tags, &defaults);
         let org = event_tags.origin.map(|(x, y)| (x * scale.0, y * scale.1));
         // libass keeps the style of the last `\r` as the event's own.
         let end = &segments[segments.len() - 1];

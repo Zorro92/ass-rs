@@ -13,7 +13,8 @@ const FORMATS: &str = "Format: Name, Fontname, Fontsize, PrimaryColour, Secondar
 const STYLES: &str = "Style: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1\n\
 Style: Alt,Times New Roman,64,&H8000FFFF,&H000000FF,&H00FF0000,&H00000000,-1,-1,0,0,120,90,3,0,1,5,3,2,20,20,20,1\n\
 Style: Box,Arial,40,&H00FFFFFF,&H000000FF,&H00FF0000,&H00000000,0,0,0,0,100,100,0,0,3,6,0,2,20,20,20,1\n\
-Style: Tilt,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,30,1,2,0,2,20,20,20,1";
+Style: Tilt,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,30,1,2,0,2,20,20,20,1\n\
+Style: Middle,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,5,20,20,20,1";
 
 /// Render one event in `style` with `text` at 2 s on a 1280×720 frame.
 fn render(style: &str, text: &str) -> Vec<u8> {
@@ -151,4 +152,28 @@ fn each_named_reset_in_an_event_uses_its_own_style() {
         &render("Default", "{\\rAlt}A{\\r\\frz30}B"),
         "\\rTilt after \\rAlt still finds Tilt",
     );
+}
+
+/// A reset moves no event, but an alignment that does not exist after it
+/// stands for the alignment of the style it names.
+#[test]
+fn an_invalid_alignment_takes_the_style_of_the_reset_before_it() {
+    let bottom = render("Default", "Reset");
+    let middle = render("Default", "{\\an5}Reset");
+    assert!(bottom != middle);
+    for (tags, expected) in [
+        ("\\rMiddle", &bottom),
+        ("\\rMiddle\\an0", &middle),
+        ("\\rMiddle\\a", &middle),
+        ("\\rMiddle\\an0\\r\\an2", &middle),
+        ("\\an0\\rMiddle", &bottom),
+        ("\\rMiddle\\r\\an0", &bottom),
+        ("\\rNone\\an0", &bottom),
+    ] {
+        assert_same(
+            &render("Default", &format!("{{{tags}}}Reset")),
+            expected,
+            tags,
+        );
+    }
 }
