@@ -219,3 +219,14 @@ fn a_bar_shows_after_the_same_one_out_of_sight() {
     let white = frame.chunks(4).filter(|pixel| **pixel == [255; 4]).count();
     assert_eq!(white, 640 * 60);
 }
+
+/// Such a border is not drawn, nor its shadow, but the text is still one with a
+/// border: it stays sharp.
+#[test]
+fn text_with_a_border_too_wide_to_be_drawn_is_not_blurred() {
+    let plain = render(r"{\bord0\shad0}Text");
+    for effect in ["", r"\be3", r"\blur3", r"\shad5", r"\shad5\blur3"] {
+        let wide = render(&format!(r"{{\bord99999999{effect}}}Text"));
+        assert!(wide == plain, "{effect}");
+    }
+}
