@@ -60,7 +60,7 @@ pub(super) struct EventLayout {
     /// Numpad alignment, which says which way the event may move.
     pub(super) alignment: u8,
     /// The room it takes up. `None` when it moves for no other event and no
-    /// other event moves for it.
+    /// other event moves for it, as when all its lines are blank.
     pub(super) room: Option<BoundingBox>,
 }
 
@@ -150,7 +150,9 @@ impl super::SoftwarePipeline {
         };
         let event_box = EventBox::around(&measures);
         let origin = place.origin(&event_box);
-        let room = event_room(&logical_lines, &defaults, &scales, &event_box, origin);
+        let is_blank = measures.iter().all(|line| line.is_blank);
+        let room = event_room(&logical_lines, &defaults, &scales, &event_box, origin)
+            .filter(|_| !is_blank);
         let run_ctx = RunCtx {
             context,
             scales,

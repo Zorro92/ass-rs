@@ -139,3 +139,13 @@ fn the_box_takes_the_last_shadow_colour_and_the_fade() {
 fn an_event_without_text_has_no_box() {
     assert_eq!(bounds(&render("Boxed", r"{\pos(100,50)}")), None);
 }
+
+/// Spaces at the ends of a line are not drawn, underlined or not.
+#[test]
+fn an_event_of_spaces_or_empty_lines_has_no_box() {
+    for text in [r"{\bord3}   {\b0}", r"\N\N", r"{\u1}   {\u0}", r" \N "] {
+        assert_eq!(bounds(&render("Boxed", text)), None, "{text}");
+    }
+    assert!(bounds(&render("Boxed", r"\h")).is_some(), "a hard space");
+    assert!(bounds(&render("Boxed", r" \Na")).is_some(), "a letter");
+}
