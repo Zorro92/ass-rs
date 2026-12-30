@@ -132,14 +132,17 @@ fn a_backslash_that_escapes_nothing_is_text() {
     ] {
         let segments = segment_text_with_tags(text, &TagContext::default(), false);
         assert_eq!(segments.len(), 1, "{text}");
-        assert_eq!(segments[0].text, read);
+        assert_eq!(&*segments[0].text, read);
     }
 }
 
 /// The text of the segments that `text` is split into.
 fn texts(text: &str) -> Vec<String> {
     let segments = segment_text_with_tags(text, &TagContext::default(), false);
-    segments.into_iter().map(|segment| segment.text).collect()
+    segments
+        .into_iter()
+        .map(|segment| segment.text.to_string())
+        .collect()
 }
 
 #[test]

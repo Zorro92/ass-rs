@@ -9,6 +9,7 @@ use std::{string::String, vec::Vec};
 
 use super::shaping::TextFlow;
 use super::tag_processor::{KaraokeData, ProcessedTags, TagContext, TagReader};
+use super::TextPart;
 
 /// The place of a segment in an event whose text is cut where its direction
 /// changes.
@@ -26,7 +27,7 @@ pub struct FlowPiece {
 #[derive(Debug, Clone)]
 pub struct TextSegment {
     /// The plain text content
-    pub text: String,
+    pub text: TextPart,
     /// Starting position in original text
     pub start: usize,
     /// Ending position in original text  
@@ -39,6 +40,8 @@ pub struct TextSegment {
     /// Where in `text` a fade starts and its alpha. As in libass, the text
     /// on the same line still looks like the start of the segment.
     pub later_fade: Option<(usize, i32)>,
+    /// Where in `text` lines start that would not fit on the one before.
+    pub breaks: Vec<usize>,
     /// The place of `text` in the event's text, when the direction is worked
     /// out over all of it.
     pub piece: Option<FlowPiece>,
@@ -66,19 +69,13 @@ impl TextSegment {
     }
 
     fn drop_start(&mut self, len: usize) {
-        if let Some(piece) = &mut self.piece {
-            piece.flow.cut_start(&self.text[..len]);
-        }
-        self.text.drain(..len);
+        self.text.cut_start(len);
         self.roomy_letter = self.roomy_letter.and_then(|at| at.checked_sub(len));
     }
 
     /// Drop the text from the byte `at` on.
     pub(crate) fn cut_end(&mut self, at: usize) {
-        if let Some(piece) = &mut self.piece {
-            piece.flow.cut_end(&self.text[at..]);
-        }
-        self.text.truncate(at);
+        self.text.cut_end(at);
         self.roomy_letter = self.roomy_letter.filter(|&letter| letter < at);
     }
 
@@ -90,7 +87,8 @@ impl TextSegment {
     }
 
     /// Cut the run in two at the byte `at` of its text and return the second
-    /// part, which goes on with what the first one is at on its last line.
+    /// part, which goes on with what the first one is at on its last line. Each
+    /// is shaped on its own.
     pub(crate) fn split_off(&mut self, at: usize) -> Self {
         let mut rest = self.clone();
         let line_start = self.text[..at].rfind('\n').map_or(0, |end| end + 1);
@@ -104,16 +102,10 @@ impl TextSegment {
         }
         self.cut_end(at);
         self.later_fade = self.later_fade.filter(|&(start, _)| start < at);
-        rest
-    }
-
-    /// Start a new line at the byte `at` of the text.
-    pub(crate) fn break_line(&mut self, at: usize) {
-        self.text.insert(at, '\n');
-        let fade_start = self.later_fade.as_mut().map(|(start, _)| start);
-        for place in fade_start.into_iter().chain(&mut self.roomy_letter) {
-            *place += usize::from(*place >= at);
+        for part in [&mut *self, &mut rest] {
+            part.text = TextPart::from(&*part.text);
         }
+        rest
     }
 
     /// Take the text of `next`, which looks the same but for a fade, into
@@ -122,7 +114,7 @@ impl TextSegment {
         if self.tags.fade.is_none() && self.later_fade.is_none() {
             self.later_fade = next.tags.fade.map(|fade| (self.text.len(), fade));
         }
-        self.text.push_str(&next.text);
+        self.text.append(&next.text);
         self.end = next.end;
     }
 }
@@ -167,12 +159,13 @@ pub fn segment_text_with_tags(
             if block.contains('\\') {
                 if !current_text.is_empty() {
                     segments.push(TextSegment {
-                        text: mem::take(&mut current_text),
+                        text: mem::take(&mut current_text).into(),
                         start: segment_start,
                         end: pos,
                         tags: reader.tags.clone(),
                         roomy_letter: None,
                         later_fade: None,
+                        breaks: Vec::new(),
                         piece: None,
                     });
                     reader.tags.karaoke = None;
@@ -190,6 +183,7 @@ pub fn segment_text_with_tags(
                 tags: reader.tags.clone(),
                 roomy_letter: None,
                 later_fade: None,
+                breaks: Vec::new(),
                 piece: None,
             });
             reader.tags.karaoke = None;
@@ -206,12 +200,13 @@ pub fn segment_text_with_tags(
         .is_some_and(|segment| segment.end == text.len());
     if !ends_in_segment {
         segments.push(TextSegment {
-            text: current_text,
+            text: current_text.into(),
             start: segment_start,
             end: text.len(),
             tags: last_tags.clone(),
             roomy_letter: None,
             later_fade: None,
+            breaks: Vec::new(),
             piece: None,
         });
     }

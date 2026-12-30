@@ -16,6 +16,7 @@ use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char};
 use super::ink::ink_extents;
 use super::script_runs::{script_runs, script_runs_from};
+use super::shaped_run::{FaceHeight, ShapedRun};
 use super::shaped_texts::ShapeKey;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::vertical::is_vertical_family;
@@ -46,14 +47,14 @@ pub fn shape_text_cached<'t>(
 ) -> Result<ShapedText, RenderError> {
     let (text, size) = (text.into(), size.into());
     let key = ShapeKey {
-        text: text.text.to_string(),
+        text: text.whole.to_string(),
         flow: text.flow.cloned(),
         family: font_family.to_string(),
         size: size.key(),
         style,
     };
-    let shape = || shape_text_with_style(text, font_family, size, style, fonts);
-    fonts.shaped().get_or_shape(key, shape)
+    let shape = || shape_run(&text, font_family, size, style, fonts);
+    Ok(fonts.shaped().get_or_shape(key, shape)?.part(&text))
 }
 
 /// Shape text with style options.
@@ -72,8 +73,22 @@ pub fn shape_text_with_style<'t>(
     style: ShapeStyle,
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
-    let RunText { text, flow } = text.into();
-    let size = size.into();
+    let text = text.into();
+    let run = shape_run(&text, font_family, size.into(), style, fonts)?;
+    Ok(run.part(&text))
+}
+
+/// Shape the whole run that `text` is a part of.
+pub(super) fn shape_run(
+    text: &RunText<'_>,
+    font_family: &str,
+    size: GlyphSize,
+    style: ShapeStyle,
+    fonts: &FontSet,
+) -> Result<ShapedRun, RenderError> {
+    let RunText {
+        whole: text, flow, ..
+    } = *text;
     let ShapeStyle { weight, italic, .. } = style;
     let is_apart = style.spaced && flow.is_none();
     let primary = LoadedFace::load(fonts, find_font(fonts, font_family, weight, italic)?)?;
@@ -117,12 +132,18 @@ pub fn shape_text_with_style<'t>(
         Some(flow) => script_runs_from(text, flow.script()),
         None => script_runs(text),
     };
+    let face_of = |id| faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
     let mut glyphs = Vec::new();
     let mut cursor = (0.0, 0.0);
     let directions = match flow {
         Some(flow) => vec![(0..text.len(), flow.direction())],
         None => directional_runs(text, is_apart),
     };
+    let is_mixed = flow.is_none()
+        && !is_apart
+        && directions
+            .iter()
+            .any(|(_, direction)| *direction == Direction::RightToLeft);
     for (range, direction) in directions {
         let mut pieces = Vec::new();
         for script in &scripts {
@@ -142,8 +163,7 @@ pub fn shape_text_with_style<'t>(
             pieces.reverse();
         }
         for (piece, id) in pieces {
-            let face = faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
-            face.shape_run(text, &piece, &with, &mut glyphs, &mut cursor)?;
+            face_of(id).shape_run(text, &piece, &with, &mut glyphs, &mut cursor)?;
         }
     }
     let width = cursor.0;
@@ -151,20 +171,25 @@ pub fn shape_text_with_style<'t>(
     // `height` is the ascent+descent box (Windows metrics) of the faces used,
     // matching libass, which takes each line's ascent and descent from the
     // faces of its glyphs; the line-to-line advance is computed in the pipeline.
-    let used = || {
-        faces
-            .iter()
-            .filter(|face| runs.is_empty() || runs.iter().any(|run| run.face == face.id))
-    };
-    let ascent = used()
-        .map(|face| face.ascent)
-        .fold(f32::NEG_INFINITY, f32::max);
-    let descent = used()
-        .map(|face| face.descent)
-        .fold(f32::INFINITY, f32::min);
+    let heights: Vec<FaceHeight> = runs
+        .into_iter()
+        .map(|run| {
+            let face = face_of(run.face);
+            FaceHeight {
+                range: run.range,
+                ascent: face.ascent,
+                descent: face.descent,
+            }
+        })
+        .collect();
+    let (ascent, descent) = heights
+        .iter()
+        .map(|face| (face.ascent, face.descent))
+        .reduce(|a, b| (a.0.max(b.0), a.1.min(b.1)))
+        .unwrap_or((faces[0].ascent, faces[0].descent));
     let (ink_min, ink_max) = ink_extents(&glyphs).unwrap_or((0.0, width));
 
-    Ok(ShapedText {
+    let whole = ShapedText {
         width,
         height: ascent - descent,
         baseline: ascent,
@@ -174,6 +199,11 @@ pub fn shape_text_with_style<'t>(
         descent,
         ink_min,
         ink_max,
+    };
+    Ok(ShapedRun {
+        whole,
+        heights,
+        is_mixed,
     })
 }
 
@@ -189,7 +219,7 @@ fn directional_runs(text: &str, spaced: bool) -> Vec<(Range<usize>, Direction)> 
     let runs = if spaced {
         single_runs(text)
     } else {
-        visual_runs(text)
+        visual_runs(text, 0..text.len())
     };
     let with_direction = |run: DirectionalRun| {
         let direction = if run.rtl {

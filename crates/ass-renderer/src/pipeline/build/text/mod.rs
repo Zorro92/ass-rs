@@ -183,7 +183,6 @@ impl super::SoftwarePipeline {
             let mut line_layers = Vec::with_capacity(line_segments.len());
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 let tags = segment.tags.clone();
-                let line_text = &segment.text;
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
                 // Shape the text first to get dimensions for proper alignment
@@ -228,7 +227,7 @@ impl super::SoftwarePipeline {
                 let mut layer = TextData {
                     event: 0,
                     fill_pass: DrawPass::Fill,
-                    text: line_text.to_string(),
+                    text: segment.text.clone(),
                     font_family: font.family.to_string(),
                     font_size,
                     color: colors.fill,

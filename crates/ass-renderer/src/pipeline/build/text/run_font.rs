@@ -84,11 +84,8 @@ impl<'a> RunFont<'a> {
         run: &TextSegment,
         fonts: &FontSet,
     ) -> Result<ShapedText, RenderError> {
-        let text = RunText {
-            text: &run.text,
-            flow: run.piece.as_ref().map(|piece| &piece.flow),
-        };
-        let mut shaped = self.shape(text, fonts)?;
+        let flow = run.piece.as_ref().map(|piece| &piece.flow);
+        let mut shaped = self.shape(RunText::new(&run.text, flow), fonts)?;
         if let Some(letter) = run.roomy_letter {
             shaped.make_room_for_letter(letter, self.spacing);
         }

@@ -47,14 +47,19 @@ impl BidiDataSource for UnpairedBrackets {
     }
 }
 
-/// Split `text` into directional runs in display order (left to right on
-/// screen), resolving it with a left-to-right base direction. A number in
-/// Arabic digits is a run of its own.
-pub(super) fn visual_runs(text: &str) -> Vec<DirectionalRun> {
+/// Split the line `line` of `text` into directional runs in display order (left
+/// to right on screen), resolving the text with a left-to-right base direction.
+/// A number in Arabic digits is a run of its own.
+pub(super) fn visual_runs(text: &str, line: Range<usize>) -> Vec<DirectionalRun> {
     let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, Some(Level::ltr()));
     let mut runs = Vec::new();
     for paragraph in &info.paragraphs {
-        let (levels, level_runs) = info.visual_runs(paragraph, paragraph.range.clone());
+        let range = &paragraph.range;
+        let line = range.start.max(line.start)..range.end.min(line.end);
+        if line.is_empty() {
+            continue;
+        }
+        let (levels, level_runs) = info.visual_runs(paragraph, line);
         runs.extend(level_runs.into_iter().map(|range| DirectionalRun {
             rtl: levels[range.start].is_rtl(),
             range,
@@ -110,7 +115,7 @@ mod tests {
     use super::{ends_paragraph, single_runs, visual_order, visual_runs, DirectionalRun};
 
     fn pieces(text: &str) -> Vec<(&str, bool)> {
-        visual_runs(text)
+        visual_runs(text, 0..text.len())
             .into_iter()
             .map(|DirectionalRun { range, rtl }| (&text[range], rtl))
             .collect()

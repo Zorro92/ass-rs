@@ -2,20 +2,24 @@
 //! pipeline's text builder.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
+use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, vec::Vec};
+use std::vec::Vec;
+
+use core::mem;
+use core::ops::Range;
 
 use crate::pipeline::{
     tag_processor::{faded, KaraokeStyle, ProcessedTags},
     text_segmenter::TextSegment,
+    TextPart,
 };
 
 use super::trim::has_visible_text;
 use super::types::TextDefaults;
 
-/// Split the event's tagged segments into logical lines on explicit `\N`
-/// newlines, preserving per-segment tags.
+/// Split the event's tagged segments into lines, at `\N` newlines and where they
+/// were broken, preserving per-segment tags.
 ///
 /// As in libass, a newline that ends a line with nothing to see on it counts
 /// towards that line's height: it adds a segment with no text and the tags of
@@ -24,7 +28,7 @@ use super::types::TextDefaults;
 /// no line.
 pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<TextSegment>> {
     let mut logical_lines: Vec<Vec<TextSegment>> = Vec::new();
-    let mut current_line_segments: Vec<TextSegment> = Vec::new();
+    let mut line: Vec<TextSegment> = Vec::new();
 
     let mut broken: Option<TextSegment> = None;
     for mut segment in segments {
@@ -34,45 +38,59 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
         if broken.as_ref().is_some_and(|run| segment.is_of_run(run)) {
             segment.cut_start(0);
         }
-        if !segment.text.contains('\n') {
-            current_line_segments.push(segment);
+        let ends = line_ends(&segment);
+        if ends.is_empty() {
+            line.push(segment);
             continue;
         }
-        let mut next_line = 0;
-        for (i, part) in segment.text.split('\n').enumerate() {
-            let start = next_line;
-            next_line += part.len() + 1;
-            if i > 0 {
-                if !has_visible_text(&current_line_segments) {
-                    current_line_segments.push(TextSegment {
-                        text: String::new(),
-                        start: segment.start,
-                        end: segment.start,
-                        tags: segment.tags.clone(),
-                        roomy_letter: None,
-                        later_fade: None,
-                        piece: None,
-                    });
-                }
-                logical_lines.push(core::mem::take(&mut current_line_segments));
+        let mut start = 0;
+        for (end, is_newline) in ends {
+            line.extend(part_of(&segment, start..end));
+            if is_newline && !has_visible_text(&line) {
+                line.push(TextSegment {
+                    text: TextPart::default(),
+                    end: segment.start,
+                    roomy_letter: None,
+                    later_fade: None,
+                    breaks: Vec::new(),
+                    piece: None,
+                    ..segment.clone()
+                });
             }
-            if !part.is_empty() {
-                let mut piece = segment.clone();
-                if i > 0 {
-                    piece.cut_start(start);
-                }
-                piece.cut_end(part.len());
-                current_line_segments.push(piece);
-            }
+            logical_lines.push(mem::take(&mut line));
+            start = end + usize::from(is_newline);
         }
+        line.extend(part_of(&segment, start..segment.text.len()));
         broken = Some(segment);
     }
 
-    if !current_line_segments.is_empty() {
-        logical_lines.push(current_line_segments);
+    if !line.is_empty() {
+        logical_lines.push(line);
     }
 
     logical_lines
+}
+
+/// Where the lines that end in `segment` do so, and whether with a newline.
+fn line_ends(segment: &TextSegment) -> Vec<(usize, bool)> {
+    let newlines = segment.text.match_indices('\n');
+    let breaks = segment.breaks.iter().map(|&at| (at, false));
+    let mut ends: Vec<_> = newlines.map(|(at, _)| (at, true)).chain(breaks).collect();
+    ends.sort_unstable();
+    ends
+}
+
+/// The bytes `part` of `segment`, if there are any.
+fn part_of(segment: &TextSegment, part: Range<usize>) -> Option<TextSegment> {
+    if part.is_empty() {
+        return None;
+    }
+    let mut piece = segment.clone();
+    if part.start > 0 {
+        piece.cut_start(part.start);
+    }
+    piece.cut_end(part.len());
+    Some(piece)
 }
 
 /// Colours of one run plus how its border and shadow treat the area under

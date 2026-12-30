@@ -17,7 +17,8 @@ use harfrust::Direction;
 use unicode_script::Script;
 
 use super::bidi::level_runs;
-use super::script_runs::{script_after, scripts_of};
+use super::script_runs::scripts_of;
+use crate::pipeline::TextPart;
 
 /// How many characters next to a piece the shaper looks at.
 const CONTEXT: usize = 5;
@@ -36,19 +37,6 @@ pub struct TextFlow {
 impl TextFlow {
     pub(crate) fn level(&self) -> u8 {
         self.level
-    }
-
-    /// Leave out the text `dropped` at the start of the piece.
-    pub(crate) fn cut_start(&mut self, dropped: &str) {
-        self.script = script_after(dropped, self.script);
-        let before = format!("{}{dropped}", self.around[0]);
-        self.around[0] = last_chars(&before).into();
-    }
-
-    /// Leave out the text `dropped` at the end of the piece.
-    pub(crate) fn cut_end(&mut self, dropped: &str) {
-        let after = format!("{dropped}{}", self.around[1]);
-        self.around[1] = first_chars(&after).into();
     }
 
     pub(super) fn direction(&self) -> Direction {
@@ -128,16 +116,34 @@ fn first_chars(text: &str) -> &str {
     &text[..next.map_or(text.len(), |(at, _)| at)]
 }
 
-/// Text to shape: a run on its own, or a piece of an event's whole text.
-#[derive(Debug, Clone, Copy)]
+/// Text to shape: a part of a run, or of a piece of an event's whole text.
+#[derive(Debug, Clone)]
 pub struct RunText<'a> {
-    pub(crate) text: &'a str,
+    /// The whole run, which is shaped before it is broken into lines.
+    pub(crate) whole: &'a str,
+    /// The bytes of it whose glyphs to give.
+    pub(crate) part: Range<usize>,
     pub(crate) flow: Option<&'a TextFlow>,
+}
+
+impl<'a> RunText<'a> {
+    /// The part `text` of a run that lies in `flow`.
+    pub(crate) fn new(text: &'a TextPart, flow: Option<&'a TextFlow>) -> Self {
+        Self {
+            whole: text.whole(),
+            part: text.range(),
+            flow,
+        }
+    }
 }
 
 impl<'a> From<&'a str> for RunText<'a> {
     fn from(text: &'a str) -> Self {
-        Self { text, flow: None }
+        Self {
+            whole: text,
+            part: 0..text.len(),
+            flow: None,
+        }
     }
 }
 
@@ -197,30 +203,6 @@ mod tests {
         assert_eq!(scripts, [Script::Hebrew; 3]);
     }
 
-    #[test]
-    fn a_cut_piece_knows_what_was_around_it() {
-        let text = "ab אב 12, גד cd";
-        let event = EventText::new(text.into());
-        let (range, mut flow) = event.pieces(3..text.len()).next().expect("a piece");
-        assert_eq!(&text[range], "אב ");
-        flow.cut_start("אב");
-        assert_eq!(flow.around, ["ab אב", "12, ג"]);
-        flow.cut_end(" ");
-        assert_eq!(flow.around, ["ab אב", " 12, "]);
-        let mut flow = EventText::new("12".into())
-            .pieces(0..2)
-            .next()
-            .expect("a piece")
-            .1;
-        assert_eq!(flow.script(), Script::Common);
-        flow.cut_start("1");
-        assert_eq!(flow.script(), Script::Common);
-        flow.cut_start("Жא 3");
-        assert_eq!(flow.script(), Script::Hebrew);
-        flow.cut_start(" 4");
-        assert_eq!(flow.script(), Script::Hebrew);
-    }
-
     /// The glyphs of the bytes `part` of `text` in a font whose Arabic letters
     /// are glyph 1 alone, 2 at the end of a word, 3 at its start and 4 inside.
     fn glyphs(text: &str, part: core::ops::Range<usize>, spaced: bool) -> Vec<u32> {
@@ -237,8 +219,8 @@ mod tests {
         let mut glyphs = Vec::new();
         for (range, flow) in event.pieces(part) {
             let run = RunText {
-                text: &text[range],
                 flow: Some(&flow),
+                ..text[range].into()
             };
             let shaped = shape_text_with_style(run, "Joined", 40.0, style, &fonts).expect("shape");
             glyphs.extend(shaped.glyphs.iter().map(|glyph| glyph.glyph_id));

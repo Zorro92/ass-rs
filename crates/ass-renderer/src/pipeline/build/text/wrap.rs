@@ -61,7 +61,7 @@ fn units(pixels: f32) -> i64 {
 
 impl super::super::SoftwarePipeline {
     /// Break the lines of an event that reach `max_width` pixels, by adding
-    /// newlines after spaces to its `runs`. `balance` makes neighbouring lines
+    /// breaks after spaces to its `runs`. `balance` makes neighbouring lines
     /// about as wide as each other; without it each line takes all the words it
     /// has room for. A drawing is laid out like a letter.
     pub(super) fn wrap_lines(
@@ -85,12 +85,9 @@ impl super::super::SoftwarePipeline {
             let characters = font.characters(run, defaults, &self.fonts)?;
             row.push_text(index, &characters, font.spacing);
         }
-        for start in wrapped_starts(&row.cells, max_width, balance)
-            .into_iter()
-            .rev()
-        {
+        for start in wrapped_starts(&row.cells, max_width, balance) {
             let (run, end) = row.ends[start - 1];
-            runs[run].break_line(end);
+            runs[run].breaks.push(end);
         }
         Ok(())
     }

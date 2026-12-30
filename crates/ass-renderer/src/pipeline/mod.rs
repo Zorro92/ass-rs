@@ -23,6 +23,7 @@ mod run_view;
 pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;
+mod text_part;
 pub mod text_segmenter;
 pub mod validation;
 
@@ -30,6 +31,7 @@ mod build;
 pub(crate) use build::is_animated;
 pub use build::SoftwarePipeline;
 pub use run_view::{RunView, Shear};
+pub use text_part::TextPart;
 
 /// Pipeline trait for processing events
 pub trait Pipeline: Send + Sync {
@@ -181,7 +183,7 @@ pub struct TextData {
     /// the event
     pub fill_pass: DrawPass,
     /// Text content
-    pub text: String,
+    pub text: TextPart,
     /// Font family
     pub font_family: String,
     /// Font size in pixels, scaled by `\fscx` and `\fscy`
@@ -250,7 +252,7 @@ impl TextData {
         Self {
             event: 0,
             fill_pass: pass,
-            text: String::new(),
+            text: TextPart::default(),
             font_family: String::new(),
             font_size: (shape.ascent + shape.descent).into(),
             color,

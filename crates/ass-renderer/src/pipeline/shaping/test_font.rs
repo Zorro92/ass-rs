@@ -158,7 +158,6 @@ pub(super) fn build_with_forms(
 }
 
 /// Give `font` this ascender instead of 800.
-#[cfg(feature = "hinting")]
 pub(super) fn set_ascender(font: &mut [u8], ascender: i16) {
     let is_record = |bytes: &[u8]| bytes == b"hhea";
     let record = font.windows(4).position(is_record).expect("hhea");

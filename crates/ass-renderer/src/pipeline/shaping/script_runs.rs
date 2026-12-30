@@ -42,13 +42,6 @@ fn scripts_from(text: &str, first: Script) -> Vec<(usize, Script)> {
     chars
 }
 
-/// The script of what follows `text` if many scripts use it, where `text`
-/// belongs to the script `first` at its start.
-pub(super) fn script_after(text: &str, first: Script) -> Script {
-    let last = scripts_from(text, first).pop();
-    last.map_or(first, |(_, script)| script)
-}
-
 /// Where the characters of `text` start and the scripts they belong to.
 pub(super) fn scripts_of(text: &str) -> Vec<(usize, Script)> {
     let mut chars = own_scripts(text);

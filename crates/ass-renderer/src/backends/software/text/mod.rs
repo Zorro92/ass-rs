@@ -147,10 +147,7 @@ impl super::SoftwareBackend {
             language: data.language,
             spaced: data.spaced,
         };
-        let text = RunText {
-            text: &data.text,
-            flow: data.flow.as_deref(),
-        };
+        let text = RunText::new(&data.text, data.flow.as_deref());
         let (family, size) = (&data.font_family, data.font_size);
         let mut shaped = shape_text_cached(text, family, size, style, &self.fonts)?;
         if let Some(letter) = data.roomy_letter {
