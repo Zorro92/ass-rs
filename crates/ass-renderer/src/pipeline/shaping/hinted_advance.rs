@@ -133,7 +133,7 @@ fn unrounded_factor(metrics: &FontMetrics) -> i64 {
 
 /// Whether the header of `face` asks for an em of whole pixels. The programs
 /// that hint a font see to it, if it has any.
-fn asks_for_whole_em(face: &Face<'_>) -> bool {
+pub(super) fn asks_for_whole_em(face: &Face<'_>) -> bool {
     let head = face.raw_face().table(Tag::from_bytes(b"head"));
     head.is_some_and(|head| head.get(17).is_some_and(|flags| flags & 8 != 0))
 }

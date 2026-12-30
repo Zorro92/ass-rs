@@ -62,11 +62,11 @@ pretty_assertions = "1.4"
 env_logger = "0.11"
 
 [features]
-default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "auto-hinting"]
+default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "hinting"]
 
 # Main feature sets
 minimal = ["nostd", "analysis-integration"]
-full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "auto-hinting"]
+full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "hinting"]
 
 # Core features
 analysis-integration = ["ass-core/analysis"]
@@ -102,10 +102,10 @@ libass-compare = []
 # (Shift-JIS, GBK, Big5, Wansung), as libass reads them.
 legacy-encodings = ["dep:encoding_rs"]
 
-# The letter widths of TrueType fonts without hinting code, as FreeType's
-# auto-hinter makes them. Without this they are rounded, which leaves some of
-# them a pixel off at the size of 256 that libass lays text out at.
-auto-hinting = ["dep:skrifa"]
+# The sizes of glyphs as FreeType's hinters make them. Without this they are
+# rounded, which leaves some letters of fonts without hinting code, and some
+# marks, a pixel off at the size of 256 that libass lays text out at.
+hinting = ["dep:skrifa"]
 
 # Unicode wrapping support
 unicode-wrap = ["ass-core/unicode-wrap"]

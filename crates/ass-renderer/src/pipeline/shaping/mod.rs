@@ -3,7 +3,6 @@
 mod aliases;
 mod arabic_charset;
 mod arabic_pua;
-pub(crate) mod auto_hinter;
 pub(crate) mod bidi;
 mod charmap;
 mod embolden;
@@ -20,10 +19,13 @@ mod glyph_outline;
 mod glyph_renderer;
 mod glyph_size;
 mod hinted_advance;
+pub(crate) mod hinter;
 mod ink;
 pub(crate) mod instances;
 mod joiners;
 mod letter_part;
+#[cfg(feature = "hinting")]
+mod resized_font;
 mod run_width;
 mod script_language;
 mod script_runs;

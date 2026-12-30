@@ -43,9 +43,9 @@ impl LoadedFace {
     }
 
     /// The font file and the index of the face in it.
-    #[cfg(feature = "auto-hinting")]
-    pub(super) fn file(&self) -> (&[u8], u32) {
-        (self.data.as_ref().as_ref(), self.index)
+    #[cfg(feature = "hinting")]
+    pub(super) fn file(&self) -> (&FontData, u32) {
+        (&self.data, self.index)
     }
 
     /// Parse the face for tables and outlines.

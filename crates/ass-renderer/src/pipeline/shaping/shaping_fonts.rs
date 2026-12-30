@@ -30,18 +30,18 @@ impl ShapingFonts {
         if let Some(font) = fonts.get(&id) {
             return Some(font);
         }
-        let font = Arc::new(font_at(data, index)?);
+        let font = Font::new(Arc::clone(data), index & 0xFFFF)?;
+        let font = Arc::new(in_style(font, index));
         let size = data.as_ref().as_ref().len();
         fonts.store(id, Arc::clone(&font), size);
         Some(font)
     }
 }
 
-fn font_at(data: &FontData, index: u32) -> Option<Font> {
-    let font = Font::new(Arc::clone(data), index & 0xFFFF)?;
-    let style = (index >> 16).checked_sub(1);
-    Some(style.map_or_else(
-        || font.clone(),
-        |style| font.instance_builder().named_instance(style).build(),
-    ))
+/// `font` in the named style that the `index` of its face has, if any.
+pub(super) fn in_style(font: Font, index: u32) -> Font {
+    match (index >> 16).checked_sub(1) {
+        Some(style) => font.instance_builder().named_instance(style).build(),
+        None => font,
+    }
 }

@@ -120,25 +120,45 @@ mod tests {
         build_with_charset(map.len() as u16 + 1, &[(3, 1, &map)], NAMES, None)
     }
 
-    /// The font has no rules for marks. The letter is 200 units wide, which are
-    /// 51 pixels, and 400 high, which are in 103 pixels. The marks are in 26 by
-    /// 14 pixels from 25 up. The gap below each is 62 units, a 16th of the em.
-    #[test]
-    fn marks_go_over_letters_by_whole_pixels() {
-        let map = [(0x78, 1), (0x301, 2), (0x308, 3)];
-        let boxes = [[0; 4], [0, 0, 200, 400], [0, 100, 100, 150], [0; 4]];
-        let font = build_with_boxes(4, &[(3, 1, &map)], NAMES, None, &boxes);
-        let glyphs = shaped(font, "x\u{301}\u{301}");
-        let across = (51.0_f32 - 26.0) / 2.0 - 51.0;
+    /// Where the glyphs of an x with two acutes go in a font without rules for
+    /// marks. The letter is 200 units wide, which are 51 pixels, and has these
+    /// `boxes`, like the mark.
+    fn with_two_marks(boxes: [[i16; 4]; 2]) -> Vec<(u32, [f32; 2])> {
+        let map = [(0x78, 1), (0x301, 2)];
+        let boxes = [[0; 4], boxes[0], boxes[1]];
+        let font = build_with_boxes(3, &[(3, 1, &map)], NAMES, None, &boxes);
+        shaped(font, "x\u{301}\u{301}")
+    }
+
+    /// What [`with_two_marks`] gives when the letter is `top` pixels high and the
+    /// mark is in `width` pixels, from `low` to `high`. The gap below each mark is
+    /// 62 units, a 16th of the em.
+    fn stacked(top: f32, width: f32, [low, high]: [f32; 2]) -> [(u32, [f32; 2]); 3] {
+        let across = (51.0 - width) / 2.0 - 51.0;
         let gap = 15.875;
-        assert_eq!(
-            glyphs,
-            [
-                (1, [0.0, 0.0]),
-                (2, [across, -(103.0 + gap - 25.0)]),
-                (2, [across, -(103.0 + gap - 25.0 + 14.0 + gap)]),
-            ]
-        );
+        let first = top + gap - low;
+        let second = first + high - low + gap;
+        [
+            (1, [0.0, 0.0]),
+            (2, [across, -first]),
+            (2, [across, -second]),
+        ]
+    }
+
+    /// 125 units of this font are 32 pixels.
+    #[test]
+    fn marks_go_over_letters() {
+        let glyphs = with_two_marks([[0, 0, 125, 500], [0, 125, 125, 250]]);
+        assert_eq!(glyphs, stacked(128.0, 32.0, [32.0, 64.0]));
+    }
+
+    /// FreeType hints the letter to 102.4 pixels, and the mark to go from 26 up
+    /// instead of 25.6.
+    #[cfg(feature = "hinting")]
+    #[test]
+    fn marks_go_by_the_whole_pixels_of_hinted_glyphs() {
+        let glyphs = with_two_marks([[0, 0, 200, 400], [0, 100, 100, 150]]);
+        assert_eq!(glyphs, stacked(103.0, 26.0, [26.0, 39.0]));
     }
 
     #[test]

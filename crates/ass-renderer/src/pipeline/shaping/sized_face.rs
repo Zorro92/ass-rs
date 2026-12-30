@@ -13,10 +13,10 @@ use fontdb::ID as FontId;
 use harfrust::{Buffer, Direction, Feature, Font, Script, ShapeOptions, ShaperFont};
 use ttf_parser::GlyphId;
 
-use super::auto_hinter::AutoHinters;
 use super::faces::LoadedFace;
 use super::font_queries::{own_id, FontQueries};
 use super::hinted_advance::{is_hinted_by_code, HintedAdvances};
+use super::hinter::{HintedGlyph, Hinters};
 use super::ink::glyph_ink;
 use super::joiners::joiners_around;
 use super::script_language::run_language;
@@ -49,8 +49,10 @@ pub(super) struct TextPiece {
 pub(super) struct SizedFace<'a> {
     pub(super) id: FontId,
     face: &'a LoadedFace,
-    /// What hints the face if it has no code for that.
-    auto_hinters: Option<&'a AutoHinters>,
+    /// What hints the glyphs of the face, unless they are in font units.
+    hinters: Option<&'a Hinters>,
+    /// Whether that moves the edges of its glyphs sideways, too.
+    is_auto_hinted: bool,
     pub(super) ttf: ttf_parser::Face<'a>,
     /// The rules of the face.
     font: Arc<Font>,
@@ -79,11 +81,11 @@ impl<'a> SizedFace<'a> {
         let metrics = FontMetrics::from_face(&ttf);
         let advances = HintedAdvances::of(&ttf, &metrics, size);
         let height = |units: f32| size.y(advances.height(units as i32));
-        let is_auto_hinted = !size.is_of_font() && is_hinted_by_code(&ttf) == Some(false);
         Ok(Self {
             id: face.id,
             face,
-            auto_hinters: is_auto_hinted.then(|| fonts.auto_hinters()),
+            hinters: (!size.is_of_font()).then(|| fonts.hinters()),
+            is_auto_hinted: is_hinted_by_code(&ttf) == Some(false),
             font: face.shaping_font(fonts)?,
             advances,
             size,
@@ -161,19 +163,25 @@ impl<'a> SizedFace<'a> {
                 .advances
                 .whole(vertical_advance(&self.ttf, glyph) as i32);
         }
-        let factor = self.advances.factor();
-        let hinted = self
-            .auto_hinters
-            .and_then(|hinters| hinters.advance(self.face, &self.ttf, factor, glyph));
-        hinted.unwrap_or_else(|| {
+        let hinted = self.is_auto_hinted.then(|| self.hinted(glyph)).flatten();
+        hinted.and_then(|glyph| glyph.advance).unwrap_or_else(|| {
             let own = self.ttf.glyph_hor_advance(glyph).map_or(0, i32::from);
             self.advances.whole(own)
         })
     }
 
+    /// `glyph` after hinting it.
+    fn hinted(&self, glyph: GlyphId) -> Option<HintedGlyph> {
+        self.hinters?
+            .hinted(self.face, &self.ttf, self.advances, glyph)
+    }
+
     /// The pixels that `glyph` lies in at the shaping size: the left, bottom,
     /// right and top edge in 64ths.
     pub(super) fn covered(&self, glyph: GlyphId) -> [i64; 4] {
+        if let Some(hinted) = self.hinted(glyph) {
+            return hinted.covered;
+        }
         let Some(bbox) = self.ttf.glyph_bounding_box(glyph) else {
             return [0; 4];
         };
@@ -216,7 +224,7 @@ impl<'a> SizedFace<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::faces::LoadedFace;
-    use super::super::test_font::{build, build_with_boxes, build_with_forms, set_ascender, Name};
+    use super::super::test_font::{build, build_with_boxes, build_with_forms, Name};
     use super::super::{GlyphSize, ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace, TextPiece};
     use crate::pipeline::font_set::FontSet;
@@ -314,7 +322,7 @@ mod tests {
 
     /// The advances are what FreeType makes of the same font. Rounded, those
     /// of n and l would be 77 and 102.
-    #[cfg(feature = "auto-hinting")]
+    #[cfg(feature = "hinting")]
     #[test]
     fn letters_without_hinting_code_are_auto_hinted() {
         let map: Vec<(u16, u16)> = "onlא7中".chars().map(|ch| ch as u16).zip(1..).collect();
@@ -335,13 +343,13 @@ mod tests {
 
     /// The n is 24 pixels wide in FreeType. It would be 23 if the em were rounded
     /// to a whole 64th of a pixel, which it is 7553.7 of here.
-    #[cfg(feature = "auto-hinting")]
+    #[cfg(feature = "hinting")]
     #[test]
     fn auto_hinted_letters_have_their_exact_size() {
         let map = [('n' as u16, 1), ('o' as u16, 2)];
         let boxes = [[0; 4], [32, 0, 134, 415], [27, 0, 128, 466]];
         let mut font = build_with_boxes(3, &[(3, 1, &map)], NAMES, None, &boxes);
-        set_ascender(&mut font, 1969);
+        super::super::test_font::set_ascender(&mut font, 1969);
         let glyphs = shape(font, "no", Direction::LeftToRight, 256.0);
         let advances: Vec<_> = glyphs.iter().map(|g| g.x_advance).collect();
         assert_eq!(advances, [24.0, 35.0]);
