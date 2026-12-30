@@ -190,3 +190,19 @@ fn test_parse_style_line_starred_name_before_too_many_fields() {
     assert_eq!((style.name, style.parent), ("*Default", None));
     assert_eq!((style.fontname, style.fontsize), ("Arial", "24"));
 }
+
+/// It tells a missing field from an empty one.
+#[test]
+fn test_parse_style_line_missing_fields_are_not_in_the_source() {
+    let format = ["Name", "ScaleX", "ScaleY"];
+    let is_there = |line: &str, format: &[&'static str]| {
+        let style = StylesParser::parse_style_line(line, format, 1).unwrap();
+        assert_eq!((style.scale_x, style.scale_y), ("", ""));
+        let source = crate::Spans::new(line);
+        [style.scale_x, style.scale_y].map(|field| source.validate_span(field))
+    };
+    assert_eq!(is_there("Sign,,", &format), [true, false]);
+    assert_eq!(is_there("Sign,, ", &format), [true, false]);
+    assert_eq!(is_there("Sign, ,,", &format), [true, true]);
+    assert_eq!(is_there("Sign", &["Name"]), [false, false]);
+}

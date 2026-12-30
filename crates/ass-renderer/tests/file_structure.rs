@@ -138,3 +138,14 @@ fn events_without_a_style_field_have_the_built_in_style() {
         assert!(frame(&[INFO, STYLES, &events]) == plain, "{format}");
     }
 }
+
+/// A format line says nothing about the styles before it.
+#[test]
+fn a_style_keeps_the_scale_of_its_own_format() {
+    let old = "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding\nStyle: Old,Arial,24,&H00FFFF,&H0000FF,&H000000,&H000000,0,0,1,2,2,2,10,10,10,0,1\n";
+    let event = FIRST.replace("Default", "Old");
+    let [before, after] = [[old, STYLES], [STYLES, old]]
+        .map(|[first, second]| frame(&[INFO, first, second, EVENTS, &event]));
+    assert!(before == after);
+    assert!(before.iter().any(|&value| value > 0), "nothing is drawn");
+}

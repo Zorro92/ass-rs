@@ -54,16 +54,20 @@ pub(super) const DEFAULT_V4_FORMAT: [&str; 18] = [
 
 /// A style as read from its line.
 pub(super) struct StyleLine<'a> {
-    /// The style. The fields that the line doesn't have are empty.
+    /// The style. The fields that the line doesn't have are empty and, unlike
+    /// empty ones that it has, not a part of the source.
     pub(super) style: Style<'a>,
     /// How many fields the line has without the name of a parent.
     pub(super) found: usize,
 }
 
-/// Read a style from its `line`, whose fields are named by `format`.
+/// Read a style from its `line`, whose fields are named by `format`. If there is
+/// nothing after the last comma, the line doesn't have that field.
 pub(super) fn read_style<'a>(line: &'a str, format: &[&str], span: Span) -> StyleLine<'a> {
     let (own_fields, parent) = split_parent(line, format.len());
-    let parts: Vec<&str> = own_fields.split(',').collect();
+    let mut parts: Vec<&str> = own_fields.split(',').collect();
+    let found = parts.len();
+    parts.truncate(own_fields.trim_end().split_terminator(',').count());
     let raw_field = |name: &str| {
         let place = format
             .iter()
@@ -104,10 +108,7 @@ pub(super) fn read_style<'a>(line: &'a str, format: &[&str], span: Span) -> Styl
         alpha_level: optional_field("AlphaLevel"),
         span,
     };
-    StyleLine {
-        style,
-        found: parts.len(),
-    }
+    StyleLine { style, found }
 }
 
 /// Split `*Parent,` off a style `line` that builds on another style: a line with
