@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::backends::coverage::clip::ClipRect;
 use crate::pipeline::drawing::ClipShape;
-use crate::pipeline::shaping::{run_stretch, REGULAR};
+use crate::pipeline::shaping::REGULAR;
 use crate::pipeline::{TextData, TextEffect};
 
 /// The widest blur that is drawn, in screen pixels. libass's `\blur100` only
@@ -41,8 +41,6 @@ pub(super) struct RunEffects {
     /// How much of the syllable is sung, and the colour of the rest.
     pub(super) karaoke: Option<(f32, Colour)>,
     pub(super) rotation: Option<Rotation>,
-    /// How much wider than shaped the run is drawn.
-    pub(super) stretch: f32,
     /// `\fax` and `\fay`.
     pub(super) shear: (f32, f32),
     pub(super) clip: Option<ClipRect>,
@@ -70,7 +68,6 @@ impl RunEffects {
             shadow: None,
             karaoke: None,
             rotation: None,
-            stretch: 1.0,
             shear: (0.0, 0.0),
             clip: None,
             clip_shape: None,
@@ -124,7 +121,6 @@ impl RunEffects {
                 });
             }
             TextEffect::Shear { x, y } => self.shear = (x, y),
-            TextEffect::Scale { x, y } => self.stretch = run_stretch(x, y),
             TextEffect::Clip {
                 x1,
                 y1,

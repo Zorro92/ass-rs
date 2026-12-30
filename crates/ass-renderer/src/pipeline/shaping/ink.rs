@@ -2,7 +2,6 @@
 
 use ttf_parser::GlyphId;
 
-use super::hinted_advance::unit_size;
 use super::sized_face::SizedFace;
 use super::source::glyph_path;
 use super::vertical::Turn;
@@ -19,13 +18,13 @@ pub(super) fn glyph_ink(
     let is_plain = !turned && synthetic == SyntheticStyle::default();
     if is_plain {
         let bbox = face.ttf.glyph_bounding_box(glyph)?;
-        let column = |units: i16| f32::from(units) * face.scale;
+        let column = |units: i16| face.size.x(face.advances.exact(units.into()));
         return Some((column(bbox.x_min), column(bbox.x_max)));
     }
     let turn = turned.then(|| Turn::of(&face.ttf, glyph, face.advances));
     let outline = glyph_path(&face.ttf, glyph, face.advances, synthetic, turn.as_ref())?;
     let bounds = outline.bounds();
-    let column = |units: f32| units * unit_size(face.font_size) as f32;
+    let column = |units: f32| face.size.x(units.round() as i64);
     Some((column(bounds.left()), column(bounds.right())))
 }
 

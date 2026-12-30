@@ -252,8 +252,8 @@ fn ink_extents_use_each_glyph_face() {
     let (left, _) = glyph_ink(&fonts, &shaped, 0);
     let (_, right) = glyph_ink(&fonts, &shaped, 1);
     assert!(left > 0.5, "H has a left side bearing");
-    assert!((shaped.ink_min - left).abs() < 1e-3);
-    assert!((shaped.ink_max - right).abs() < 1e-3);
+    assert!((shaped.ink_min - left).abs() < 1.0 / 64.0);
+    assert!((shaped.ink_max - right).abs() < 1.0 / 64.0);
     assert!(shaped.ink_max < shaped.width);
 }
 

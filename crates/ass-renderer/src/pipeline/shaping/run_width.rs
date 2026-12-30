@@ -1,21 +1,9 @@
 //! The layout of a shaped run in its line: its glyph advances and letter
-//! spacing, stretched by `\fscx`.
+//! spacing.
 
 use tiny_skia::Point;
 
 use super::{ShapedGlyph, ShapedText};
-
-/// How much wider than its shaped glyphs a run is drawn. `\fscy` is part of
-/// the font size a run is shaped at, which scales both axes, so the width
-/// only needs `\fscx` over `\fscy` (both in percent).
-#[must_use]
-pub fn run_stretch(scale_x: f32, scale_y: f32) -> f32 {
-    if scale_y == 0.0 {
-        scale_x / 100.0
-    } else {
-        scale_x / scale_y
-    }
-}
 
 impl ShapedText {
     /// Width with `spacing` after every character, the last one included, as
@@ -25,14 +13,6 @@ impl ShapedText {
     pub fn spaced_width(&self, spacing: f32) -> f32 {
         let clusters = self.glyphs.chunk_by(|a, b| a.cluster == b.cluster).count();
         self.width + spacing * clusters as f32
-    }
-
-    /// Take away the height of the line, not the width of the text.
-    pub(crate) fn flatten(&mut self) {
-        self.height = 0.0;
-        self.baseline = 0.0;
-        self.ascent = 0.0;
-        self.descent = 0.0;
     }
 
     /// Let the last letter of `text`, which was shaped, take as much room as
@@ -100,16 +80,8 @@ impl ShapedText {
 
 #[cfg(test)]
 mod tests {
-    use super::run_stretch;
     use crate::pipeline::font_set::FontSet;
     use crate::pipeline::shaping::shape_text;
-
-    #[test]
-    fn the_stretch_takes_fscy_out_of_the_width() {
-        assert_eq!(run_stretch(100.0, 100.0), 1.0);
-        assert_eq!(run_stretch(150.0, 50.0), 3.0);
-        assert_eq!(run_stretch(150.0, 0.0), 1.5);
-    }
 
     #[test]
     fn a_sheared_baseline_does_not_climb_with_the_spacing() {

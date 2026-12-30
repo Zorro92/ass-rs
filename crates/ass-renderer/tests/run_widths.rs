@@ -4,18 +4,24 @@
 //! where it ends.
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
-use ass_core::parser::Script;
+use ass_core::parser::{Event, Script, Section};
 use ass_renderer::backends::BackendType;
+use ass_renderer::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline};
 use ass_renderer::renderer::{RenderContext, Renderer};
 
 const W: usize = 640;
 
-/// Render `text` at 640x360 in a script `play_res_x` wide, 40 px Arial with
-/// no border and margins of 0.
-fn render_at(play_res_x: u32, text: &str) -> Vec<u8> {
-    let script = format!(
+/// A script `play_res_x` wide with `text` in 40 px Arial, no border and
+/// margins of 0.
+fn script_of(play_res_x: u32, text: &str) -> String {
+    format!(
         "[Script Info]\nPlayResX: {play_res_x}\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{text}\n"
-    );
+    )
+}
+
+/// Render `text` at 640x360 in a script `play_res_x` wide.
+fn render_at(play_res_x: u32, text: &str) -> Vec<u8> {
+    let script = script_of(play_res_x, text);
     let script = Script::parse(&script).expect("parse");
     let mut renderer =
         Renderer::new(BackendType::Software, RenderContext::new(640, 360)).expect("renderer");
@@ -38,6 +44,33 @@ fn columns(frame: &[u8]) -> (i32, i32) {
         .collect();
     let edge = |column: Option<&usize>| i32::try_from(*column.expect("ink")).expect("column");
     (edge(inked.iter().min()), edge(inked.iter().max()))
+}
+
+/// Where each run of `text` starts, in pixels.
+fn run_starts(text: &str) -> Vec<f32> {
+    let script = script_of(640, text);
+    let script = Script::parse(&script).expect("parse");
+    let mut pipeline = SoftwarePipeline::default();
+    pipeline.prepare_script(&script, None).expect("prepare");
+    let events: Vec<&Event> = script
+        .sections()
+        .iter()
+        .filter_map(|section| match section {
+            Section::Events(events) => Some(events),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let layers = pipeline
+        .process_events(&events, 100.into(), &RenderContext::new(640, 360))
+        .expect("process");
+    layers
+        .iter()
+        .filter_map(|layer| match layer {
+            IntermediateLayer::Text(text) => Some(text.x),
+            _ => None,
+        })
+        .collect()
 }
 
 fn assert_near(actual: i32, expected: i32, what: &str) {
@@ -115,6 +148,18 @@ fn fscy_does_not_change_the_width() {
     let plain = ink_columns(r"{\an7}HHH{\fscy100}H");
     let flat = ink_columns(r"{\an7\fscy50}HHH{\fscy100}H");
     assert_near(flat.1, plain.1, "right edge of the second run");
+}
+
+/// Each letter's advance is rounded to a 64th of a pixel as wide as it is
+/// drawn, not as wide as its height would make it.
+#[test]
+fn the_next_run_starts_at_the_same_64th_whatever_the_fscy() {
+    let plain = run_starts(r"{\an7\1c&H0000FF&}Hamburgefonstiv{\r}H");
+    for scale in ["247.2", "60", "13"] {
+        let tall = format!(r"{{\an7\fscy{scale}}}Hamburgefonstiv{{\r}}H");
+        assert_eq!(run_starts(&tall), plain, "\\fscy{scale}");
+    }
+    assert_eq!((plain[1] * 64.0).fract(), 0.0);
 }
 
 /// libass spaces every character, so a mark moves away from its letter.

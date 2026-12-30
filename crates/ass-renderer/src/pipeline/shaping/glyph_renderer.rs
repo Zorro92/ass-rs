@@ -12,7 +12,6 @@ use fontdb::{Database as FontDatabase, ID as FontId};
 use tiny_skia::{Path, Point};
 
 use super::faces::LoadedFace;
-use super::hinted_advance::unit_size;
 use super::source::source_outline;
 use super::{ShapedGlyph, ShapedText, SyntheticStyle, TextLines};
 
@@ -125,10 +124,9 @@ impl GlyphRenderer {
                 outline
             }
         };
-        let unit = unit_size(glyph.size);
         Ok(outline.map(|outline| PlacedOutline {
             outline,
-            scale: (unit, unit),
+            scale: glyph.size.units(),
             offset: (0.0, 0.0),
             pen,
         }))

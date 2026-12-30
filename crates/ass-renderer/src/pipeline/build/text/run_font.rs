@@ -4,7 +4,7 @@
 
 use super::types::TextDefaults;
 use crate::pipeline::font_set::FontSet;
-use crate::pipeline::shaping::{run_stretch, shape_text_cached, ShapeStyle, ShapedText};
+use crate::pipeline::shaping::{shape_text_cached, GlyphSize, ShapeStyle, ShapedText};
 use crate::pipeline::tag_processor::ProcessedTags;
 use crate::pipeline::text_segmenter::TextSegment;
 use crate::utils::{to_64ths, RenderError};
@@ -12,16 +12,11 @@ use crate::utils::{to_64ths, RenderError};
 /// Family, size and style of a run's font, and its horizontal layout.
 pub(super) struct RunFont<'a> {
     pub(super) family: &'a str,
-    /// Font size in frame pixels, with `\fscy` applied unless it is 0.
-    pub(super) size: f32,
-    /// Whether an `\fscy` of 0 leaves the text without height. It is not
-    /// drawn then, but takes up its width.
-    pub(super) flat: bool,
+    /// Font size in frame pixels, scaled by `\fscx` and `\fscy`.
+    pub(super) size: GlyphSize,
     style: ShapeStyle,
-    /// Letter spacing in frame pixels, before `stretch`.
+    /// Letter spacing in frame pixels, scaled by `\fscx`.
     pub(super) spacing: f32,
-    /// Drawn width over shaped width.
-    pub(super) stretch: f32,
 }
 
 impl<'a> RunFont<'a> {
@@ -36,16 +31,12 @@ impl<'a> RunFont<'a> {
     ) -> Self {
         let scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
         let scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
-        let stretch = run_stretch(scale_x, scale_y);
+        let size = tags.font.size.unwrap_or(defaults.font_size_base).abs();
+        let size = f64::from(size) * f64::from(screen_scale.1);
         let spacing = tags.font.spacing.unwrap_or(defaults.spacing) * screen_scale.0;
-        let drawn_spacing = to_64ths(spacing * scale_x / 100.0);
-        let flat = scale_y == 0.0;
         Self {
             family: tags.font.name.as_deref().unwrap_or(defaults.font_name),
-            size: tags.font.size.unwrap_or(defaults.font_size_base).abs()
-                * screen_scale.1
-                * if flat { 1.0 } else { scale_y / 100.0 },
-            flat,
+            size: GlyphSize::scaled(size, (scale_x, scale_y)),
             style: ShapeStyle {
                 weight: tags.formatting.weight.unwrap_or(defaults.weight),
                 italic: tags.formatting.italic.unwrap_or(defaults.italic),
@@ -53,12 +44,7 @@ impl<'a> RunFont<'a> {
                 language: defaults.language,
                 spaced: spacing != 0.0,
             },
-            spacing: if stretch == 0.0 {
-                0.0
-            } else {
-                drawn_spacing / stretch
-            },
-            stretch,
+            spacing: to_64ths(spacing * scale_x / 100.0),
         }
     }
 
@@ -83,14 +69,11 @@ impl<'a> RunFont<'a> {
         if run.ends_italics {
             shaped.make_room_for_last_letter(&run.text, self.spacing);
         }
-        if self.flat {
-            shaped.flatten();
-        }
         Ok(shaped)
     }
 
     /// The width `shaped` takes up on its line.
     pub(super) fn width(&self, shaped: &ShapedText) -> f32 {
-        shaped.spaced_width(self.spacing) * self.stretch
+        shaped.spaced_width(self.spacing)
     }
 }

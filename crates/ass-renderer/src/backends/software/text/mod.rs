@@ -48,9 +48,10 @@ impl super::SoftwareBackend {
         let masks = self.run_masks(data, &run, &shaped, &placement)?;
 
         let pixel = placement.pixel;
-        let stretch = run.stretch * data.pixel_aspect;
-        let sweep_width =
-            || f64::from((shaped.spaced_width(data.spacing) - data.spacing) * stretch);
+        let sweep_width = || {
+            let width = shaped.spaced_width(data.spacing) - data.spacing;
+            f64::from(width * data.pixel_aspect)
+        };
         if let Some((colour, x, y)) = run.shadow {
             let shadow = masks.shadow((x, y), data.shadow_under_fill);
             let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));

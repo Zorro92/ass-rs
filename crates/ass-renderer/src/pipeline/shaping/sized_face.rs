@@ -16,7 +16,7 @@ use super::ink::glyph_ink;
 use super::legacy_layout::{legacy_units, GlyphUnits};
 use super::script_language::run_language;
 use super::vertical::{turns, vertical_advance};
-use super::{FontMetrics, ShapeStyle, ShapedGlyph, SyntheticStyle};
+use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle};
 
 /// What the runs of a text are shaped with, whichever face they use.
 pub(super) struct RunFeatures {
@@ -47,11 +47,9 @@ pub(super) struct SizedFace<'a> {
     charmap: Charmap<'a>,
     pub(super) advances: HintedAdvances,
     /// The ASS font size.
-    pub(super) font_size: f32,
-    /// Em size in pixels.
+    pub(super) size: GlyphSize,
+    /// The height of the em in pixels.
     pub(super) em_size: f32,
-    /// Pixels per font unit.
-    pub(super) scale: f32,
     /// Ascender in pixels, above the baseline.
     pub(super) ascent: f32,
     /// Descender in pixels, negative below the baseline.
@@ -61,38 +59,36 @@ pub(super) struct SizedFace<'a> {
 }
 
 impl<'a> SizedFace<'a> {
-    /// Parse `face` and size it for `font_size`, to be drawn in `style`.
+    /// Parse `face` and give it a `size`, to be drawn in `style`.
     pub(super) fn new(
         face: &'a LoadedFace,
-        font_size: f32,
+        size: GlyphSize,
         style: ShapeStyle,
     ) -> Result<Self, RenderError> {
         let ttf = face.ttf()?;
         let metrics = FontMetrics::from_face(&ttf);
         let advances = HintedAdvances::of(&ttf, &metrics);
-        let em_size = metrics.em_size(font_size);
-        let scale = em_size / metrics.units_per_em;
         Ok(Self {
             id: face.id,
             shaper: face.shaper()?,
             charmap: Charmap::of(&ttf),
             advances,
-            font_size,
+            size,
             synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),
             ttf,
-            em_size,
-            scale,
-            ascent: advances.line_part(metrics.ascender, font_size),
-            descent: advances.line_part(metrics.descender, font_size),
+            em_size: metrics.em_size(size.down as f32),
+            ascent: size.y(advances.exact(metrics.ascender as i32)),
+            descent: size.y(advances.exact(metrics.descender as i32)),
         })
     }
 
     /// Shape a `piece` of `text` and append its glyphs at `cursor`, advancing
-    /// it. Clusters index the whole text. Font units point up and pixels down, so vertical
-    /// offsets and advances change sign. In an `@` font the glyphs of
-    /// characters from U+02F1 up are turned and advance by their vertical
-    /// advance. A mark without an advance stays as far from the start of its
-    /// letter as the font says, whatever the letter's advance is rounded to.
+    /// it. Clusters index the whole text. Font units point up and pixels
+    /// down, so vertical offsets and advances change sign. In an `@` font the
+    /// glyphs of characters from U+02F1 up are turned and advance by their
+    /// vertical advance. A mark without an advance stays as far from the start
+    /// of its letter as the font says, whatever the letter's advance is
+    /// rounded to.
     pub(super) fn shape_run(
         &self,
         text: &str,
@@ -101,7 +97,7 @@ impl<'a> SizedFace<'a> {
         glyphs: &mut Vec<ShapedGlyph>,
         cursor: &mut (f32, f32),
     ) {
-        let scale = self.scale;
+        let (advances, size) = (self.advances, self.size);
         let cluster_offset = u32::try_from(piece.range.start).unwrap_or(u32::MAX);
         let text = &text[piece.range.clone()];
         let units = if self.charmap.is_legacy() {
@@ -109,7 +105,7 @@ impl<'a> SizedFace<'a> {
         } else {
             self.harfbuzz_run(text, piece, with)
         };
-        let mut letter = (u32::MAX, 0.0);
+        let mut letter = (u32::MAX, 0);
         for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
             let turned = with.vertical
                 && text
@@ -124,25 +120,28 @@ impl<'a> SizedFace<'a> {
                 let own = self.ttf.glyph_hor_advance(id).map_or(0, i32::from);
                 (own, x_advance)
             };
-            let x_advance = self.advances.pixels(own, shaped, self.font_size);
+            let advance = advances.hinted(own, shaped);
             if letter.0 != cluster {
-                letter = (cluster, 0.0);
+                letter = (cluster, 0);
             }
-            let grown = if shaped == 0 { letter.1 } else { 0.0 };
-            letter.1 += x_advance - shaped as f32 * scale;
-            let x_offset = x_offset as f32 * scale - grown;
+            let grown = if shaped == 0 { letter.1 } else { 0 };
+            letter.1 += advance - advances.exact(shaped);
+            let x_offset = size.x(advances.exact(x_offset) - grown);
+            let y_offset = -size.y(advances.exact(y_offset));
+            let x_advance = size.x(advance);
+            let y_advance = -size.y(advances.exact(y_advance));
             glyphs.push(ShapedGlyph {
                 glyph_id,
                 x_position: cursor.0 + x_offset,
-                y_position: cursor.1 - y_offset as f32 * scale,
+                y_position: cursor.1 + y_offset,
                 x_offset,
-                y_offset: -y_offset as f32 * scale,
+                y_offset,
                 x_advance,
-                y_advance: -y_advance as f32 * scale,
+                y_advance,
                 cluster: cluster.saturating_add(cluster_offset),
                 font_id: self.id,
                 font_size: self.em_size,
-                size: self.font_size,
+                size,
                 ascent: self.ascent,
                 descent: self.descent,
                 turned,
@@ -150,7 +149,7 @@ impl<'a> SizedFace<'a> {
                 ink: glyph_ink(self, id, turned, self.synthetic),
             });
             cursor.0 += x_advance;
-            cursor.1 -= y_advance as f32 * scale;
+            cursor.1 += y_advance;
         }
     }
 
@@ -203,7 +202,7 @@ mod tests {
         db.load_font_data(font);
         let id = db.faces().next().expect("face").id;
         let loaded = LoadedFace::load(&db, id).expect("load");
-        let face = SizedFace::new(&loaded, size, ShapeStyle::default()).expect("size");
+        let face = SizedFace::new(&loaded, size.into(), ShapeStyle::default()).expect("size");
         let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
         let with = RunFeatures {
             features: Vec::new(),
@@ -258,7 +257,7 @@ mod tests {
         let glyphs = shape(font, "بَج", None, 10.0);
         let fatha = &glyphs[1];
         assert_eq!(fatha.glyph_id, 3);
-        assert!((fatha.y_position + 4.62).abs() < 1e-4);
-        assert!((fatha.y_offset + 4.62).abs() < 1e-4);
+        let up = -(4.62_f32 * 64.0).round() / 64.0;
+        assert_eq!((fatha.y_position, fatha.y_offset), (up, up));
     }
 }

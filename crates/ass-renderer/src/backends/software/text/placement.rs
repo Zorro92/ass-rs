@@ -1,5 +1,5 @@
 //! Where a run's glyphs go around its anchor, the pen's start on the baseline:
-//! they are stretched by `\fscx`, which is where the border grows, sheared by
+//! they get their size, which is where the border grows, are sheared by
 //! `\fax`/`\fay` one by one, each around its own origin, and then turned
 //! together by `\frx`, `\fry` and `\frz` in front of a camera. The picture
 //! this makes is stretched sideways last, if the frame's pixels are not
@@ -38,16 +38,14 @@ pub(super) struct Placement {
     column: f64,
     /// Where the `view` shows this middle.
     first: (f64, f64),
-    /// How much wider the glyphs are drawn, before the rest.
-    stretch: f64,
-    /// The shear of the stretched glyphs.
+    /// The shear of the glyphs.
     shear: Matrix,
     /// The turn of the run, up to a move on the screen.
     view: Matrix,
 }
 
 /// A [`Placement`] without its pixel, as bits.
-pub(super) type PlacementKey = ([[[u64; 3]; 3]; 2], u64, (i32, i32));
+pub(super) type PlacementKey = ([[[u64; 3]; 3]; 2], (i32, i32));
 
 impl Placement {
     /// The placement of a run with its anchor at `anchor`, whose `first` glyph
@@ -60,19 +58,13 @@ impl Placement {
         first: Option<&PlacedOutline>,
     ) -> Self {
         let aspect = f64::from(aspect);
-        let stretch = f64::from(run.stretch);
         let (fax, fay) = (f64::from(run.shear.0), f64::from(run.shear.1));
         let mut placement = Self {
             pixel: (0, 0),
             eighths: (0, 0),
             column: 0.0,
             first: (0.0, 0.0),
-            stretch,
-            shear: if stretch == 0.0 {
-                Matrix::shear(0.0, 0.0)
-            } else {
-                Matrix::shear(fax * stretch, fay / stretch)
-            },
+            shear: Matrix::shear(fax, fay),
             view: view(run.rotation, shaped, anchor, aspect),
         };
         let from_anchor = placement.middle(first);
@@ -108,18 +100,10 @@ impl Placement {
 
     /// The way from the outline of `glyph` to the view.
     fn matrix(&self, glyph: &PlacedOutline) -> Matrix {
-        let pen = (f64::from(glyph.pen.x) * self.stretch, glyph.pen.y.into());
-        let sized = Matrix::scale(
-            self.scale(glyph),
-            (glyph.offset.0 * self.stretch, glyph.offset.1),
-        );
+        let pen = (glyph.pen.x.into(), glyph.pen.y.into());
+        let sized = Matrix::scale(glyph.scale, glyph.offset);
         let placed = self.shear.then(&Matrix::translation(pen));
         sized.then(&placed).then(&self.view)
-    }
-
-    /// The size of the units of the stretched `glyph`.
-    fn scale(&self, glyph: &PlacedOutline) -> (f64, f64) {
-        (glyph.scale.0 * self.stretch, glyph.scale.1)
     }
 
     /// The column of the screen that a karaoke sweep starts at if the run
@@ -150,7 +134,7 @@ impl Placement {
         let map = GlyphMap::new(&matrix, outlines.extent()?)?;
         let fill = self.shape(outlines, &map)?;
         let border = border.and_then(|width| {
-            let scale = self.scale(glyph);
+            let scale = glyph.scale;
             let width = (f64::from(width.0) / scale.0, f64::from(width.1) / scale.1);
             let powers = map.border_powers(width);
             let steps = (steps(width.0, powers.0)?, steps(width.1, powers.1)?);
@@ -190,7 +174,7 @@ impl Placement {
     /// The bits of everything the outlines depend on, for a cache key.
     pub(super) fn key(&self) -> PlacementKey {
         let maps = [self.shear.key(), self.view.key()];
-        (maps, self.stretch.to_bits(), self.eighths)
+        (maps, self.eighths)
     }
 }
 

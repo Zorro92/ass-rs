@@ -104,7 +104,7 @@ impl IntermediateLayer {
                     left as u32,
                     top as u32,
                     (left + width.max(200.0)) as u32,
-                    (top + data.font_size * 1.5) as u32,
+                    (top + data.font_size.down as f32 * 1.5) as u32,
                 );
                 region.intersects(approx_bounds)
             }
@@ -180,8 +180,8 @@ pub struct TextData {
     pub text: String,
     /// Font family
     pub font_family: String,
-    /// Font size in pixels
-    pub font_size: f32,
+    /// Font size in pixels, scaled by `\fscx` and `\fscy`
+    pub font_size: shaping::GlyphSize,
     /// Text color (RGBA)
     pub color: [u8; 4],
     /// X position in square pixels: `pixel_aspect` pixels of the frame each
@@ -198,7 +198,7 @@ pub struct TextData {
     pub pixel_aspect: f32,
     /// Text effects
     pub effects: SmallVec<[TextEffect; 4]>,
-    /// Letter spacing in pixels, before `TextEffect::Scale` stretches the run
+    /// Letter spacing in pixels, scaled by `\fscx`
     pub spacing: f32,
     /// Whether the run has letter spacing, however little: its letters are
     /// shaped one by one then.
@@ -232,7 +232,7 @@ impl TextData {
             fill_pass: pass,
             text: String::new(),
             font_family: String::new(),
-            font_size: shape.ascent + shape.descent,
+            font_size: (shape.ascent + shape.descent).into(),
             color,
             x,
             y,
@@ -268,7 +268,7 @@ impl TextData {
     #[must_use]
     pub fn approx_width(&self) -> f32 {
         self.drawing.as_ref().map_or_else(
-            || self.text.chars().count() as f32 * self.font_size * 0.5,
+            || self.text.chars().count() as f32 * self.font_size.across as f32 * 0.5,
             |shape| shape.advance,
         )
     }
@@ -323,10 +323,8 @@ pub enum TextEffect {
         origin: Option<(f32, f32)>,
         camera: f32,
     },
-    /// Shear/skew transformation
+    /// `\fax` and `\fay` for glyphs that have their `\fscx` and `\fscy`
     Shear { x: f32, y: f32 },
-    /// Scale transformation
-    Scale { x: f32, y: f32 },
     /// Clip region
     Clip {
         x1: f32,

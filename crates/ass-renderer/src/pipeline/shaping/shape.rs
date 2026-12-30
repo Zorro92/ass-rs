@@ -18,16 +18,16 @@ use super::ink::ink_extents;
 use super::script_runs::script_runs;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::vertical::is_vertical_family;
-use super::{ShapeStyle, ShapedText};
+use super::{GlyphSize, ShapeStyle, ShapedText};
 
 /// Shape text into glyphs
 pub fn shape_text(
     text: &str,
     font_family: &str,
-    font_size: f32,
+    size: impl Into<GlyphSize>,
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
-    shape_text_with_style(text, font_family, font_size, ShapeStyle::default(), fonts)
+    shape_text_with_style(text, font_family, size, ShapeStyle::default(), fonts)
 }
 
 /// Shape text with style, caching the result per thread keyed by
@@ -39,7 +39,7 @@ pub fn shape_text(
 pub fn shape_text_cached(
     text: &str,
     font_family: &str,
-    font_size: f32,
+    size: impl Into<GlyphSize>,
     style: ShapeStyle,
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
@@ -48,21 +48,22 @@ pub fn shape_text_cached(
         use ahash::AHashMap;
         use std::cell::RefCell;
         // (font set, text, font family, font size bits, style)
-        type ShapeCacheKey = (u64, String, String, u32, ShapeStyle);
+        type ShapeCacheKey = (u64, String, String, [u64; 2], ShapeStyle);
         thread_local! {
             static CACHE: RefCell<AHashMap<ShapeCacheKey, ShapedText>> = RefCell::new(AHashMap::new());
         }
+        let size = size.into();
         let key = (
             fonts.id(),
             text.to_string(),
             font_family.to_string(),
-            font_size.to_bits(),
+            size.key(),
             style,
         );
         if let Some(shaped) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
             return Ok(shaped);
         }
-        let shaped = shape_text_with_style(text, font_family, font_size, style, fonts)?;
+        let shaped = shape_text_with_style(text, font_family, size, style, fonts)?;
         CACHE.with(|c| {
             let mut map = c.borrow_mut();
             // Bound memory: drop the whole cache if it grows large (re-shaping a
@@ -76,7 +77,7 @@ pub fn shape_text_cached(
     }
     #[cfg(feature = "nostd")]
     {
-        shape_text_with_style(text, font_family, font_size, style, fonts)
+        shape_text_with_style(text, font_family, size, style, fonts)
     }
 }
 
@@ -91,10 +92,11 @@ pub fn shape_text_cached(
 pub fn shape_text_with_style(
     text: &str,
     font_family: &str,
-    font_size: f32,
+    size: impl Into<GlyphSize>,
     style: ShapeStyle,
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
+    let size = size.into();
     let ShapeStyle { weight, italic, .. } = style;
     let font_database = fonts.database();
     let primary = LoadedFace::load(
@@ -120,7 +122,7 @@ pub fn shape_text_with_style(
     }
     let faces = loaded
         .iter()
-        .map(|face| SizedFace::new(face, font_size, style))
+        .map(|face| SizedFace::new(face, size, style))
         .collect::<Result<Vec<_>, _>>()?;
 
     let vertical = is_vertical_family(font_family);

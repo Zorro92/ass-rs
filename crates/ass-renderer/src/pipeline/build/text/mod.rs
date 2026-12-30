@@ -181,16 +181,18 @@ impl super::SoftwarePipeline {
                     Some(shape) => shape.shaped(),
                     None => font.shape_run(&segment, &self.fonts)?,
                 };
-                if drawing.is_none() && font.flat {
-                    pen_x += font.width(&shaped);
+                // As in libass, letter spacing does not apply to drawings.
+                let (font_size, spacing, run_width) = match &drawing {
+                    Some(shape) => (shaped.height.into(), 0.0, shape.advance),
+                    None => (font.size, font.spacing, font.width(&shaped)),
+                };
+                // The next run on the line starts where this one ends, even
+                // when this one has no width or height to be drawn with.
+                let run_x = pen_x;
+                pen_x += run_width;
+                if font_scale_x == 0.0 || font_scale_y == 0.0 {
                     continue;
                 }
-
-                let font_size = if drawing.is_some() {
-                    shaped.height
-                } else {
-                    font.size
-                };
 
                 // Resolve colours, alpha overrides, and fade for this run.
                 let mut colors = resolve_run_colors(&tags, &defaults);
@@ -198,12 +200,6 @@ impl super::SoftwarePipeline {
                     let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
                     karaoke_effect(run, now_ms, rotation_z, &mut colors)
                 });
-
-                // As in libass, letter spacing does not apply to drawings.
-                let (spacing, run_width) = match &drawing {
-                    Some(shape) => (0.0, shape.advance),
-                    None => (font.spacing, font.width(&shaped)),
-                };
 
                 // Create text layer
                 let mut layer = TextData {
@@ -213,7 +209,7 @@ impl super::SoftwarePipeline {
                     font_family: font.family.to_string(),
                     font_size,
                     color: colors.fill,
-                    x: pen_x,
+                    x: run_x,
                     y: baseline - shaped.baseline,
                     shift: 0,
                     pixel_aspect: scales.aspect,
@@ -242,17 +238,13 @@ impl super::SoftwarePipeline {
                         text: &layer,
                         shaped: &shaped,
                         border: &border,
-                        stretch: font.stretch,
                         font_scale: (font_scale_x, font_scale_y),
                     };
                     all_layers.extend(run.box_layer().map(IntermediateLayer::Text));
                 }
-                Self::fit_effects_to_drawing(&mut layer, (font_scale_x, font_scale_y));
 
                 layer.effects.extend(karaoke);
 
-                // The next run on the line starts where this one ends.
-                pen_x += run_width;
                 all_layers.push(IntermediateLayer::Text(layer));
             }
             event_box.include(line_left, pen_x);

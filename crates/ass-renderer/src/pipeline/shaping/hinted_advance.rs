@@ -7,11 +7,8 @@
 
 use ttf_parser::{Face, Tag};
 
+use super::glyph_size::SHAPING_SIZE;
 use super::FontMetrics;
-use crate::utils::to_64ths;
-
-/// The size libass shapes text at.
-const SHAPING_SIZE: i64 = 256;
 
 /// The longest `prep` table that does no hinting: it only sets how the
 /// glyphs are smoothed.
@@ -46,14 +43,13 @@ impl HintedAdvances {
         Self { advance, exact }
     }
 
-    /// The advance in pixels at `font_size` of a glyph that is `own` units
-    /// wide and has been given an advance of `shaped` units.
-    pub(super) fn pixels(self, own: i32, shaped: i32, font_size: f32) -> f32 {
+    /// The advance, in 64ths of a pixel at the shaping size, of a glyph that is
+    /// `own` units wide and has been given an advance of `shaped` units.
+    pub(super) fn hinted(self, own: i32, shaped: i32) -> i64 {
         if shaped == 0 {
-            return 0.0;
+            return 0;
         }
-        let advance = self.whole(own) + self.exact(shaped.saturating_sub(own));
-        at_size(advance, font_size)
+        self.whole(own) + self.exact(shaped.saturating_sub(own))
     }
 
     /// The 64ths of a pixel at the shaping size that a glyph `own` units wide
@@ -71,12 +67,6 @@ impl HintedAdvances {
     pub(super) fn steps(self) -> f64 {
         self.exact as f64 / 65536.0
     }
-
-    /// The pixels at `font_size` that a line gets above or below its baseline
-    /// for a font whose ascent or descent is `units`.
-    pub(super) fn line_part(self, units: f32, font_size: f32) -> f32 {
-        at_size(self.exact(units as i32), font_size)
-    }
 }
 
 /// How the font units of a face with these `metrics` become 1/64 pixels at
@@ -88,16 +78,6 @@ fn unrounded_factor(metrics: &FontMetrics) -> i64 {
         _ => metrics.units_per_em as i64,
     };
     divide((SHAPING_SIZE * 64) << 16, height)
-}
-
-/// The pixels at `font_size` in a 64th of a pixel at the shaping size.
-pub(super) fn unit_size(font_size: f32) -> f64 {
-    f64::from(font_size) / (SHAPING_SIZE * 64) as f64
-}
-
-/// A `length` in 64ths at the shaping size as pixels at `font_size`.
-fn at_size(length: i64, font_size: f32) -> f32 {
-    to_64ths(length as f32 / 64.0 * font_size / SHAPING_SIZE as f32)
 }
 
 /// Whether the hinted advances of `face` are for an em of whole pixels: a
@@ -125,6 +105,7 @@ fn divide(a: i64, b: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::{divide, HintedAdvances};
+    use crate::pipeline::shaping::GlyphSize;
 
     /// The factors for a face whose ascent and descent are `height` units
     /// together.
@@ -135,49 +116,40 @@ mod tests {
     #[test]
     fn advances_are_whole_pixels_at_the_shaping_size() {
         let advances = factors(2048, 2288, false);
-        assert_eq!(advances.pixels(1479, 1479, 256.0), 165.0);
-        assert_eq!(advances.pixels(1139, 1139, 256.0), 127.0);
-        let large = factors(1000, 1250, false);
-        assert_eq!(large.pixels(600, 600, 256.0), 123.0);
-    }
-
-    #[test]
-    fn other_sizes_scale_the_whole_pixels() {
-        let advances = factors(2048, 2288, false);
-        assert_eq!(advances.pixels(1479, 1479, 512.0), 330.0);
-        assert_eq!(advances.pixels(1479, 1479, 60.0), 2475.0 / 64.0);
-        assert_eq!(advances.pixels(1479, 1479, 0.0), 0.0);
+        assert_eq!(advances.hinted(1479, 1479), 165 * 64);
+        assert_eq!(advances.hinted(1139, 1139), 127 * 64);
+        assert_eq!(factors(1000, 1250, false).hinted(600, 600), 123 * 64);
     }
 
     #[test]
     fn a_whole_em_changes_the_rounding() {
-        let exact = factors(2048, 2288, false);
-        let whole = factors(2048, 2288, true);
-        assert_eq!(exact.pixels(684, 684, 256.0), 77.0);
-        assert_eq!(whole.pixels(684, 684, 256.0), 76.0);
+        assert_eq!(factors(2048, 2288, false).hinted(684, 684), 77 * 64);
+        assert_eq!(factors(2048, 2288, true).hinted(684, 684), 76 * 64);
     }
 
     #[test]
     fn positioning_is_not_rounded_to_pixels() {
         let advances = factors(1000, 1000, false);
-        assert_eq!(advances.pixels(500, 500, 256.0), 128.0);
-        assert_eq!(advances.pixels(500, 490, 256.0), 128.0 - 164.0 / 64.0);
-        assert_eq!(advances.pixels(500, 0, 256.0), 0.0);
+        assert_eq!(advances.hinted(500, 500), 128 * 64);
+        assert_eq!(advances.hinted(500, 490), 128 * 64 - 164);
+        assert_eq!(advances.hinted(500, 0), 0);
     }
 
     #[test]
     fn lines_are_whole_64ths_high() {
         let factors = factors(2048, 2288, false);
-        assert_eq!(factors.line_part(1854.0, 16.0), 830.0 / 64.0);
-        assert_eq!(factors.line_part(-434.0, 16.0), -194.0 / 64.0);
-        assert_eq!(factors.line_part(1854.0, 0.0), 0.0);
+        let size = GlyphSize::from(16.0);
+        assert_eq!(size.y(factors.exact(1854)), 830.0 / 64.0);
+        assert_eq!(size.y(factors.exact(-434)), -194.0 / 64.0);
+        assert_eq!(GlyphSize::from(0.0).y(factors.exact(1854)), 0.0);
     }
 
     #[test]
     fn huge_fonts_do_no_harm() {
+        let huge = GlyphSize::from(f32::MAX);
         let advances = factors(16, 65535, true);
-        assert_eq!(advances.pixels(1, i32::MIN, 1e30).signum(), -1.0);
+        assert_eq!(huge.x(advances.hinted(1, i32::MIN)).signum(), -1.0);
         let advances = factors(65535, 1, true);
-        assert!(advances.pixels(65535, i32::MAX, f32::MAX).is_infinite());
+        assert!(huge.x(advances.hinted(65535, i32::MAX)).is_infinite());
     }
 }

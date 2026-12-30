@@ -25,8 +25,6 @@ pub(super) struct BoxedRun<'a> {
     pub(super) text: &'a TextData,
     pub(super) shaped: &'a ShapedText,
     pub(super) border: &'a RunBorder,
-    /// Drawn width over shaped width.
-    pub(super) stretch: f32,
     /// `\fscx` and `\fscy`, as fractions.
     pub(super) font_scale: (f32, f32),
 }
@@ -55,7 +53,7 @@ impl BoxedRun<'_> {
         } else {
             [0; 4]
         };
-        let mut layer = self.layer(self.box_shape()?, color);
+        let mut layer = self.layer(self.box_shape(), color);
         if shadowed {
             layer.effects.push(TextEffect::Shadow {
                 color: border.shadow_color,
@@ -66,16 +64,13 @@ impl BoxedRun<'_> {
         Some(layer)
     }
 
-    /// The run's boxes, `None` when the run is scaled away.
+    /// The run's boxes.
     ///
     /// Like VSFilter, libass scales the boxes by `\fscx`/`\fscy` although the
     /// advance, ascent and descent already are, and grows them by a pixel at
     /// least, so that they leave no gaps.
-    fn box_shape(&self) -> Option<DrawingShape> {
+    fn box_shape(&self) -> DrawingShape {
         let (scale_x, scale_y) = self.font_scale;
-        if scale_x == 0.0 || scale_y == 0.0 {
-            return None;
-        }
         let (scale_x, scale_y) = (f64::from(scale_x), f64::from(scale_y));
         let grow_x = (f64::from(self.border.width.0) * scale_x).max(1.0);
         let grow_y = (f64::from(self.border.width.1) * scale_y).max(1.0);
@@ -93,11 +88,11 @@ impl BoxedRun<'_> {
         });
         let advance = match &self.text.drawing {
             Some(drawing) => drawing.advance,
-            None => self.shaped.spaced_width(self.text.spacing) * self.stretch,
+            None => self.shaped.spaced_width(self.text.spacing),
         };
         let descent = self.shaped.height - self.shaped.baseline;
         let room = (advance, self.shaped.baseline, descent);
-        Some(DrawingShape::of_boxes(boxes, room))
+        DrawingShape::of_boxes(boxes, room)
     }
 
     /// The cells of the run's glyphs; a drawing is one glyph.
@@ -118,8 +113,8 @@ impl BoxedRun<'_> {
         self.shaped
             .pens(spacing, (0.0, fay.unwrap_or(0.0)))
             .map(|(glyph, pen)| Cell {
-                pen: Point::from_xy(pen.x * self.stretch, pen.y),
-                width: (glyph.x_advance + spacing) * self.stretch,
+                pen,
+                width: glyph.x_advance + spacing,
                 ascent: glyph.ascent,
                 descent: -glyph.descent,
             })
@@ -150,7 +145,6 @@ impl BoxedRun<'_> {
         let mut layer = TextData::of_shape(shape, color, place, DrawPass::Border);
         layer.pixel_aspect = self.text.pixel_aspect;
         layer.effects = effects;
-        super::super::SoftwarePipeline::fit_effects_to_drawing(&mut layer, self.font_scale);
         layer
     }
 }

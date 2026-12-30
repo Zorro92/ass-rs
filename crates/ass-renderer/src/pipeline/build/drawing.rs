@@ -12,7 +12,6 @@ use crate::pipeline::{
     drawing::{ClipShape, DrawingOutline, DrawingShape},
     tag_processor::ProcessedTags,
     text_segmenter::TextSegment,
-    TextData, TextEffect,
 };
 use crate::utils::to_64ths;
 
@@ -74,34 +73,5 @@ impl super::SoftwarePipeline {
         let outline = DrawingOutline::parse(commands);
         self.cache.store_drawing(key, outline.clone());
         outline
-    }
-
-    /// Fit a drawing's effects to its outline, which already holds
-    /// `\fscx`/`\fscy` (`font_scale`, as fractions): drop font styling, which
-    /// has no glyphs to change, and the scale, and scale the shear as libass's
-    /// `calc_transform_matrix` does for shearing after the scale.
-    pub(super) fn fit_effects_to_drawing(layer: &mut TextData, (scale_x, scale_y): (f32, f32)) {
-        if layer.drawing.is_none() {
-            return;
-        }
-        layer.effects.retain(|effect| {
-            !matches!(
-                effect,
-                TextEffect::Weight(_)
-                    | TextEffect::Italic
-                    | TextEffect::Underline
-                    | TextEffect::Strikethrough
-                    | TextEffect::Scale { .. }
-            )
-        });
-        if scale_x == 0.0 || scale_y == 0.0 {
-            return;
-        }
-        for effect in &mut layer.effects {
-            if let TextEffect::Shear { x, y } = effect {
-                *x *= scale_x / scale_y;
-                *y *= scale_y / scale_x;
-            }
-        }
     }
 }

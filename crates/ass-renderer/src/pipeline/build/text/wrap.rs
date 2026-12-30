@@ -70,12 +70,9 @@ impl Row {
                     .first()
                     .map_or((0.0, 0.0), |glyph| glyph_edges(glyph, lined)),
             };
-            let ink = (left * font.stretch, right * font.stretch);
-            self.push(kind, ink, (index, at + ch.len_utf8()));
-            let advances = own
-                .iter()
-                .map(|glyph| units(glyph.x_advance * font.stretch));
-            self.pen += advances.sum::<i64>() + units(font.spacing * font.stretch);
+            self.push(kind, (left, right), (index, at + ch.len_utf8()));
+            let advances = own.iter().map(|glyph| units(glyph.x_advance));
+            self.pen += advances.sum::<i64>() + units(font.spacing);
         }
         Ok(())
     }
