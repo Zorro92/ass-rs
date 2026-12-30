@@ -31,8 +31,24 @@ const STEP_SCALE: f64 = 32.0;
 /// and widen as the difference between two blurs gets harder to see. Slowly
 /// animated blurs share their steps.
 pub(crate) fn blur_step(radius: f64) -> u32 {
-    let sigma = radius.max(0.0) * 2.0 / 256.0_f64.ln().sqrt();
-    ((sigma / STEP_SCALE).ln_1p() / PRECISION).round_ties_even() as u32
+    (relative_sigma(radius).ln_1p() / PRECISION).round_ties_even() as u32
+}
+
+/// The standard deviation of a `\blur` with `radius` over [`STEP_SCALE`].
+fn relative_sigma(radius: f64) -> f64 {
+    radius.max(0.0) * 2.0 / 256.0_f64.ln().sqrt() / STEP_SCALE
+}
+
+/// The place `offset` in pixels of a shadow with this blur `radius`, in 64ths of a
+/// pixel. As in libass (`quantize_blur`), it is a whole number of eighths, and
+/// of twice as much each time that the steps between two blurs have become
+/// twice as wide: nobody sees a strongly blurred shadow move by less.
+pub(crate) fn shadow_place(offset: f64, radius: f64) -> i32 {
+    let widened = 1.0 + relative_sigma(radius);
+    let doublings = (widened.to_bits() >> (f64::MANTISSA_DIGITS - 1)) - 1023;
+    let step = 8_i32 << doublings.min(20);
+    let place = (offset * 64.0).round_ties_even() as i32;
+    place.saturating_add(step / 2 - 1) & -step
 }
 
 /// The variance of the blur at `step`.
@@ -126,7 +142,9 @@ pub(crate) fn gaussian_blur_channels(
 mod tests {
     use tiny_skia::Pixmap;
 
-    use super::{apply_gaussian_blur, blur_step, gaussian_blur_channels, step_variance};
+    use super::{
+        apply_gaussian_blur, blur_step, gaussian_blur_channels, shadow_place, step_variance,
+    };
 
     #[test]
     fn blurs_are_rounded_to_the_steps_of_libass() {
@@ -145,6 +163,24 @@ mod tests {
             let deviation = step_variance(step).sqrt();
             assert!((deviation - sigma).abs() < 1e-4, "{radius}: {deviation}");
         }
+    }
+
+    #[test]
+    fn a_shadow_is_placed_as_precisely_as_its_blur_shows() {
+        for (offset, place) in [
+            (0.0, 0),
+            (2.5, 160),
+            (-0.25, -16),
+            (0.0625, 0),
+            (0.08, 8),
+            (0.96, 64),
+            (-3.0, -192),
+        ] {
+            assert_eq!(shadow_place(offset, 0.0), place, "{offset}");
+        }
+        let places = [37.6, 37.7, 113.0, 113.1, 264.0].map(|radius| shadow_place(8.83, radius));
+        assert_eq!(places, [568, 560, 560, 576, 576]);
+        assert_eq!(shadow_place(f64::MAX, f64::MAX), i32::MAX & -(8 << 20));
     }
 
     #[test]

@@ -102,8 +102,8 @@ impl super::SoftwareBackend {
         let masks = self.run_masks(&run, &placement);
 
         let pixel = placement.pixel;
-        if let Some((colour, x, y)) = run.shadow {
-            let shadow = masks.shadow((x, y), data.shadow_under_fill);
+        if let Some((colour, ..)) = run.shadow {
+            let shadow = masks.shadow(run.shadow_place(), data.shadow_under_fill);
             let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));
             passes.extend(DrawPass::Shadow, self.clipped(bitmap, &run));
         }

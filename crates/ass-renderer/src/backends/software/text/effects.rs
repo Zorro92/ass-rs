@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::backends::blur::shadow_place;
 use crate::backends::coverage::clip::ClipRect;
 use crate::pipeline::drawing::ClipShape;
 use crate::pipeline::shaping::REGULAR;
@@ -48,6 +49,13 @@ impl RunEffects {
             boxed: data.boxes.is_some(),
             ..Self::with(&data.effects)
         }
+    }
+
+    /// Where the shadow is from the run, in 64ths of a pixel.
+    pub(super) fn shadow_place(&self) -> (i32, i32) {
+        self.shadow.map_or((0, 0), |(_, x, y)| {
+            (shadow_place(x, self.blur.0), shadow_place(y, self.blur.1))
+        })
     }
 
     /// The effects of a run with these `effects`.

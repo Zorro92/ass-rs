@@ -164,19 +164,18 @@ impl RunMasks {
             .as_ref()
     }
 
-    /// The shadow at `offset` from the run, with the fill cut out unless it
+    /// The shadow at `offset` from the run in 64ths of a pixel, with the fill cut out unless it
     /// stays `under_fill`. Without a border and the area under the fill there
     /// is none, and neither is there one of a border or boxes that are too
     /// large to be drawn.
-    pub(super) fn shadow(&self, offset: (f64, f64), under_fill: bool) -> Option<Positioned> {
+    pub(super) fn shadow(&self, offset: (i32, i32), under_fill: bool) -> Option<Positioned> {
         let source = match &self.border {
             Some(_) => self.border(under_fill)?,
             None if self.is_bordered || self.is_boxed || !under_fill => return None,
             None => self.fill.as_ref()?,
         };
-        let (x, part_x) = shadow_offset(offset.0);
-        let (y, part_y) = shadow_offset(offset.1);
-        let part = (part_x, part_y);
+        let (x, y) = (offset.0 >> 6, offset.1 >> 6);
+        let part = ((offset.0 & 63) as u8, (offset.1 & 63) as u8);
         let (tile, left, top) = if part == (0, 0) {
             source.clone()
         } else {
@@ -238,13 +237,6 @@ fn composed<'a>(
     Some((ops::sum(&masks)?, CONTINUES))
 }
 
-/// A shadow offset in whole pixels and the 64ths of a pixel left over, to the
-/// nearest eighth of a pixel as in libass.
-fn shadow_offset(offset: f64) -> (i32, u8) {
-    let eighths = ((offset * 64.0).round_ties_even() as i32).saturating_add(3) >> 3;
-    (eighths >> 3, (eighths & 7) as u8 * 8)
-}
-
 /// The masks of the runs drawn last.
 pub(super) struct RunCache(LimitedCache<RunKey, RunMasks>);
 
@@ -274,7 +266,7 @@ mod tests {
 
     use tiny_skia::{PathBuilder, Rect};
 
-    use super::{composed, shadow_offset, GlyphMasks, GlyphShape};
+    use super::{composed, GlyphMasks, GlyphShape};
     use crate::backends::software::text::glyph_mask::Outlines;
     use crate::backends::software::text::step_map::StepMap;
     use crate::pipeline::outline::SourceOutline;
@@ -303,21 +295,5 @@ mod tests {
         assert_eq!(coverage(Some((-1, -1, 2, 2))), (1, true));
         assert_eq!(coverage(Some((-1, -1, 90, 2))), (3, false));
         assert_eq!(coverage(None), (3, false));
-    }
-
-    #[test]
-    fn a_shadow_offset_is_a_whole_number_of_eighths() {
-        for (offset, expected) in [
-            (0.0, (0, 0)),
-            (2.0, (2, 0)),
-            (2.5, (2, 32)),
-            (-0.25, (-1, 48)),
-            (0.0625, (0, 0)),
-            (0.08, (0, 8)),
-            (0.96, (1, 0)),
-            (-3.0, (-3, 0)),
-        ] {
-            assert_eq!(shadow_offset(offset), expected, "{offset}");
-        }
     }
 }

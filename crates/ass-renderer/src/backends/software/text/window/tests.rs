@@ -117,7 +117,7 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
             let mask = |masks: &RunMasks| match kind {
                 "fill" => masks.fill.clone(),
                 "border" => masks.border(under_fill).cloned(),
-                _ => masks.shadow((25.5, -14.0), under_fill),
+                _ => masks.shadow((25 * 64 + 32, -14 * 64), under_fill),
             };
             let (got, want) = (mask(&cut), mask(&whole));
             let got_size = got.as_ref().map_or(0, |(tile, ..)| tile.data.len());
@@ -149,7 +149,7 @@ fn a_small_mask_is_whole_and_serves_every_window() {
 fn the_size_of_masks_counts_the_ones_made_later() {
     let (masks, _) = masks((0.0, 0.0), (4000, 4000));
     let most = masks.max_size();
-    let later = [masks.border(false).cloned(), masks.shadow((0.5, 0.5), true)];
+    let later = [masks.border(false).cloned(), masks.shadow((32, 32), true)];
     let made = [masks.fill.clone(), masks.border(true).cloned()];
     let all = made.iter().chain(&later).flatten();
     let bytes: usize = all.map(|(tile, ..)| tile.data.len()).sum();
