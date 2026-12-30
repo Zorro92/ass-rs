@@ -22,6 +22,7 @@ mod characters;
 mod clip;
 mod colors;
 mod defaults;
+mod directed_lines;
 mod directions;
 mod effects;
 mod event_room;
@@ -42,7 +43,8 @@ mod wrap;
 
 use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
-use directions::{cut_directions, in_text_order, order_line, place_runs, Climb, AUTOMATIC};
+use directed_lines::DirectedLines;
+use directions::{cut_directions, in_text_order, place_runs, Climb, AUTOMATIC};
 use event_room::event_room;
 use karaoke::karaoke_effect;
 use line_measure::LineMeasure;
@@ -133,10 +135,13 @@ impl super::SoftwarePipeline {
             self.wrap_lines(&mut segments, &defaults, &scales, room, balance)?;
         }
 
+        let directed = is_flowing.then(|| DirectedLines::new(&segments));
         let mut logical_lines = split_into_logical_lines(segments);
         logical_lines.iter_mut().for_each(trim_spaces);
-        if is_flowing {
-            logical_lines.iter_mut().for_each(order_line);
+        if let Some(directed) = directed {
+            for (number, line) in logical_lines.iter_mut().enumerate() {
+                directed.order(number, line);
+            }
         }
 
         let mut measures: Vec<LineMeasure> = logical_lines
@@ -184,6 +189,7 @@ impl super::SoftwarePipeline {
             let mut climb = Climb::default();
             let mut line_layers = Vec::with_capacity(line_segments.len());
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
+                climb.reach(&segment);
                 let tags = segment.tags.clone();
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
@@ -258,9 +264,7 @@ impl super::SoftwarePipeline {
                 // Add effects (formatting, outline/shadow/blur, rotation, shear,
                 // scale, clip).
                 self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
-                if let Some(piece) = &segment.piece {
-                    climb.lift(piece, &mut layer, &shaped);
-                }
+                climb.lift(&mut layer, &shaped);
                 if border.boxed {
                     let run = BoxedRun {
                         text: &layer,

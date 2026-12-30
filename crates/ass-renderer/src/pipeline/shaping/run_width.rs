@@ -86,19 +86,22 @@ impl ShapedText {
             .scan(0.0, move |climbed: &mut f64, (glyph, x)| {
                 let way = *climbed + climb * steps(glyph.x_offset);
                 let y = (line + steps(glyph.y_position) + way).trunc() - line;
-                *climbed = glyph.climbed(*climbed, climb);
+                *climbed = climbed_over(glyph.x_advance, *climbed, climb);
                 Some((glyph, Point::from_xy(x, (y / 64.0) as f32)))
             })
     }
 
     /// How many pixels a baseline has climbed at the end of the run that is up
     /// by the pixels `climbed` at its start and climbs like that of
-    /// [`Self::pens`].
+    /// [`Self::pens`]. A drawing has no glyphs and counts as one.
     pub(crate) fn climbed(&self, climbed: f64, climb: f64) -> f64 {
-        let glyphs = self.glyphs.iter();
-        let end = glyphs.fold(climbed * 64.0, |climbed, glyph| {
-            glyph.climbed(climbed, climb)
-        });
+        let advances = self.glyphs.iter().map(|glyph| glyph.x_advance);
+        let drawing = self.glyphs.is_empty().then_some(self.width);
+        let end = advances
+            .chain(drawing)
+            .fold(climbed * 64.0, |climbed, advance| {
+                climbed_over(advance, climbed, climb)
+            });
         end / 64.0
     }
 }
@@ -148,12 +151,10 @@ impl SungWidth {
     }
 }
 
-impl ShapedGlyph {
-    /// Where a climbing baseline is after the glyph, in whole 64ths of a pixel,
-    /// if it is at `climbed` before it.
-    fn climbed(&self, climbed: f64, climb: f64) -> f64 {
-        (climbed + climb * f64::from(self.x_advance) * 64.0).trunc()
-    }
+/// Where a baseline that climbs by `climb` for every pixel to the right is after
+/// an `advance`, in whole 64ths of a pixel, if it is at `climbed` before it.
+fn climbed_over(advance: f32, climbed: f64, climb: f64) -> f64 {
+    (climbed + climb * f64::from(advance) * 64.0).trunc()
 }
 
 #[cfg(test)]

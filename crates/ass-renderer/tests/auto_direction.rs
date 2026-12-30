@@ -171,18 +171,36 @@ fn a_run_is_drawn_as_one() {
     assert_eq!(drawn(&format!(r"{tags}שלום Hello\NHello שלום")).len(), 6);
 }
 
+/// How many rows of the frame `text` covers.
+fn rows(text: &str) -> usize {
+    let frame = auto(text);
+    let is_drawn = |row: &&[u8]| row.iter().any(|&value| value > 0);
+    frame.chunks_exact(4 * W).filter(is_drawn).count()
+}
+
 /// The baseline goes on where the piece of a run to the left ends.
 #[test]
 fn a_sheared_run_climbs_over_all_directions() {
-    let rows = |text: &str| {
-        let frame = auto(text);
-        let is_drawn = |row: &&[u8]| row.iter().any(|&value| value > 0);
-        frame.chunks_exact(4 * W).filter(is_drawn).count()
-    };
     let (one, both) = (rows(r"{\fay0.5}Hello"), rows(r"{\fay0.5}Hello שלום"));
     assert!(both > one + 25, "{one} {both}");
     let restarted = rows(r"{\fay0.5}Hello{\fay0.499} שלום");
     assert!(restarted < both - 25, "{restarted} {both}");
+}
+
+/// As in libass, the baseline starts over at the place that a run would start at
+/// if all of the line read from left to right. The space or the letter before
+/// that place makes it the second letter from the left here, and the newline is
+/// the leftmost character of its line.
+#[test]
+fn a_sheared_baseline_starts_over_by_the_order_of_the_text() {
+    let whole = rows(r"{\fay1}םםםם");
+    let letter = (whole - rows(r"{\fay1}ם")) / 3;
+    let lost = |text: &str| (whole + letter / 2 - rows(text)) / letter;
+    assert_eq!(lost(r"{\fay1} םםםם"), 1);
+    assert_eq!(lost(r"{\fay1}   םםםם"), 1);
+    assert_eq!(lost(r"{\fay1}ם{\fay0.999}םםם"), 1);
+    assert_eq!(lost(r"{\fay1}ם{\fay0.999}םםם\N"), 0);
+    assert_eq!(lost(r"{\fay1}םם{\fay0.999}םם"), 2);
 }
 
 /// A line starts in the script of its own text, whatever stood before it.

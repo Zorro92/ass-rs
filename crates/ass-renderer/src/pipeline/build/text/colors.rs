@@ -72,7 +72,7 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
 }
 
 /// Where the lines that end in `segment` do so, and whether with a newline.
-fn line_ends(segment: &TextSegment) -> Vec<(usize, bool)> {
+pub(super) fn line_ends(segment: &TextSegment) -> Vec<(usize, bool)> {
     let newlines = segment.text.match_indices('\n');
     let breaks = segment.breaks.iter().map(|&at| (at, false));
     let mut ends: Vec<_> = newlines.map(|(at, _)| (at, true)).chain(breaks).collect();

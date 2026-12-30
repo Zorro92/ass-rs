@@ -47,11 +47,6 @@ pub(super) struct PieceFlow {
 }
 
 impl TextFlow {
-    /// The embedding level of a piece.
-    pub(crate) fn level(&self) -> u8 {
-        self.piece.as_ref().map_or(0, |piece| piece.level)
-    }
-
     pub(super) fn script(&self) -> Script {
         self.script
     }
@@ -204,7 +199,10 @@ mod tests {
         let event = EventText::with_directions(text.into());
         let pieces = event.pieces(part).collect::<Vec<_>>();
         let piece = |(range, flow): (core::ops::Range<usize>, super::TextFlow)| {
-            (text[range].to_string(), flow.level())
+            (
+                text[range].to_string(),
+                flow.piece().expect("a piece").level,
+            )
         };
         pieces.into_iter().map(piece).collect()
     }
@@ -232,7 +230,10 @@ mod tests {
         let pieces: Vec<_> = event.pieces(0..23).collect();
         assert_eq!(pieces.len(), 3);
         let (range, flow) = &pieces[1];
-        assert_eq!((range.clone(), flow.level()), (3..17, 1));
+        assert_eq!(
+            (range.clone(), flow.piece().expect("a piece").level),
+            (3..17, 1)
+        );
         let text = " אבגדהו ";
         let around = |part| flow.piece().expect("a piece").around(text, &part);
         assert_eq!(around(0..text.len()), ["123", "45678"]);

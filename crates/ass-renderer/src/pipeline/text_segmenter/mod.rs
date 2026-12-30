@@ -1,6 +1,7 @@
 //! Text segmentation for handling inline formatting changes
 
 use core::mem;
+use core::ops::Range;
 
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
@@ -19,8 +20,10 @@ pub struct FlowPiece {
     pub flow: TextFlow,
     /// The number of the style run that it is or belongs to.
     pub run: usize,
-    /// Its own number, in the order of the text.
-    pub number: usize,
+    /// Where the text that it was cut out of starts in the event's text.
+    pub start: usize,
+    /// Whether the baseline of a sheared run starts over here.
+    pub starts_over: bool,
 }
 
 /// A text segment with its own formatting
@@ -76,6 +79,14 @@ impl TextSegment {
     pub(crate) fn cut_end(&mut self, at: usize) {
         self.text.cut_end(at);
         self.roomy_letter = self.roomy_letter.filter(|&letter| letter < at);
+    }
+
+    /// The bytes `range` of the text, which look the same and are shaped as before.
+    pub(crate) fn part(&self, range: Range<usize>) -> Self {
+        let mut part = self.clone();
+        part.cut_end(range.end);
+        part.drop_start(range.start);
+        part
     }
 
     /// Whether this is a piece of the same style run as `other`, cut out where

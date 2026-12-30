@@ -3,11 +3,11 @@
 //! text instead of in each style run.
 
 #[cfg(feature = "nostd")]
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 
 use core::mem;
+use core::ops::Range;
 
-use crate::pipeline::shaping::bidi::{ends_paragraph, visual_order};
 use crate::pipeline::shaping::{EventText, ShapedText};
 use crate::pipeline::text_segmenter::{FlowPiece, TextSegment};
 use crate::pipeline::TextData;
@@ -19,12 +19,23 @@ pub(super) const AUTOMATIC: i32 = -1;
 const DRAWING: &str = "\u{FFFC}";
 
 /// The text that `run` is in its event.
-fn text_of(run: &TextSegment) -> &str {
+pub(super) fn text_of(run: &TextSegment) -> &str {
     if run.is_drawing() {
         DRAWING
     } else {
         &run.text
     }
+}
+
+/// The bytes of `segment` in the text of its event.
+pub(super) fn place_of(segment: &TextSegment) -> Option<Range<usize>> {
+    let start = segment.piece.as_ref()?.start;
+    let part = if segment.is_drawing() {
+        0..DRAWING.len()
+    } else {
+        segment.text.range()
+    };
+    Some(start + part.start..start + part.end)
 }
 
 /// Tell the `runs` of an event their places in its text.
@@ -38,7 +49,8 @@ pub(super) fn place_runs(runs: &mut [TextSegment]) {
         run.piece = Some(FlowPiece {
             flow: event.run(start),
             run: number,
-            number,
+            start,
+            starts_over: true,
         });
         start += text_of(run).len();
     }
@@ -57,7 +69,8 @@ pub(super) fn cut_directions(runs: Vec<TextSegment>) -> Vec<TextSegment> {
             run.piece = Some(FlowPiece {
                 flow,
                 run: number,
-                number: pieces.len(),
+                start: range.start,
+                starts_over: false,
             });
             match rest {
                 Some(rest) => pieces.push(mem::replace(&mut run, rest)),
@@ -71,43 +84,24 @@ pub(super) fn cut_directions(runs: Vec<TextSegment>) -> Vec<TextSegment> {
     pieces
 }
 
-/// Put the pieces of `line` in the order they have on it, from left to right.
-pub(super) fn order_line(line: &mut Vec<TextSegment>) {
-    let mut paragraphs: Vec<Vec<TextSegment>> = Vec::new();
-    let mut is_new = true;
-    for piece in mem::take(line) {
-        let ends = !piece.is_drawing() && piece.text.ends_with(ends_paragraph);
-        match paragraphs.last_mut().filter(|_| !is_new) {
-            Some(paragraph) => paragraph.push(piece),
-            None => paragraphs.push([piece].into()),
-        }
-        is_new = ends;
-    }
-    for paragraph in paragraphs {
-        let level =
-            |piece: &TextSegment| piece.piece.as_ref().map_or(0, |piece| piece.flow.level());
-        let levels: Vec<u8> = paragraph.iter().map(level).collect();
-        let mut pieces: Vec<Option<TextSegment>> = paragraph.into_iter().map(Some).collect();
-        let order = visual_order(&levels).into_iter();
-        line.extend(order.filter_map(|at| pieces[at].take()));
-    }
-}
-
-/// How far the baseline of a style run has climbed over the pieces of it that
-/// follow each other on a line.
+/// How far the baseline has climbed on a line, over the runs and the pieces of
+/// them that follow each other from left to right.
 #[derive(Default)]
 pub(super) struct Climb {
-    run: Option<usize>,
     pixels: f64,
 }
 
 impl Climb {
-    /// Move the `layer` of the next `piece` to where the last one ends. Every
-    /// run starts on the baseline of the line.
-    pub(super) fn lift(&mut self, piece: &FlowPiece, layer: &mut TextData, shaped: &ShapedText) {
-        if self.run.replace(piece.run) != Some(piece.run) {
+    /// Go back to the baseline of the line if `segment` starts there.
+    pub(super) fn reach(&mut self, segment: &TextSegment) {
+        let goes_on = |piece: &FlowPiece| !piece.starts_over;
+        if !segment.piece.as_ref().is_some_and(goes_on) {
             self.pixels = 0.0;
         }
+    }
+
+    /// Move the `layer` of a segment to where the last one ends.
+    pub(super) fn lift(&mut self, layer: &mut TextData, shaped: &ShapedText) {
         layer.view.pen.1 += self.pixels;
         self.pixels = shaped.climbed(self.pixels, layer.climb());
     }
@@ -118,7 +112,10 @@ impl Climb {
 pub(super) fn in_text_order(
     mut pieces: Vec<(Option<FlowPiece>, Box<TextData>)>,
 ) -> impl Iterator<Item = Box<TextData>> {
-    pieces.sort_by_key(|(piece, _)| piece.as_ref().map(|piece| piece.number));
+    pieces.sort_by_key(|(piece, layer)| {
+        let piece = piece.as_ref();
+        piece.map(|piece| piece.start + layer.text.range().start)
+    });
     let mut last_run = None;
     pieces.into_iter().map(move |(piece, mut layer)| {
         let run = piece.map(|piece| piece.run);
