@@ -88,7 +88,7 @@ impl super::super::SoftwarePipeline {
 /// Push the weight, slant and lines of a text run, those it has.
 fn push_formatting(layer: &mut TextData, tags: &ProcessedTags, defaults: &TextDefaults) {
     let format = &tags.formatting;
-    let weight = format.weight.unwrap_or(defaults.weight);
+    let weight = format.bold.unwrap_or(defaults.bold).weight();
     if weight != REGULAR {
         layer.effects.push(TextEffect::Weight(weight));
     }

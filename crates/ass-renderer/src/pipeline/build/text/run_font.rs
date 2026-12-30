@@ -51,7 +51,7 @@ impl<'a> RunFont<'a> {
             family: tags.font.name.as_deref().unwrap_or(defaults.font_name),
             size: GlyphSize::scaled(size, (scale_x, scale_y)),
             style: ShapeStyle {
-                weight: tags.formatting.weight.unwrap_or(defaults.weight),
+                weight: tags.formatting.bold.unwrap_or(defaults.bold).weight(),
                 italic: tags.formatting.italic.unwrap_or(defaults.italic),
                 kerning: defaults.kerning,
                 language: defaults.language,

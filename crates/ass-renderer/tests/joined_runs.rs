@@ -49,6 +49,7 @@ fn tags_that_change_the_look_split_the_text() {
         r"\fsp1",
         r"\be1",
         r"\u1",
+        r"\b400",
     ] {
         assert!(whole != render(&format!("WA{{{tag}}}VE")), "{tag}");
     }

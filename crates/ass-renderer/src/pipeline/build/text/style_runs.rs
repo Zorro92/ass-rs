@@ -13,6 +13,7 @@ use super::colors::run_palette;
 use super::karaoke::KaraokeClock;
 use super::reset_style::segment_style;
 use super::types::TextDefaults;
+use crate::pipeline::tag_processor::Boldness;
 use crate::pipeline::text_segmenter::TextSegment;
 
 /// The properties a difference in which starts a new run.
@@ -21,7 +22,7 @@ struct Look<'a> {
     family: &'a str,
     /// Size, stretch per axis and letter spacing.
     font: [f64; 4],
-    weight: u16,
+    bold: Boldness,
     /// Italic, underline and strikeout.
     flags: [bool; 3],
     colors: [[u8; 4]; 4],
@@ -46,7 +47,7 @@ impl<'a> Look<'a> {
                 font.scale_y.unwrap_or(defaults.scale_y),
                 font.spacing.unwrap_or(defaults.spacing),
             ],
-            weight: format.weight.unwrap_or(defaults.weight),
+            bold: format.bold.unwrap_or(defaults.bold),
             flags: [
                 format.italic.unwrap_or(defaults.italic),
                 format.underline.unwrap_or(defaults.underline),

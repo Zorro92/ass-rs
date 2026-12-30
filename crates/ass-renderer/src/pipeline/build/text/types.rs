@@ -9,7 +9,8 @@ use alloc::sync::Arc;
 use std::sync::Arc;
 
 use super::super::{scale::Scales, transition::Transition};
-use crate::pipeline::{drawing::ClipShape, tag_processor::ClipData};
+use crate::pipeline::drawing::ClipShape;
+use crate::pipeline::tag_processor::{Boldness, ClipData};
 use crate::renderer::RenderContext;
 
 /// Style-derived defaults (font, size, colours, formatting) resolved once per
@@ -18,8 +19,7 @@ pub(in super::super) struct TextDefaults<'a> {
     pub(super) font_name: &'a str,
     /// The style's font size in script pixels, which can be below zero.
     pub(super) font_size_base: f64,
-    /// Font weight of the style, 400 or 700 in most.
-    pub(super) weight: u16,
+    pub(super) bold: Boldness,
     pub(super) italic: bool,
     pub(super) underline: bool,
     pub(super) strikeout: bool,

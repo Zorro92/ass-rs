@@ -16,7 +16,7 @@ impl super::super::SoftwarePipeline {
         TextDefaults {
             font_name: &style.fontname,
             font_size_base: style.font_size(),
-            weight: style.weight,
+            bold: style.bold,
             italic: style_flag(&style.italic),
             underline: style_flag(&style.underline),
             strikeout: style_flag(&style.strikeout),

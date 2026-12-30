@@ -11,9 +11,8 @@ use super::karaoke::KaraokeData;
 use super::split::{split_tags, Tag};
 use super::step::Step;
 use super::timing::TransformTiming;
-use super::{ProcessedTags, StyleValues, TagContext};
+use super::{Boldness, ProcessedTags, StyleValues, TagContext};
 use crate::pipeline::edge_blur;
-use crate::pipeline::shaping::{BOLD, REGULAR};
 use crate::utils::{c_atof, c_atoi};
 
 /// The largest `\blur`.
@@ -91,7 +90,7 @@ impl<'c> TagReader<'c> {
             "frz" | "fr" => step.number(&mut font.rotation_z, style.angle),
             "fax" => step.number(&mut tags.shear_x, 0.0),
             "fay" => step.number(&mut tags.shear_y, 0.0),
-            "b" => format.weight = value.and_then(font_weight),
+            "b" => format.bold = value.and_then(Boldness::of_tag),
             "i" => step.flag(&mut format.italic),
             "u" => step.flag(&mut format.underline),
             "s" => step.flag(&mut format.strikeout),
@@ -137,16 +136,6 @@ impl<'c> TagReader<'c> {
     }
 }
 
-/// The weight a `\b` asks for, `None` for the style's.
-fn font_weight(value: &str) -> Option<u16> {
-    match c_atoi(value) {
-        0 => Some(REGULAR),
-        1 => Some(BOLD),
-        weight @ 100.. => Some(u16::try_from(weight).unwrap_or(u16::MAX)),
-        _ => None,
-    }
-}
-
 /// The level of a `\p`, 0 for text. libass shifts a 32-bit integer by it, so
 /// the levels repeat after 32.
 fn drawing_level(value: Option<&str>) -> u8 {
@@ -158,14 +147,7 @@ fn drawing_level(value: Option<&str>) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{drawing_level, font_weight};
-
-    #[test]
-    fn weights_are_flags_or_from_100_up() {
-        let weights = ["0", "1", "100", "650x", "99999"].map(font_weight);
-        assert_eq!(weights, [400, 700, 100, 650, u16::MAX].map(Some));
-        assert_eq!(["2", "99", "-1"].map(font_weight), [None; 3]);
-    }
+    use super::drawing_level;
 
     #[test]
     fn drawing_levels_repeat() {
