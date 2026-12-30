@@ -198,4 +198,6 @@ fn a_sweep_does_not_start_at_the_marks_of_later_letters() {
     };
     assert_eq!(first_unsung("\u{a0}l\u{308}"), first_unsung("\u{a0}l"));
     assert!(first_unsung("l\u{308}") < first_unsung("l"));
+    let after_later_tag = first_unsung("\u{a0}{\\kf0}l\u{308}");
+    assert!(after_later_tag < first_unsung("\u{a0}l"));
 }

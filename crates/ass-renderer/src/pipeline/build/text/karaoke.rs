@@ -51,7 +51,7 @@ impl KaraokeTags {
     /// their ends. What is left of each starts a run of its own. The karaoke of a
     /// segment is then that of its run, whose times count from the start of the
     /// event, or `None` before the first karaoke tag.
-    pub(super) fn time(mut self, lines: &mut [Vec<TextSegment>]) {
+    pub(super) fn time(&mut self, lines: &mut [Vec<TextSegment>]) {
         if self.tags.is_empty() {
             return;
         }
@@ -66,6 +66,16 @@ impl KaraokeTags {
             let after = runs.partition_point(|(at, _)| *at <= start);
             segment.tags.karaoke = runs[..after].last().and_then(|(_, run)| *run);
         }
+    }
+
+    /// Where the letters are in the text of `segment` that come right after a tag
+    /// with an effect.
+    pub(super) fn letters_of(&self, segment: &TextSegment) -> Vec<usize> {
+        let start = start_of(segment);
+        let tags = self.tags.iter().filter(|(_, tags)| tags.style.is_some());
+        tags.filter_map(|(at, _)| at.checked_sub(start))
+            .take_while(|&letter| letter < segment.text.len())
+            .collect()
     }
 
     /// Where each run starts in the text, and its effect if it has one.

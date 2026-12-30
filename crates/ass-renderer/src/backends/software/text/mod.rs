@@ -76,9 +76,9 @@ impl super::SoftwareBackend {
         let run = RunEffects::of(data);
         let mut glyphs = Vec::new();
         let mut sung_width = SungWidth::default();
-        for (number, piece) in pieces.iter().enumerate() {
+        for piece in pieces {
             let shaped = self.shaped_run(piece, &run)?;
-            let mut placed = self.run_glyphs(piece, &run, &shaped, number == 0)?;
+            let mut placed = self.run_glyphs(piece, &run, &shaped)?;
             let [start, end] = [&data.view, &piece.view].map(|view| view.pen);
             let way = ((end.0 - start.0) as f32, (end.1 - start.1) as f32);
             if way != (0.0, 0.0) {
@@ -165,7 +165,6 @@ impl super::SoftwareBackend {
         data: &TextData,
         run: &RunEffects,
         shaped: &ShapedText,
-        is_first: bool,
     ) -> Result<Vec<RunGlyph>, RenderError> {
         let boxes = data.boxes.iter().flat_map(|boxes| boxes.outlines());
         let mut boxes = boxes.cloned();
@@ -186,7 +185,7 @@ impl super::SoftwareBackend {
             glyphs.push((glyph.cluster, with_box(outline)));
         }
         glyphs.sort_by_key(|(cluster, _)| *cluster);
-        start_at_letters(&mut glyphs, is_first);
+        start_at_letters(&mut glyphs, &data.karaoke_letters);
         Ok(glyphs.into_iter().map(|(_, glyph)| glyph).collect())
     }
 

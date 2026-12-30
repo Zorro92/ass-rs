@@ -226,6 +226,9 @@ pub struct TextData {
     /// Where the letter starts in the text that takes as much room as it covers,
     /// because upright text follows its slant.
     pub roomy_letter: Option<usize>,
+    /// Where the letters are in the text that come right after a karaoke tag. A
+    /// sweep starts at the leftmost point of those and of the first glyphs of others.
+    pub karaoke_letters: Vec<usize>,
     /// Whether the border covers the area under the fill. When `false`, the
     /// fill's coverage is cut out of the border so a translucent or fading fill
     /// shows what is behind the text rather than the border, as in libass.
@@ -269,6 +272,7 @@ impl TextData {
             flow: None,
             goes_on: false,
             roomy_letter: None,
+            karaoke_letters: Vec::new(),
             border_under_fill: true,
             shadow_under_fill: true,
             drawing: Some(Box::new(shape)),

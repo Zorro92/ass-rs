@@ -193,6 +193,7 @@ impl super::SoftwarePipeline {
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 climb.reach(&segment);
                 let tags = segment.tags.clone();
+                let karaoke_letters = karaoke.letters_of(&segment);
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
                 // Shape the text first to get dimensions for proper alignment
@@ -259,6 +260,7 @@ impl super::SoftwarePipeline {
                         .map(|piece| Box::new(piece.flow.clone())),
                     goes_on: false,
                     roomy_letter: segment.roomy_letter,
+                    karaoke_letters,
                     drawing: drawing.map(Box::new),
                     boxes: None,
                 };

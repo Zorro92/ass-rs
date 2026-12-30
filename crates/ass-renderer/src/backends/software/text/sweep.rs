@@ -43,11 +43,11 @@ pub(super) fn sweep_column(glyphs: &[RunGlyph], projection: &RunProjection, sung
 
 /// Let a sweep start only at the first one of the `glyphs` of a letter, which
 /// have the number of its first character. libass does not count the others as
-/// karaoke text, except in the letter right after the karaoke tag, which the
-/// text starts with if `follows_tag`.
-pub(super) fn start_at_letters(glyphs: &mut [(u32, RunGlyph)], follows_tag: bool) {
+/// karaoke text, except in the letters right after a karaoke tag, which start at
+/// the bytes `after_tags` of the text.
+pub(super) fn start_at_letters(glyphs: &mut [(u32, RunGlyph)], after_tags: &[usize]) {
     for letter in glyphs.chunk_by_mut(|a, b| a.0 == b.0) {
-        if follows_tag && letter[0].0 == 0 {
+        if after_tags.contains(&(letter[0].0 as usize)) {
             continue;
         }
         for (_, glyph) in &mut letter[1..] {
@@ -130,18 +130,18 @@ mod tests {
 
     #[test]
     fn a_sweep_starts_at_the_first_glyphs_of_letters() {
-        let start = |clusters: [u32; 4], follows_tag| {
+        let start = |clusters: [u32; 4], after_tags: &[usize]| {
             let places = [9.0, 2.0, 4.0, -3.0].map(glyph);
             let mut glyphs: Vec<_> = clusters.into_iter().zip(places).collect();
-            start_at_letters(&mut glyphs, follows_tag);
+            start_at_letters(&mut glyphs, after_tags);
             let glyphs: Vec<_> = glyphs.into_iter().map(|(_, glyph)| glyph).collect();
             column(&[], &glyphs, 1.0, 0.0) - 20
         };
-        assert_eq!(start([0, 2, 4, 6], false), -3);
-        assert_eq!(start([0, 2, 2, 2], true), 2);
-        assert_eq!(start([0, 0, 2, 2], true), 2);
-        assert_eq!(start([0, 0, 2, 2], false), 4);
-        assert_eq!(start([2, 2, 4, 4], true), 4);
+        assert_eq!(start([0, 2, 4, 6], &[]), -3);
+        assert_eq!(start([0, 2, 2, 2], &[0]), 2);
+        assert_eq!(start([0, 0, 2, 2], &[0]), 2);
+        assert_eq!(start([0, 0, 2, 2], &[]), 4);
+        assert_eq!(start([0, 0, 2, 2], &[0, 2]), -3);
     }
 
     #[test]
