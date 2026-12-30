@@ -9,7 +9,9 @@ use super::{BOLD, REGULAR};
 /// How much lighter than wanted a font may be before it is emboldened.
 const WEIGHT_TOLERANCE: u16 = 150;
 /// How far a point moves to the right for its height in slanted TrueType
-/// outlines, as GDI slants them, and in `PostScript` ones (10 degrees).
+/// outlines, as GDI slants them, and in `PostScript` ones (10 degrees). Those
+/// of a `CFF2` table are slanted like the former, for `FreeType` tells libass of
+/// `PostScript` outlines in `CFF` tables only.
 const TRUETYPE_SLANT: f64 = 0x5700 as f64 / 0x1_0000 as f64;
 const POSTSCRIPT_SLANT: f64 = 0x2D24 as f64 / 0x1_0000 as f64;
 
@@ -37,9 +39,7 @@ impl SyntheticStyle {
     /// as if a font unit were `steps` of its units.
     pub(super) fn apply(self, outline: &mut GlyphOutline, face: &Face<'_>, steps: f64) {
         if self.italic {
-            let tables = face.tables();
-            let is_postscript = tables.cff.is_some() || tables.cff2.is_some();
-            outline.slant(if is_postscript {
+            outline.slant(if face.tables().cff.is_some() {
                 POSTSCRIPT_SLANT
             } else {
                 TRUETYPE_SLANT
@@ -123,7 +123,24 @@ fn style_flags(face: &Face<'_>) -> (bool, bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::FaceStyle;
+    use super::super::glyph_outline::{GlyphOutline, Kind, OutlinePoint};
+    use super::super::test_font::{build, build_with_cff2};
+    use super::{Face, FaceStyle, SyntheticStyle};
+
+    #[test]
+    fn cff2_outlines_are_slanted_like_truetype_ones() {
+        let slant = |font: &[u8]| {
+            let face = Face::parse(font, 0).expect("font");
+            let (x, y, kind) = (0, 1000, Kind::On);
+            let mut outline = GlyphOutline {
+                contours: vec![vec![OutlinePoint { x, y, kind }]],
+            };
+            SyntheticStyle::missing(&face, 400, true).apply(&mut outline, &face, 1.0);
+            (outline.contours[0][0].x, face.tables().cff2.is_some())
+        };
+        assert_eq!(slant(&build(1, &[], &[])), (340, false));
+        assert_eq!(slant(&build_with_cff2(&[])), (340, true));
+    }
 
     #[test]
     fn style_distance_matches_libass() {

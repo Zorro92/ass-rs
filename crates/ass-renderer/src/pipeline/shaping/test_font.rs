@@ -69,6 +69,16 @@ pub(super) fn build_with_points(points: &[(i16, i16, bool)]) -> Vec<u8> {
     assemble(&tables)
 }
 
+/// A font without glyphs, whose table for their outlines is a `CFF2` one.
+pub(super) fn build_with_cff2(names: &[Name<'_>]) -> Vec<u8> {
+    let mut tables = tables(1, &[], names, None, &[]);
+    tables.retain(|(tag, _)| !matches!(tag, b"glyf" | b"loca"));
+    let mut cff2 = vec![2, 0, 5, 0, 2, 139 + 11, 17];
+    cff2.resize(15, 0);
+    tables.insert(0, (*b"CFF2", cff2));
+    assemble(&tables)
+}
+
 /// A variable font with one empty glyph and one axis, which has a tag and a
 /// least, default and greatest value. Its `styles` are the ids of their names
 /// and their places on the axis.
