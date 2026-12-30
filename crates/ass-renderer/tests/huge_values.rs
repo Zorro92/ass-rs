@@ -217,7 +217,14 @@ fn a_bar_shows_after_the_same_one_out_of_sight() {
         r"{{\an2\pos(-110000,200)\bord0\shad0\p1}}{bar}{{\p0}}{{\p1}}{bar}"
     ));
     let white = frame.chunks(4).filter(|pixel| **pixel == [255; 4]).count();
-    assert_eq!(white, 640 * 60);
+    assert_eq!(white, 640 * 58);
+    for (y, alpha) in [(139, 4), (140, 252), (199, 251), (200, 2)] {
+        let row = &frame[y * 640 * 4..(y + 1) * 640 * 4];
+        assert!(
+            row.chunks_exact(4).all(|pixel| pixel == [alpha; 4]),
+            "row {y}"
+        );
+    }
 }
 
 /// Such a border is not drawn, nor its shadow, but the text is still one with a

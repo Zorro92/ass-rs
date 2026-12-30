@@ -34,11 +34,6 @@ pub(super) fn point((x, y): (f32, f32)) -> Point {
     (units(x), units(y))
 }
 
-/// The place in pixels of a [`Point`].
-pub(super) fn pixels((x, y): Point) -> (f32, f32) {
-    (x as f32 / 64.0, y as f32 / 64.0)
-}
-
 /// Whether `control` lies too far from the line between `start` and `end`.
 fn strays(start: Point, end: Point, control: Point) -> bool {
     let (rx, ry) = (end.0 - start.0, end.1 - start.1);

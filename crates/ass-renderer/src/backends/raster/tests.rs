@@ -104,3 +104,70 @@ fn matches_tiny_skia_with_curves() {
     assert!(mean < 3.0, "mean A8 diff vs tiny-skia too high: {mean}");
     assert!(max < 40, "max A8 diff vs tiny-skia too high: {max}");
 }
+
+/// Four by four samples from the C rasterizer in libass 0.17.5.
+#[test]
+fn libass_triangle() {
+    let cov = ours(4, 4, |r| {
+        let [a, b, c] = [(12., 17.), (226., 48.), (63., 207.)].map(|(x, y)| (x / 64., y / 64.));
+        for (from, to) in [(a, b), (b, c), (c, a)] {
+            r.line(from.0, from.1, to.0, to.1);
+        }
+    });
+    assert_eq!(
+        cov,
+        [122, 139, 103, 31, 123, 255, 193, 3, 55, 187, 0, 0, 1, 6, 0, 0]
+    );
+}
+
+#[test]
+fn libass_quadratic() {
+    let cov = ours(4, 4, |r| {
+        r.quad(
+            12. / 64.,
+            17. / 64.,
+            145. / 64.,
+            325. / 64.,
+            248. / 64.,
+            19. / 64.,
+        );
+        r.line(248. / 64., 19. / 64., 12. / 64., 17. / 64.);
+    });
+    assert_eq!(
+        cov,
+        [113, 185, 183, 130, 35, 252, 255, 84, 0, 84, 132, 0, 0, 0, 0, 0]
+    );
+}
+
+#[test]
+fn libass_cubic() {
+    let cov = ours(4, 4, |r| {
+        r.cubic(
+            0.,
+            0.,
+            12. / 64.,
+            300. / 64.,
+            226. / 64.,
+            300. / 64.,
+            255. / 64.,
+            12. / 64.,
+        );
+        r.line(255. / 64., 12. / 64., 0., 0.);
+    });
+    assert_eq!(
+        cov,
+        [218, 239, 227, 185, 163, 255, 255, 146, 90, 255, 255, 60, 0, 94, 72, 0]
+    );
+}
+
+#[test]
+fn an_empty_window_has_no_coverage() {
+    for (w, h) in [(0, 8), (8, 0)] {
+        let mask = ours(w, h, |r| {
+            r.line(-1., -1., 4., 1.);
+            r.line(4., 1., 2., 4.);
+            r.line(2., 4., -1., -1.);
+        });
+        assert!(mask.is_empty());
+    }
+}

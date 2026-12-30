@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use tiny_skia::Path;
 
-use crate::backends::coverage::{ops, ops::Positioned, PixelArea};
+use crate::backends::coverage::{ops::Positioned, PixelArea};
 use crate::backends::software::mask_cache::MaskCache;
 use crate::backends::stroker::border_outlines;
 use crate::pipeline::outline::SourceOutline;
@@ -160,9 +160,9 @@ impl GlyphShape {
     /// The mask from the pixel of the middle, or the part of it in the area
     /// `cut`: what any of the outlines covers.
     fn rasterized(&self, cut: Option<PixelArea>) -> Option<Positioned> {
-        self.drawn()
-            .filter_map(|side| rasterize(&side, cut))
-            .reduce(|a, b| ops::union(&a, &b))
+        let mut outlines = self.drawn();
+        let first = outlines.next()?;
+        rasterize(&first, outlines.next().as_ref(), cut)
     }
 }
 

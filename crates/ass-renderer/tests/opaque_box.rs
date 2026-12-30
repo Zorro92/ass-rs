@@ -193,7 +193,9 @@ fn blur_softens_the_box_and_the_text() {
             .filter(|x| (1..255).contains(&frame[4 * (170 * W + x) + 3]))
             .count()
     };
-    assert!(row(&frame) > 5 && row(&sharp) <= 1, "box edge");
+    let edge = [194, 195, 196, 197].map(|x| sharp[4 * (170 * W + x) + 3]);
+    assert_eq!(edge, [0, 2, 254, 255]);
+    assert!(row(&frame) > 5 && row(&sharp) == 2, "box edge");
 }
 
 #[test]

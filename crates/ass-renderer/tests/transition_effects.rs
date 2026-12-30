@@ -98,6 +98,7 @@ fn unknown_effects_change_nothing() {
     assert_eq!(render("Karaoke", "MMMM", 100), render("", "MMMM", 100));
 }
 
+/// The rotated box in libass has a one-pixel fringe of coverage 2.
 #[test]
 fn a_moved_event_turns_about_where_it_is() {
     let turned = |effect, tags| {
@@ -106,11 +107,11 @@ fn a_moved_event_turns_about_where_it_is() {
     };
     assert_eq!(
         turned("Scroll down;0;360;10", r"\frz-90"),
-        (50, 50, 99, 149)
+        (49, 49, 100, 150)
     );
-    assert_eq!(turned("Banner;10", r"\frz-90"), (490, 100, 539, 199));
+    assert_eq!(turned("Banner;10", r"\frz-90"), (489, 99, 540, 200));
     assert_eq!(
         turned("Banner;10", r"\org(540,150)\frz-90"),
-        (540, 150, 589, 249)
+        (539, 149, 590, 250)
     );
 }

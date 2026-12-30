@@ -12,10 +12,13 @@ use ass_renderer::FrameTime;
 /// 1.00 s to 1.40 s.
 const SCRIPT: &str = "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:01.40,Default,,0,0,0,,{\\an7\\bord0\\shad0\\move(0,100,400,100)\\p1}m 0 0 l 50 0 50 50 0 50\n";
 
-/// The left edge of the box, if there is one.
+/// The left edge of the box, if there is one. In libass its first
+/// column has coverage 253 followed by fully covered columns.
 fn left_edge(frame: &Frame) -> Option<usize> {
     let row = &frame.data()[4 * 640 * 120..4 * 640 * 121];
-    row.chunks_exact(4).position(|pixel| pixel[3] == 255)
+    let edge = row.chunks_exact(4).position(|pixel| pixel[3] == 253)?;
+    assert_eq!(row[4 * (edge + 1) + 3], 255);
+    Some(edge)
 }
 
 #[test]

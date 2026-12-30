@@ -73,9 +73,22 @@ impl Window {
     }
 }
 
-/// The coverage of `outline`, or of what lies in the area `cut`.
-pub(super) fn rasterize(outline: &Path, cut: Option<PixelArea>) -> Option<Positioned> {
-    let whole = CoverageTile::area(outline);
+/// The coverage of the outlines, or of what lies in the area `cut`.
+pub(super) fn rasterize(
+    outline: &Path,
+    second: Option<&Path>,
+    cut: Option<PixelArea>,
+) -> Option<Positioned> {
+    let mut whole = CoverageTile::area(outline);
+    if let Some(side) = second {
+        let b = CoverageTile::area(side);
+        whole = (
+            whole.0.min(b.0),
+            whole.1.min(b.1),
+            whole.2.max(b.2),
+            whole.3.max(b.3),
+        );
+    }
     let area = cut.map_or(whole, |cut| {
         (
             whole.0.max(cut.0),
@@ -87,7 +100,7 @@ pub(super) fn rasterize(outline: &Path, cut: Option<PixelArea>) -> Option<Positi
     if area.0 >= area.2 || area.1 >= area.3 {
         return None;
     }
-    CoverageTile::rasterize_within(outline, area)
+    CoverageTile::rasterize_pair(outline, second, area)
 }
 
 #[cfg(test)]

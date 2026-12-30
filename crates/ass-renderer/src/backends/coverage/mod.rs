@@ -117,71 +117,80 @@ impl CoverageTile {
 
     /// Rasterize the part of `path` in the pixel columns `min_x..max_x` and
     /// rows `min_y..max_y` as [`Self::rasterize`] does.
-    pub(crate) fn rasterize_within(
+    pub(crate) fn rasterize_within(path: &Path, area: PixelArea) -> Option<(Self, i32, i32)> {
+        Self::rasterize_pair(path, None, area)
+    }
+
+    /// A border has two independent windings on one grid. Both outlines
+    /// determine the grid even if only one intersects the requested area.
+    pub(crate) fn rasterize_pair(
         path: &Path,
+        second: Option<&Path>,
         (min_x, min_y, max_x, max_y): PixelArea,
-    ) -> Option<(Self, i32, i32)> {
+    ) -> Option<ops::Positioned> {
         let width = u32::try_from(max_x.saturating_sub(min_x).max(1)).ok()?;
         let height = u32::try_from(max_y.saturating_sub(min_y).max(1)).ok()?;
-
-        // Feed the path's contours to the in-house scanline rasterizer, in tile
-        // coordinates (origin at the padded bbox corner). Each contour is closed
-        // (back to its start) so non-zero-winding coverage is correct.
-        let ox = min_x as f32;
-        let oy = min_y as f32;
-        let mut raster = Rasterizer::new(width as usize, height as usize);
-        let mut start = (0.0_f32, 0.0_f32);
-        let mut cur = (0.0_f32, 0.0_f32);
-        let mut open = false;
-        for segment in path.segments() {
-            match segment {
-                PathSegment::MoveTo(p) => {
-                    if open {
-                        raster.line(cur.0, cur.1, start.0, start.1);
-                    }
-                    start = (p.x - ox, p.y - oy);
-                    cur = start;
-                    open = true;
-                }
-                PathSegment::LineTo(p) => {
-                    let next = (p.x - ox, p.y - oy);
-                    raster.line(cur.0, cur.1, next.0, next.1);
-                    cur = next;
-                }
-                PathSegment::QuadTo(c, p) => {
-                    let cc = (c.x - ox, c.y - oy);
-                    let next = (p.x - ox, p.y - oy);
-                    raster.quad(cur.0, cur.1, cc.0, cc.1, next.0, next.1);
-                    cur = next;
-                }
-                PathSegment::CubicTo(c1, c2, p) => {
-                    let a = (c1.x - ox, c1.y - oy);
-                    let b = (c2.x - ox, c2.y - oy);
-                    let next = (p.x - ox, p.y - oy);
-                    raster.cubic(cur.0, cur.1, a.0, a.1, b.0, b.1, next.0, next.1);
-                    cur = next;
-                }
-                PathSegment::Close => {
-                    raster.line(cur.0, cur.1, start.0, start.1);
-                    cur = start;
-                }
-            }
-        }
-        if open {
-            raster.line(cur.0, cur.1, start.0, start.1);
-        }
-
-        Some((
-            Self {
-                width,
-                height,
-                data: Arc::new(raster.finish()),
-            },
-            min_x,
-            min_y,
-        ))
+        let prepare = |path| outline(path, width, height);
+        let first = prepare(path);
+        let second = second.map(prepare);
+        let grid = first.grid(second.as_ref());
+        let render = |r: Rasterizer| {
+            let data = Arc::new(r.render([min_x, min_y], grid));
+            (
+                Self {
+                    width,
+                    height,
+                    data,
+                },
+                min_x,
+                min_y,
+            )
+        };
+        let tile = render(first);
+        Some(if let Some(side) = second {
+            ops::union(&tile, &render(side))
+        } else {
+            tile
+        })
     }
 }
+
+/// Close each contour in screen coordinates before clipping to a window.
+fn outline(path: &Path, width: u32, height: u32) -> Rasterizer {
+    let mut raster = Rasterizer::new(width as usize, height as usize);
+    let mut start = tiny_skia::Point::zero();
+    let mut cur = start;
+    for segment in path.segments() {
+        cur = match segment {
+            PathSegment::MoveTo(p) => {
+                raster.line(cur.x, cur.y, start.x, start.y);
+                start = p;
+                p
+            }
+            PathSegment::LineTo(p) => {
+                raster.line(cur.x, cur.y, p.x, p.y);
+                p
+            }
+            PathSegment::QuadTo(c, p) => {
+                raster.quad(cur.x, cur.y, c.x, c.y, p.x, p.y);
+                p
+            }
+            PathSegment::CubicTo(a, b, p) => {
+                raster.cubic(cur.x, cur.y, a.x, a.y, b.x, b.y, p.x, p.y);
+                p
+            }
+            PathSegment::Close => {
+                raster.line(cur.x, cur.y, start.x, start.y);
+                start
+            }
+        };
+    }
+    raster.line(cur.x, cur.y, start.x, start.y);
+    raster
+}
+
+#[cfg(test)]
+mod golden;
 
 #[cfg(test)]
 mod tests {
@@ -208,10 +217,7 @@ mod tests {
                     whole.data[at as usize],
                     window.data[(row * 22 + column) as usize],
                 );
-                assert!(
-                    want.abs_diff(got) <= 1,
-                    "({column}, {row}): {got}, not {want}"
-                );
+                assert_eq!(got, want, "({column}, {row})");
             }
         }
     }

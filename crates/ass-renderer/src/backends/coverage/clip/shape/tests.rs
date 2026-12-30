@@ -54,7 +54,7 @@ fn parts(bitmap: Option<RenderBitmap>) -> Option<(i32, i32, u32, Vec<u8>)> {
 fn a_clip_crops_to_the_shape_and_multiplies_by_its_coverage() {
     let half = rectangle(2.0, 3.0, 4.5, 4.0);
     let out = half.clip_bitmap(bitmap(1, 2, 4, &[200; 12]), false);
-    assert_eq!(parts(out), Some((2, 3, 3, vec![200, 200, 100])));
+    assert_eq!(parts(out), Some((2, 3, 3, vec![199, 200, 100])));
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn an_inverse_clip_keeps_the_bitmap_and_multiplies_by_the_rest() {
     let half = rectangle(2.0, 3.0, 4.5, 4.0);
     let out = half.clip_bitmap(bitmap(1, 2, 4, &[200; 12]), true);
     let mut want = vec![200; 12];
-    want[5..8].copy_from_slice(&[0, 0, 100]);
+    want[5..8].copy_from_slice(&[1, 0, 100]);
     assert_eq!(parts(out), Some((1, 2, 4, want)));
 }
 

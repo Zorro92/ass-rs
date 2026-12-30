@@ -76,22 +76,25 @@ fn a_little_wider_is_as_wide() {
 }
 
 /// The left edges of equal letters differ by whole eighths of a pixel, though
-/// the letters are as wide as the font says.
+/// the letters are as wide as the font says. These are the two stem
+/// coverages for each H from libass 0.17.5. The tile approximation
+/// makes an eighth of a pixel differ slightly from 32 coverage units.
 #[test]
 fn letters_are_whole_eighths_apart() {
     let frame = render(r"{\an7\fs37\pos(10.3,50)}HHHHHHHHHH", 0);
     let row: Vec<u8> = (0..W).map(|x| alpha(&frame, x, 65)).collect();
-    let edges: Vec<f32> = (1..W - 1)
+    let edges: Vec<u8> = (1..W - 1)
         .filter(|&x| row[x - 1] == 0 && row[x] > 0 && row[x + 1] == 255)
-        .map(|x| f32::from(row[x]) / 255.0 * 8.0)
+        .map(|x| row[x])
         .collect();
     assert_eq!(edges.len(), 20, "two stems for each letter: {edges:?}");
-    for stem in 0..2 {
-        for letter in 1..10 {
-            let steps = edges[2 * letter + stem] - edges[stem];
-            assert!((steps - steps.round()).abs() < 0.07, "{edges:?}");
-        }
-    }
+    assert_eq!(
+        edges,
+        [
+            251, 154, 29, 188, 60, 220, 124, 26, 155, 58, 187, 90, 251, 154, 29, 188, 60, 220, 92,
+            252
+        ]
+    );
 }
 
 #[test]
