@@ -214,6 +214,19 @@ fn a_drawing_gets_a_box_of_its_own_size() {
     assert_near(extent(&frame, Part::Text), [200, 299, 150, 199], "drawing");
 }
 
+/// Upright text keeps clear of an italic drawing that starts right of the pen.
+/// The box of the drawing does not cover that room.
+#[test]
+fn a_box_leaves_out_the_room_before_upright_text() {
+    let frame = render(r"{\i1\p1}m 40 0 l 140 0 140 30 40 30{\p0\i0}H");
+    let boxed = pixels(&frame, Part::Box);
+    let is_boxed = |columns: core::ops::Range<i32>| boxed.iter().any(|(x, _)| columns.contains(x));
+    assert_eq!(
+        [196..305, 305..336, 336..340].map(is_boxed),
+        [true, false, true]
+    );
+}
+
 /// The box of a space at the start counts as drawn, so libass lines the run up
 /// by the place of the space. That moves in eighths of a pixel, and the letters
 /// only move along with it.

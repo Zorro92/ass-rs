@@ -17,13 +17,13 @@ impl ShapedText {
 
     /// The width that a karaoke sweep goes over with `spacing` after every
     /// character but the last one. Of that one, libass only counts the first
-    /// glyph.
+    /// glyph, without the room after it.
     pub(crate) fn sung_width(&self, spacing: f32) -> f64 {
         let letters = self.glyphs.chunk_by(|a, b| a.cluster == b.cluster);
         let last = letters.max_by_key(|letter| letter[0].cluster);
         let others = last.map_or(0.0, |letter| {
-            let glyphs = letter[1..].iter().map(|glyph| glyph.x_advance);
-            glyphs.sum::<f32>() + spacing
+            let glyphs = letter.iter().map(|glyph| glyph.x_advance + glyph.room);
+            glyphs.sum::<f32>() - letter[0].x_advance + spacing
         });
         f64::from(self.spaced_width(spacing)) - f64::from(others)
     }
@@ -35,8 +35,8 @@ impl ShapedText {
         let letters = self.glyphs.chunk_by(|a, b| a.cluster == b.cluster);
         let spans = letters.enumerate().map(|(index, letter)| {
             let start = letter[0].x_position + spacing * index as f32;
-            let advance: f32 = letter.iter().map(|glyph| glyph.x_advance).sum();
-            (start, start + advance + spacing)
+            let advances = letter.iter().map(|glyph| glyph.x_advance + glyph.room);
+            (start, start + advances.sum::<f32>() + spacing)
         });
         spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
@@ -56,7 +56,7 @@ impl ShapedText {
         let covered = letter[0].ink.map_or(0.0, |(_, right)| right);
         let room = covered - advance - spacing;
         if room > 0.0 {
-            self.glyphs[last].x_advance += room;
+            self.glyphs[last].room = room;
             for glyph in &mut self.glyphs[last + 1..] {
                 glyph.x_position += room;
             }
@@ -109,7 +109,7 @@ impl ShapedText {
 mod tests {
     use super::super::test_font::{build_with_boxes, Name};
     use crate::pipeline::font_set::FontSet;
-    use crate::pipeline::shaping::shape_text;
+    use crate::pipeline::shaping::{shape_text, ShapedText};
 
     #[test]
     fn a_sheared_baseline_does_not_climb_with_the_spacing() {
@@ -148,24 +148,55 @@ mod tests {
         assert_eq!([first(0.0), first(30.0)], [-10.0, -11.0]);
     }
 
-    /// The mark is centred on its letter, and its glyph comes first.
-    #[test]
-    fn a_letter_starts_at_its_first_glyph() {
+    /// Letters 51 pixels wide with ink over 50 of them.
+    fn letters(text: &str) -> ShapedText {
         let map = [(0x628, 1), (0x64E, 2), (0x41, 1)];
         let boxes = [[0; 4], [0, 0, 200, 400], [0, 0, 100, 50]];
         let names: [Name<'_>; 2] = [(1, 0, 1, b"Marks"), (1, 0, 6, b"Marks")];
         let mut fonts = fontdb::Database::new();
         fonts.load_font_data(build_with_boxes(3, &[(3, 1, &map)], &names, None, &boxes));
-        let fonts = FontSet::new(fonts);
-        let span = |text, spacing| {
-            let shaped = shape_text(text, "Marks", 256.0, &fonts).expect("shape");
-            shaped.letter_span(spacing)
-        };
+        shape_text(text, "Marks", 256.0, &FontSet::new(fonts)).expect("shape")
+    }
+
+    /// The mark is centred on its letter, and its glyph comes first.
+    #[test]
+    fn a_letter_starts_at_its_first_glyph() {
+        let span = |text, spacing| letters(text).letter_span(spacing);
         assert_eq!(span("AA", 0.0), Some((0.0, 102.0)));
         assert_eq!(span("AA", 7.0), Some((0.0, 116.0)));
         assert_eq!(span("ببَ", 0.0), Some((12.796875, 102.0)));
         assert_eq!(span("بَب", 0.0), Some((0.0, 114.796875)));
         assert_eq!(span("", 0.0), None);
+    }
+
+    #[test]
+    fn a_sweep_ends_with_the_first_glyph_of_the_last_letter() {
+        let sung = |text, spacing| letters(text).sung_width(spacing);
+        assert_eq!(sung("AAA", 7.0), 167.0);
+        assert_eq!(sung("ببب", 7.0), 167.0);
+        let mark = f64::from(letters("َ").width);
+        assert_eq!(sung("ببَ", 0.0), 51.0 + mark);
+        assert_eq!(sung("", 7.0), 0.0);
+    }
+
+    /// The last letter of the text is the first one on the line.
+    #[test]
+    fn room_moves_what_follows_but_is_no_advance() {
+        let mut shaped = letters("بب");
+        let ink = shaped.glyphs[0].ink.expect("ink").1;
+        let room = ink - 51.0 + 20.0;
+        shaped.make_room_for_letter(2, -20.0);
+        let glyph = |index: usize| {
+            let glyph = &shaped.glyphs[index];
+            (glyph.x_position, glyph.x_advance, glyph.room)
+        };
+        assert_eq!(
+            [glyph(0), glyph(1)],
+            [(0.0, 51.0, room), (51.0 + room, 51.0, 0.0)]
+        );
+        assert_eq!(shaped.width, 102.0 + room);
+        assert_eq!(shaped.letter_span(-20.0), Some((0.0, 62.0 + room)));
+        assert_eq!(shaped.sung_width(-20.0), 82.0);
     }
 
     #[test]

@@ -38,7 +38,8 @@ impl super::SoftwarePipeline {
             tags.baseline_offset.unwrap_or(0.0),
         );
         if run.roomy_letter.is_some() {
-            shape.advance = shape.advance.max(to_64ths(shape.ink().1.into()) as f32);
+            let covered = to_64ths(shape.ink().1.into()) as f32;
+            shape.room = (covered - shape.advance).max(0.0);
         }
         Some(shape)
     }

@@ -78,7 +78,7 @@ impl super::super::SoftwarePipeline {
                 let shape = self.drawing_shape(run, defaults.scale(), scales);
                 let ink = shape.as_ref().map_or((0.0, 0.0), DrawingShape::ink);
                 row.push(CellKind::Letter, ink, (index, run.text.len()));
-                row.pen += units(shape.map_or(0.0, |shape| shape.advance));
+                row.pen += units(shape.map_or(0.0, |shape| shape.width()));
                 continue;
             }
             let font = RunFont::resolve(&run.tags, defaults, scales);

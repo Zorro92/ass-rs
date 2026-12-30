@@ -26,6 +26,8 @@ pub struct DrawingShape {
     parts: Vec<PlacedOutline>,
     /// Horizontal advance: the scaled bounding-box width.
     pub advance: f32,
+    /// Room besides that, where upright text follows an italic drawing.
+    pub room: f32,
     /// Height above the baseline.
     pub ascent: f32,
     /// Depth below the baseline, from `\pbo`.
@@ -56,6 +58,7 @@ impl DrawingShape {
         let mut shape = Self {
             parts: Vec::new(),
             advance: to_64ths(advance) as f32,
+            room: 0.0,
             ascent: to_64ths(ascent) as f32,
             descent: to_64ths(descent * scale_y) as f32,
         };
@@ -90,9 +93,15 @@ impl DrawingShape {
         Self {
             parts: boxes.into_iter().map(part).collect(),
             advance,
+            room: 0.0,
             ascent,
             descent,
         }
+    }
+
+    /// The width the drawing takes up on its line.
+    pub(crate) fn width(&self) -> f32 {
+        self.advance + self.room
     }
 
     /// What is drawn.

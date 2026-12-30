@@ -62,7 +62,10 @@ impl RunFont<'_> {
                 ch,
                 start,
                 ink,
-                advance: letter.iter().map(|glyph| glyph.x_advance).sum(),
+                advance: letter
+                    .iter()
+                    .map(|glyph| glyph.x_advance + glyph.room)
+                    .sum(),
             })
         });
         characters.collect()

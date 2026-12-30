@@ -78,6 +78,9 @@ pub struct ShapedGlyph {
     pub y_offset: f32,
     /// Horizontal advance
     pub x_advance: f32,
+    /// Room after the glyph besides its advance, which it needs where its slant
+    /// reaches over upright text.
+    pub room: f32,
     /// Vertical advance
     pub y_advance: f32,
     /// Cluster index in original text
@@ -138,7 +141,7 @@ impl ShapedText {
         // Calculate the total advance by summing up all glyph advances
         let mut total = 0.0;
         for glyph in &self.glyphs {
-            total += glyph.x_advance;
+            total += glyph.x_advance + glyph.room;
         }
         Some(total)
     }

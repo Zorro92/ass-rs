@@ -56,8 +56,8 @@ impl super::super::SoftwarePipeline {
         let mut measure = LineMeasure::default();
         for seg in segments {
             if let Some(shape) = self.drawing_shape(seg, defaults.scale(), scales) {
-                let span = Some((0.0, shape.advance));
-                measure.add_run(shape.advance, span, shape.ascent, shape.descent);
+                let span = Some((0.0, shape.width()));
+                measure.add_run(shape.width(), span, shape.ascent, shape.descent);
                 continue;
             }
             let font = RunFont::resolve(&seg.tags, defaults, scales);

@@ -195,7 +195,7 @@ impl super::SoftwarePipeline {
                 };
                 // As in libass, letter spacing does not apply to drawings.
                 let (font_size, spacing, run_width) = match &drawing {
-                    Some(shape) => (shaped.height.into(), 0.0, shape.advance),
+                    Some(shape) => (shaped.height.into(), 0.0, shape.width()),
                     None => (font.size, font.spacing, font.width(&shaped)),
                 };
                 // The next run on the line starts where this one ends, even
@@ -242,6 +242,7 @@ impl super::SoftwarePipeline {
                     border_under_fill: colors.border_under_fill,
                     shadow_under_fill: colors.shadow_under_fill,
                     flow: segment.flow.clone().map(Box::new),
+                    roomy_letter: segment.roomy_letter,
                     drawing: drawing.map(Box::new),
                     boxes: None,
                 };

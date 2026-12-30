@@ -140,6 +140,7 @@ impl<'a> SizedFace<'a> {
                     x_offset,
                     y_offset,
                     x_advance,
+                    room: 0.0,
                     y_advance,
                     cluster: cluster.saturating_add(cluster_offset),
                     font_id: self.id,

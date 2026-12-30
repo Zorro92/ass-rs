@@ -217,6 +217,9 @@ pub struct TextData {
     /// The place of the text in its event, when the direction of the text is
     /// worked out over the whole event (`Encoding` -1).
     pub flow: Option<Box<shaping::TextFlow>>,
+    /// Where the letter starts in the text that takes as much room as it covers,
+    /// because upright text follows its slant.
+    pub roomy_letter: Option<usize>,
     /// Whether the border covers the area under the fill. When `false`, the
     /// fill's coverage is cut out of the border so a translucent or fading fill
     /// shows what is behind the text rather than the border, as in libass.
@@ -258,6 +261,7 @@ impl TextData {
             kerning: false,
             language: None,
             flow: None,
+            roomy_letter: None,
             border_under_fill: true,
             shadow_under_fill: true,
             drawing: Some(Box::new(shape)),
@@ -285,7 +289,7 @@ impl TextData {
     pub fn approx_width(&self) -> f32 {
         self.drawing.as_ref().map_or_else(
             || self.text.chars().count() as f32 * self.font_size.across as f32 * 0.5,
-            |shape| shape.advance,
+            |shape| shape.width(),
         )
     }
 }

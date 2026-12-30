@@ -126,7 +126,12 @@ impl super::SoftwareBackend {
             text: &data.text,
             flow: data.flow.as_deref(),
         };
-        shape_text_cached(text, &data.font_family, data.font_size, style, &self.fonts)
+        let (family, size) = (&data.font_family, data.font_size);
+        let mut shaped = shape_text_cached(text, family, size, style, &self.fonts)?;
+        if let Some(letter) = data.roomy_letter {
+            shaped.make_room_for_letter(letter, data.spacing);
+        }
+        Ok(shaped)
     }
 
     /// The run's glyphs in the order of the text, or its drawing, with the boxes
