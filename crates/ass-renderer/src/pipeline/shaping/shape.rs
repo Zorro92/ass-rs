@@ -80,13 +80,19 @@ pub fn shape_text_with_style<'t>(
     let runs = {
         let face = primary.ttf()?;
         let charmap = Charmap::of(&face);
+        let fallback = |ch| {
+            fonts.added().face(
+                (font_family.into(), weight, italic),
+                |id| LoadedFace::load(fonts, id).is_ok_and(|face| face.has(ch)),
+                || find_font_for_char(fonts, font_family, weight, italic, ch),
+            )
+        };
         face_runs(
             text,
             is_apart,
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
-            |id, ch| LoadedFace::load(fonts, id).is_ok_and(|face| face.has(ch)),
-            |ch| find_font_for_char(fonts, font_family, weight, italic, ch),
+            fallback,
         )
     };
     let mut loaded = vec![primary];

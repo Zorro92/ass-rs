@@ -1,5 +1,6 @@
 //! Text shaping module using harfrust
 
+pub(crate) mod added_faces;
 mod aliases;
 mod arabic_charset;
 mod arabic_pua;

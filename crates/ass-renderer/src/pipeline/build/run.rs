@@ -125,20 +125,24 @@ impl Pipeline for super::SoftwarePipeline {
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
         self.fonts = context.fonts().clone();
 
-        // Draw by layer, and in script order within a layer, as libass does.
-        let layer_of = |event: &Event| parse_int_header(event.layer.trim());
-        let mut sorted_events = events.to_vec();
-        sorted_events.sort_by_key(|event| layer_of(event));
+        // Lay out in script order, which decides what fonts are added for text
+        // that others lack. Draw by layer, and in script order within a layer,
+        // as libass does.
+        let mut events_by_layer = Vec::with_capacity(events.len());
+        for event in events {
+            let layer = parse_int_header(event.layer.trim());
+            events_by_layer.push((layer, *event, self.process_event(event, time, context)?));
+        }
+        events_by_layer.sort_by_key(|(layer, ..)| *layer);
 
         self.stacking.set_frame(context);
-        let mut layouts = Vec::with_capacity(sorted_events.len());
+        let mut layouts = Vec::with_capacity(events_by_layer.len());
         let mut stacked = Vec::new();
-        for event in sorted_events {
-            let layout = self.process_event(event, time, context)?;
+        for (layer, event, layout) in events_by_layer {
             if let Some(bbox) = layout.room {
                 let positioned = PositionedEvent {
                     bbox,
-                    layer: layer_of(event),
+                    layer,
                     margin_v: 0,
                     margin_l: 0,
                     margin_r: 0,

@@ -119,6 +119,7 @@ impl super::SoftwarePipeline {
         let mut segments = join_runs(segments, style, &reset_styles, &defaults);
         if is_flowing {
             segments = cut_directions(segments);
+            self.add_faces(&segments, &defaults, &scales)?;
         }
         self.mark_italic_ends(&mut segments, &defaults, &scales)?;
 

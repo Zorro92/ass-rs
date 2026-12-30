@@ -12,8 +12,8 @@ use fontdb::Database as FontDatabase;
 
 use super::platform_fonts::PlatformFonts;
 use super::shaping::{
-    face_names::NameIndex, faces::FontFiles, fallback::system_family, font_file::add_font_file,
-    font_select::FoundFaces, hinter::Hinters, shaped_texts::ShapedTexts,
+    added_faces::AddedFaces, face_names::NameIndex, faces::FontFiles, fallback::system_family,
+    font_file::add_font_file, font_select::FoundFaces, hinter::Hinters, shaped_texts::ShapedTexts,
     shaping_fonts::ShapingFonts, with_aliases,
 };
 
@@ -30,6 +30,7 @@ pub struct FontSet {
     database: Arc<FontDatabase>,
     names: Arc<OnceLock<NameIndex>>,
     found: Arc<FoundFaces>,
+    added: Arc<AddedFaces>,
     files: Arc<FontFiles>,
     hinters: Arc<Hinters>,
     shaping_fonts: Arc<ShapingFonts>,
@@ -48,6 +49,7 @@ impl FontSet {
             database: Arc::new(database),
             names: Arc::default(),
             found: Arc::default(),
+            added: Arc::default(),
             files: Arc::default(),
             hinters: Arc::default(),
             shaping_fonts: Arc::default(),
@@ -69,6 +71,7 @@ impl FontSet {
             database: Arc::default(),
             names: Arc::default(),
             found: Arc::default(),
+            added: Arc::default(),
             files: Arc::default(),
             hinters: Arc::default(),
             shaping_fonts: Arc::default(),
@@ -78,6 +81,7 @@ impl FontSet {
             id: SYSTEM_ID,
         };
         Self {
+            added: Arc::default(),
             files: Arc::default(),
             hinters: Arc::default(),
             shaping_fonts: Arc::default(),
@@ -114,6 +118,7 @@ impl FontSet {
     pub fn with_platform(&self, platform: impl PlatformFonts + 'static) -> Self {
         Self {
             found: Arc::default(),
+            added: Arc::default(),
             shaped: Arc::default(),
             platform: Some(Arc::new(platform)),
             id: new_id(),
@@ -146,6 +151,7 @@ impl FontSet {
         self.id = new_id();
         self.names = Arc::default();
         self.found = Arc::default();
+        self.added = Arc::default();
         self.hinters = Arc::default();
         self.shaping_fonts = Arc::default();
         self.shaped = Arc::default();
@@ -164,6 +170,11 @@ impl FontSet {
     /// The fonts that were looked up in this set so far.
     pub(crate) fn found(&self) -> &FoundFaces {
         &self.found
+    }
+
+    /// The fonts that draw what others of them lack, as far as text needed them.
+    pub(crate) fn added(&self) -> &AddedFaces {
+        &self.added
     }
 
     /// The files of these fonts that were read last.

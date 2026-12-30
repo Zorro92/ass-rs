@@ -116,3 +116,20 @@ impl<'a> RunFont<'a> {
         shaped.letter_span(self.spacing)
     }
 }
+
+impl super::super::SoftwarePipeline {
+    /// Shape `runs` in the order of the text. Whatever they are shaped for in
+    /// another order later on, their fonts have got the faces that draw what
+    /// they lack by then, and in the order that libass adds them in.
+    pub(super) fn add_faces(
+        &self,
+        runs: &[TextSegment],
+        defaults: &TextDefaults,
+        scales: &Scales,
+    ) -> Result<(), RenderError> {
+        for run in runs.iter().filter(|run| !run.is_drawing()) {
+            RunFont::resolve(&run.tags, defaults, scales).shape_run(run, &self.fonts)?;
+        }
+        Ok(())
+    }
+}

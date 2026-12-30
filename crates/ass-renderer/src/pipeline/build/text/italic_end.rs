@@ -2,6 +2,9 @@
 //! `retrieve_glyphs`, such a letter takes as much room as it covers, so its
 //! slant does not reach into the upright text.
 
+#[cfg(feature = "nostd")]
+use alloc::vec::Vec;
+
 use super::run_font::RunFont;
 use super::types::TextDefaults;
 use super::Scales;
@@ -18,12 +21,16 @@ impl super::super::SoftwarePipeline {
         defaults: &TextDefaults,
         scales: &Scales,
     ) -> Result<(), RenderError> {
-        for next in 1..runs.len() {
-            if is_italic(&runs[next - 1], defaults) && !is_italic(&runs[next], defaults) {
-                let end = self.end_of_italics(&runs[..next], defaults, scales)?;
-                if let Some((run, letter)) = end {
-                    runs[run].roomy_letter = Some(letter);
-                }
+        let is_italic = |run| is_italic(run, defaults);
+        let follows_italics = |next: &usize| is_italic(&runs[next - 1]) && !is_italic(&runs[*next]);
+        let starts: Vec<_> = (1..runs.len()).filter(follows_italics).collect();
+        if !starts.is_empty() {
+            self.add_faces(runs, defaults, scales)?;
+        }
+        for start in starts {
+            let end = self.end_of_italics(&runs[..start], defaults, scales)?;
+            if let Some((run, letter)) = end {
+                runs[run].roomy_letter = Some(letter);
             }
         }
         Ok(())
