@@ -204,6 +204,7 @@ mod tests {
         Some(face.post_script_name.clone())
     }
 
+    #[cfg(not(any(windows, target_vendor = "apple")))]
     #[test]
     fn a_missing_family_is_replaced_by_its_copy() {
         let mut fonts = FontSet::new(fontdb::Database::new());

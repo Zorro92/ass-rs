@@ -1,11 +1,28 @@
-//! Family substitutes, standing in for the aliases fontconfig gives libass.
+//! Family substitutes: those that libass has itself on Windows and macOS, and
+//! elsewhere what stands in for the aliases that fontconfig gives it.
 
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
 
+/// The generic families, which are all that libass replaces here.
+#[cfg(windows)]
+const ALIASES: &[(&[&str], &[&str])] = &[
+    (&["sans-serif"], &["Arial"]),
+    (&["serif"], &["Times New Roman"]),
+    (&["monospace"], &["Courier New"]),
+];
+
+/// The generic families, which are all that libass replaces here.
+#[cfg(target_vendor = "apple")]
+const ALIASES: &[(&[&str], &[&str])] = &[
+    (&["sans-serif"], &["Helvetica"]),
+    (&["serif"], &["Times"]),
+    (&["monospace"], &["Courier"]),
+];
+
 /// Families and what stands in for them, mostly copies of the same design, in
-/// fontconfig's order. The generic families are those libass maps itself where
-/// there is no fontconfig.
+/// fontconfig's order.
+#[cfg(not(any(windows, target_vendor = "apple")))]
 const ALIASES: &[(&[&str], &[&str])] = &[
     (
         &["Arial", "ArialMT", "sans-serif"],
@@ -135,6 +152,23 @@ mod tests {
     use super::with_aliases;
 
     #[test]
+    fn generic_families_have_a_font() {
+        for family in ["sans-serif", "Serif", "monospace"] {
+            let names = with_aliases(family);
+            assert_eq!(names[0], family);
+            assert!(names.len() > 1, "{family}");
+        }
+        assert_eq!(with_aliases("No Such Font"), ["No Such Font"]);
+    }
+
+    #[cfg(any(windows, target_vendor = "apple"))]
+    #[test]
+    fn other_families_have_no_aliases() {
+        assert_eq!(with_aliases("Helvetica Narrow"), ["Helvetica Narrow"]);
+    }
+
+    #[cfg(not(any(windows, target_vendor = "apple")))]
+    #[test]
     fn aliases_follow_the_family() {
         assert_eq!(
             with_aliases("arial")[..3],
@@ -148,6 +182,5 @@ mod tests {
             with_aliases("Symbol")[..2],
             ["Symbol", "Standard Symbols PS"]
         );
-        assert_eq!(with_aliases("No Such Font"), ["No Such Font"]);
     }
 }
