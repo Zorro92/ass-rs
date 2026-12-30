@@ -279,18 +279,47 @@ fn composite_image(frame: &mut LibassFrame, image: &sys::ASS_Image) {
     }
 }
 
-/// Straight-alpha source-over of (r, g, b, a) onto an RGBA destination pixel.
+/// Straight-alpha source-over of (r, g, b, a) onto an RGBA destination pixel,
+/// rounded to the nearest levels.
 fn over(dst: &mut [u8], r: u8, g: u8, b: u8, a: u8) {
-    let sa = u32::from(a);
-    let da = u32::from(dst[3]);
-    let inv = 255 - sa;
-    let out_a = sa + da * inv / 255;
-    if out_a == 0 {
+    let above = u32::from(a) * 255;
+    let below = u32::from(dst[3]) * (255 - u32::from(a));
+    let both = above + below;
+    if both == 0 {
         return;
     }
-    for (i, &sc) in [r, g, b].iter().enumerate() {
-        let dc = u32::from(dst[i]);
-        dst[i] = ((u32::from(sc) * sa + dc * da * inv / 255) / out_a) as u8;
+    for (level, above_level) in dst.iter_mut().zip([r, g, b]) {
+        let sum = u32::from(above_level) * above + u32::from(*level) * below;
+        *level = ((sum + both / 2) / both) as u8;
     }
-    dst[3] = out_a as u8;
+    dst[3] = ((both + 127) / 255) as u8;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::over;
+
+    #[test]
+    fn full_colours_stay_full() {
+        for below in 0..=255 {
+            for above in 1..=255 {
+                let mut pixel = [255, 0, 255, below];
+                over(&mut pixel, 255, 0, 255, above);
+                assert_eq!(pixel[..3], [255, 0, 255], "{above} over {below}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_shines_through_is_rounded_to_the_nearest_level() {
+        let mut pixel = [200, 100, 0, 255];
+        over(&mut pixel, 0, 100, 255, 128);
+        assert_eq!(pixel, [100, 100, 128, 255]);
+        let mut pixel = [200, 100, 0, 128];
+        over(&mut pixel, 0, 100, 255, 128);
+        assert_eq!(pixel, [66, 100, 170, 192]);
+        let mut pixel = [9, 9, 9, 0];
+        over(&mut pixel, 1, 2, 3, 0);
+        assert_eq!(pixel[3], 0);
+    }
 }
