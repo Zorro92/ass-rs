@@ -70,7 +70,8 @@ fn masks((x, y): (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
     };
     let wheel = wheel();
     let first = FirstGlyph::new(wheel.place, Some(&wheel.outline));
-    let placement = Placement::new(&run, &shaped, (x, y), 1.0, Some(first));
+    let placement = Placement::new(&run, &shaped, (x, y), 1.0, [Ok(first)]);
+    let placement = placement.expect("outlines").expect("a glyph that is drawn");
     let window = Window::new(&run, placement.pixel, frame);
     let masks = RunMasks::new(&[wheel], None, &run, &placement, &window);
     (masks, placement.pixel)

@@ -42,9 +42,10 @@ impl super::SoftwareBackend {
         let run = RunEffects::of(data);
         let shaped = self.shaped_run(data, &run)?;
         let baseline = data.y + f64::from(shaped.baseline);
-        let first = self.first_glyph(data, &run, &shaped)?;
         let anchor = (data.x, baseline);
-        let placement = Placement::new(&run, &shaped, anchor, data.pixel_aspect, first);
+        let Some(placement) = self.placement(data, &run, &shaped, anchor)? else {
+            return Ok(());
+        };
         let masks = self.run_masks(data, &run, &shaped, &placement)?;
 
         let pixel = placement.pixel;
@@ -111,27 +112,34 @@ impl super::SoftwareBackend {
         )
     }
 
-    /// The first glyph that is drawn of the run, which can be a space if it
-    /// has a box, or the run's drawing.
-    fn first_glyph(
+    /// Where the run with its anchor at `anchor` goes, lined up by its first
+    /// glyph, which can be a space if it has a box, or by its drawing. `None`
+    /// when nothing is drawn of it.
+    fn placement(
         &mut self,
         data: &TextData,
         run: &RunEffects,
         shaped: &ShapedText,
-    ) -> Result<Option<FirstGlyph>, RenderError> {
+        anchor: (f64, f64),
+    ) -> Result<Option<Placement>, RenderError> {
         let boxed = data.boxes.is_some();
+        let aspect = data.pixel_aspect;
         if let Some(shape) = &data.drawing {
-            let outline = shape.outlines().first();
-            return Ok(match outline {
+            let drawing = match shape.outlines().first() {
                 Some(outline) => Some(FirstGlyph::new(outline.place, Some(&outline.outline))),
                 None => boxed.then(FirstGlyph::default),
-            });
+            };
+            return Placement::new(run, shaped, anchor, aspect, drawing.map(Ok));
         }
         let pens = shaped.pens(data.spacing, run.shear.1);
         let fonts = self.fonts.database();
         let glyph_renderer = &mut self.glyph_renderer;
-        let first = glyph_renderer.first_glyph(pens, fonts, data.lines(), boxed)?;
-        Ok(first.map(|(place, outline)| FirstGlyph::new(place, outline.as_deref())))
+        let glyphs = glyph_renderer.in_text_order(pens, fonts, data.lines(), boxed);
+        let glyphs = glyphs.map(|glyph| {
+            let (place, outline) = glyph?;
+            Ok(FirstGlyph::new(place, outline.as_deref()))
+        });
+        Placement::new(run, shaped, anchor, aspect, glyphs)
     }
 
     /// The run's masks, from the cache or made now.

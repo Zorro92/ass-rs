@@ -34,8 +34,9 @@ const ROOM: f64 = UNITS;
 /// The steps in a pixel for the place and the edges of a glyph.
 pub(super) const STEPS: f64 = 8.0;
 
-/// No glyph is drawn with an edge this many steps from its middle.
-const MAX_STEPS: f64 = 1_000_000.0;
+/// No glyph is drawn with an edge this many steps from its middle, or with its
+/// middle this many from the corner of the screen.
+pub(super) const MAX_STEPS: f64 = 1_000_000.0;
 
 /// How many times closer to the camera than its middle an edge of a glyph
 /// counts at most.
@@ -47,6 +48,16 @@ pub(super) struct Extent {
     pub(super) middle: (f64, f64),
     /// Half the width and height, and some room.
     pub(super) half: (f64, f64),
+}
+
+impl Default for Extent {
+    /// The room around a glyph without an outline.
+    fn default() -> Self {
+        Self {
+            middle: (0.0, 0.0),
+            half: (ROOM, ROOM),
+        }
+    }
 }
 
 impl Extent {

@@ -31,6 +31,16 @@ fn placement(effects: &[TextEffect], anchor: (f64, f64)) -> Placement {
 
 /// The placement in a frame whose pixels are `aspect` times as wide as high.
 fn stretched(effects: &[TextEffect], anchor: (f64, f64), aspect: f64) -> Placement {
+    lined_up(effects, anchor, aspect, &[glyph(0.0)]).expect("a glyph that is drawn")
+}
+
+/// The placement of a run of these `glyphs`, if any of them is drawn.
+fn lined_up(
+    effects: &[TextEffect],
+    anchor: (f64, f64),
+    aspect: f64,
+    glyphs: &[PlacedOutline],
+) -> Option<Placement> {
     let shaped = ShapedText {
         glyphs: Vec::new(),
         width: 30.0,
@@ -43,9 +53,9 @@ fn stretched(effects: &[TextEffect], anchor: (f64, f64), aspect: f64) -> Placeme
         ink_max: 30.0,
     };
     let run = RunEffects::with(effects);
-    let first = glyph(0.0);
-    let first = FirstGlyph::new(first.place, Some(&first.outline));
-    Placement::new(&run, &shaped, anchor, aspect, Some(first))
+    let glyphs = glyphs.iter();
+    let glyphs = glyphs.map(|glyph| Ok(FirstGlyph::new(glyph.place, Some(&glyph.outline))));
+    Placement::new(&run, &shaped, anchor, aspect, glyphs).expect("placement")
 }
 
 fn turned(x: f64, z: f64) -> TextEffect {
@@ -96,6 +106,27 @@ fn glyphs_are_whole_eighths_from_the_first() {
     assert_eq!(corner(&here, &glyph(12.1)), (32.125, 22.0));
 }
 
+/// The run is turned about a place on its right so far that its start is behind
+/// the camera.
+#[test]
+fn a_glyph_behind_the_camera_does_not_line_up_the_run() {
+    let away = TextEffect::Rotation {
+        x: 0.0,
+        y: 80.0,
+        z: 0.0,
+        origin: Some((400.0, 30.0)),
+        camera: 300.0,
+    };
+    let place = |glyphs: &[PlacedOutline]| {
+        let here = lined_up(std::slice::from_ref(&away), (0.0, 30.0), 1.0, glyphs)?;
+        Some((here.pixel, here.eighths, here.first))
+    };
+    let (behind, shown) = (glyph(0.0), glyph(390.3));
+    assert_eq!(place(std::slice::from_ref(&behind)), None);
+    assert!(place(std::slice::from_ref(&shown)).is_some());
+    assert_eq!(place(&[behind, shown.clone()]), place(&[shown]));
+}
+
 #[test]
 fn a_flat_run_has_the_same_shape_wherever_it_is() {
     for effects in [vec![], vec![turned(0.0, 30.0)]] {
@@ -118,10 +149,11 @@ fn a_flat_run_has_the_same_shape_wherever_it_is() {
 }
 
 #[test]
-fn places_far_outside_stay_in_range() {
-    let far = placement(&[], (f64::MAX, f64::MIN));
-    assert_eq!(far.pixel, (i32::MAX >> 3, i32::MIN >> 3));
-    assert!(far.shapes(&glyph(0.0), Some((2.0, 2.0))).is_some());
+fn a_run_far_outside_is_not_placed() {
+    let is_placed = |x: f64| lined_up(&[], (x, 30.0), 1.0, &[glyph(0.0)]).is_some();
+    assert!(is_placed(124_990.0));
+    assert!(!is_placed(125_000.0));
+    assert!(!is_placed(f64::MIN));
 }
 
 #[test]

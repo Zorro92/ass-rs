@@ -20,7 +20,7 @@ const MAX_OUTLINES: usize = 10_000;
 
 /// The place of the glyph that a run is lined up by, and its outline if it draws
 /// something.
-type FirstOutline = (GlyphPlace, Option<Arc<SourceOutline>>);
+type GlyphOutline = (GlyphPlace, Option<Arc<SourceOutline>>);
 
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
@@ -85,25 +85,26 @@ impl GlyphRenderer {
         Ok(outlines)
     }
 
-    /// The place and the outline of the first of these glyphs in the order of
-    /// the text, which is not the one furthest to the left in right-to-left
-    /// text. Glyphs that draw nothing are left out unless they are `boxed`.
-    pub(crate) fn first_glyph<'a>(
-        &mut self,
+    /// The places and the outlines of these glyphs in the order of the text,
+    /// which is not the one from left to right in right-to-left text. Glyphs
+    /// that draw nothing are left out unless they are `boxed`.
+    pub(crate) fn in_text_order<'a>(
+        &'a mut self,
         glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
-        fonts: &FontDatabase,
+        fonts: &'a FontDatabase,
         lines: TextLines,
         boxed: bool,
-    ) -> Result<Option<FirstOutline>, RenderError> {
+    ) -> impl Iterator<Item = Result<GlyphOutline, RenderError>> + 'a {
         let mut glyphs: Vec<_> = glyphs.collect();
         glyphs.sort_by_key(|(glyph, _)| glyph.cluster);
-        for (glyph, pen) in glyphs {
+        let outlines = glyphs.into_iter().map(move |(glyph, pen)| {
             let outline = self.outline(glyph, fonts, lines)?;
-            if boxed || outline.is_some() {
-                return Ok(Some((glyph_place(glyph, pen), outline)));
-            }
-        }
-        Ok(None)
+            Ok((glyph_place(glyph, pen), outline))
+        });
+        outlines.filter(move |glyph| {
+            let is_empty = matches!(glyph, Ok((_, None)));
+            boxed || !is_empty
+        })
     }
 
     /// The outline of `glyph`, with the `lines` along it, or `None`

@@ -7,8 +7,8 @@
 //!
 //! As in libass, every glyph starts at a whole 64th of a pixel of the screen,
 //! once the run is stretched but before it is turned. Then
-//! (`quantize_transform`) the middle of the run's first glyph is
-//! moved to the nearest eighth of a pixel on the screen, and the other glyphs
+//! (`quantize_transform`) the middle of the run's first glyph that can be drawn
+//! is moved to the nearest eighth of a pixel on the screen, and the other glyphs
 //! are whole eighths away from it. So of the place on the screen only the part
 //! of a pixel counts, and a run that moves comes back to the same placements.
 
@@ -17,10 +17,10 @@ use std::sync::Arc;
 use crate::backends::stroker::{MAX_PLACE, PRECISION};
 use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::pipeline::shaping::ShapedText;
-use crate::utils::to_64ths;
+use crate::utils::{to_64ths, RenderError};
 
 use super::effects::{Rotation, RunEffects};
-use super::glyph_map::{Extent, GlyphMap, STEPS};
+use super::glyph_map::{Extent, GlyphMap, MAX_STEPS, STEPS};
 use super::glyph_mask::{GlyphShape, Outlines};
 use super::matrix::Matrix;
 
@@ -34,8 +34,7 @@ pub(super) struct GlyphShapes {
 /// run and has no outline.
 #[derive(Clone, Copy, Default)]
 pub(super) struct FirstGlyph {
-    /// The middle of its outline, in units.
-    middle: (f64, f64),
+    extent: Extent,
     place: GlyphPlace,
 }
 
@@ -45,7 +44,7 @@ impl FirstGlyph {
     pub(super) fn new(place: GlyphPlace, outline: Option<&SourceOutline>) -> Self {
         let extent = outline.and_then(|outline| Extent::of([outline.path()]));
         Self {
-            middle: extent.map_or((0.0, 0.0), |extent| extent.middle),
+            extent: extent.unwrap_or_default(),
             place,
         }
     }
@@ -78,21 +77,24 @@ pub(super) struct Placement {
 pub(super) type PlacementKey = ([[[u64; 3]; 3]; 2], (i32, i32), [u64; 2]);
 
 impl Placement {
-    /// The placement of a run with its anchor at `anchor`, whose `first` glyph
-    /// is this one, in a frame whose pixels are `aspect` times as wide as high.
+    /// The placement of a run with its anchor at `anchor`, in a frame whose
+    /// pixels are `aspect` times as wide as high. It is lined up by the first of
+    /// the `glyphs`, in the order of the text, that is not too far away or too
+    /// large to be drawn. Without such a glyph there is nothing to place.
     pub(super) fn new(
         run: &RunEffects,
         shaped: &ShapedText,
         anchor: (f64, f64),
         aspect: f64,
-        first: Option<FirstGlyph>,
-    ) -> Self {
+        glyphs: impl IntoIterator<Item = Result<FirstGlyph, RenderError>>,
+    ) -> Result<Option<Self>, RenderError> {
         let (fax, fay) = run.shear;
         let (column, part) = split_column(anchor.0 * aspect, aspect);
+        let row = to_64ths(anchor.1);
         let mut placement = Self {
             pixel: (0, 0),
             eighths: (0, 0),
-            column: 0.0,
+            column,
             part,
             aspect,
             first: (0.0, 0.0),
@@ -100,11 +102,17 @@ impl Placement {
             shear: Matrix::shear(fax, fay),
             view: view(run.rotation, shaped, anchor, aspect),
         };
-        let from_anchor = placement.middle(first);
-        placement.column = column + from_anchor.0;
+        let first = glyphs.into_iter().find_map(|glyph| {
+            let shown = |glyph| Some((glyph, placement.middle(&glyph, (column, row))?));
+            glyph.map(shown).transpose()
+        });
+        let Some((first, from_anchor)) = first.transpose()? else {
+            return Ok(None);
+        };
+        placement.column += from_anchor.0;
         let eighths = (
             nearest_eighth(placement.column),
-            nearest_eighth(to_64ths(anchor.1) + from_anchor.1),
+            nearest_eighth(row + from_anchor.1),
         );
         placement.pixel = (eighths.0 >> 3, eighths.1 >> 3);
         placement.eighths = (eighths.0 & 7, eighths.1 & 7);
@@ -113,17 +121,19 @@ impl Placement {
             across[2] = 0.0;
             down[2] = 0.0;
         }
-        placement.first = placement.middle(first);
-        placement
+        let matrix = placement.matrix(&first.place);
+        placement.first = matrix.point(first.extent.middle);
+        Ok(Some(placement))
     }
 
-    /// Where the view shows the middle of the `first` glyph.
-    fn middle(&self, first: Option<FirstGlyph>) -> (f64, f64) {
-        let shown = first.and_then(|glyph| {
-            let shown = self.matrix(&glyph.place).point(glyph.middle);
-            (shown.0.is_finite() && shown.1.is_finite()).then_some(shown)
-        });
-        shown.unwrap_or_default()
+    /// Where the view shows the middle of `glyph`, or `None` when a run with its
+    /// anchor at `anchor` has it too far away or too large to be drawn.
+    fn middle(&self, glyph: &FirstGlyph, anchor: (f64, f64)) -> Option<(f64, f64)> {
+        let map = GlyphMap::new(&self.matrix(&glyph.place), glyph.extent)?;
+        let middle = map.centre();
+        let is_near = |anchor: f64, way: f64| ((anchor + way) * STEPS).abs() < MAX_STEPS;
+        let is_drawn = is_near(anchor.0, middle.0) && is_near(anchor.1, middle.1);
+        (is_drawn && map.steps().is_some()).then_some(middle)
     }
 
     /// The way from the outline of a glyph at `place` to the view. The line at
