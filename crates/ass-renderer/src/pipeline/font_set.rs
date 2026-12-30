@@ -3,16 +3,17 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "nostd")]
-use alloc::{sync::Arc, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 use std::sync::OnceLock;
 
 use fontdb::Database as FontDatabase;
 
+use super::platform_fonts::PlatformFonts;
 use super::shaping::{
-    auto_hinter::AutoHinters, face_names::NameIndex, faces::FontFiles, font_file::add_font_file,
-    font_select::FoundFaces, shaped_texts::ShapedTexts,
+    auto_hinter::AutoHinters, face_names::NameIndex, faces::FontFiles, fallback::system_family,
+    font_file::add_font_file, font_select::FoundFaces, shaped_texts::ShapedTexts, with_aliases,
 };
 
 /// Id of the installed fonts, which every renderer shares.
@@ -33,6 +34,8 @@ pub struct FontSet {
     shaped: Arc<ShapedTexts>,
     /// The set this one is made of. Its fonts are the last ones here.
     base: Option<Arc<FontSet>>,
+    /// What picks fonts for those that a script asks for in vain.
+    platform: Option<Arc<dyn PlatformFonts>>,
     id: u64,
 }
 
@@ -47,6 +50,7 @@ impl FontSet {
             auto_hinters: Arc::default(),
             shaped: Arc::default(),
             base: None,
+            platform: None,
             id: new_id(),
         }
     }
@@ -66,6 +70,7 @@ impl FontSet {
             auto_hinters: Arc::default(),
             shaped: Arc::default(),
             base: None,
+            platform: None,
             id: SYSTEM_ID,
         };
         Self {
@@ -93,7 +98,35 @@ impl FontSet {
         Self {
             files: Arc::clone(&self.files),
             base: Some(Arc::new(self.clone())),
+            platform: self.platform.clone(),
             ..Self::new(database)
+        }
+    }
+
+    /// These fonts, of which `platform` picks those that a script asks for in
+    /// vain.
+    #[must_use]
+    pub fn with_platform(&self, platform: impl PlatformFonts + 'static) -> Self {
+        Self {
+            found: Arc::default(),
+            shaped: Arc::default(),
+            platform: Some(Arc::new(platform)),
+            id: new_id(),
+            ..self.clone()
+        }
+    }
+
+    /// The families to look for when a script asks for `family`.
+    pub(crate) fn substitutes(&self, family: &str) -> Vec<String> {
+        let platform = self.platform.as_deref();
+        platform.map_or_else(|| with_aliases(family), |fonts| fonts.substitutes(family))
+    }
+
+    /// The family to draw `ch` in, or any text without one, when `family` can't.
+    pub(crate) fn fallback(&self, family: &str, ch: Option<char>) -> Option<String> {
+        match &self.platform {
+            Some(platform) => platform.fallback(family, ch),
+            None => system_family(&self.database, ch),
         }
     }
 

@@ -1,7 +1,7 @@
 //! Family substitutes, standing in for the aliases fontconfig gives libass.
 
 #[cfg(feature = "nostd")]
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 /// Families and what stands in for them, mostly copies of the same design, in
 /// fontconfig's order. The generic families are those libass maps itself where
@@ -118,7 +118,7 @@ const ALIASES: &[(&[&str], &[&str])] = &[
 ];
 
 /// `family` followed by what stands in for it.
-pub(super) fn with_aliases(family: &str) -> Vec<&str> {
+pub(crate) fn with_aliases(family: &str) -> Vec<String> {
     let is_family = |name: &str| name.eq_ignore_ascii_case(family);
     let aliases = ALIASES
         .iter()
@@ -126,6 +126,7 @@ pub(super) fn with_aliases(family: &str) -> Vec<&str> {
         .map_or(&[][..], |(_, aliases)| aliases);
     core::iter::once(family)
         .chain(aliases.iter().copied().filter(|name| !is_family(name)))
+        .map(String::from)
         .collect()
 }
 

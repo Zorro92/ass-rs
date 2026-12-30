@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use fontdb::Database as FontDatabase;
 
 use crate::pipeline::font_set::FontSet;
+use crate::pipeline::platform_fonts::PlatformFonts;
 
 /// Rendering context containing fonts, resolution, and configuration
 #[derive(Clone)]
@@ -104,6 +105,13 @@ impl RenderContext {
     /// given; files that are not fonts are left out.
     pub fn add_fonts(&mut self, files: impl IntoIterator<Item = Vec<u8>>) {
         self.fonts = self.fonts.with_files_first(files);
+    }
+
+    /// Have `platform` pick the fonts for text that the fonts a script asks for
+    /// don't have. libass asks the platform too, so this is needed for the same
+    /// ones.
+    pub fn set_platform_fonts(&mut self, platform: impl PlatformFonts + 'static) {
+        self.fonts = self.fonts.with_platform(platform);
     }
 
     pub(crate) const fn fonts(&self) -> &FontSet {

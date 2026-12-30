@@ -18,6 +18,7 @@ pub mod edge_blur;
 pub mod font_loader;
 pub mod font_set;
 pub mod outline;
+pub mod platform_fonts;
 pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;

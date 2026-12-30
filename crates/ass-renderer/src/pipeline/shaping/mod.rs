@@ -13,7 +13,7 @@ mod encodings;
 pub(crate) mod face_names;
 mod face_runs;
 pub(crate) mod faces;
-mod fallback;
+pub(crate) mod fallback;
 pub(crate) mod font_file;
 mod font_metrics;
 pub(crate) mod font_select;
@@ -41,6 +41,7 @@ mod text_flow;
 mod text_lines;
 mod vertical;
 
+pub(crate) use aliases::with_aliases;
 pub use font_metrics::FontMetrics;
 pub use font_select::{find_font, find_font_for_char};
 pub use glyph_renderer::GlyphRenderer;
