@@ -42,7 +42,7 @@ pub struct RenderCache {
     max_shaped_entries: usize,
 
     /// Cache for drawing paths
-    drawing_cache: HashMap<DrawingCacheKey, DrawingOutline>,
+    drawing_cache: HashMap<DrawingCacheKey, Option<DrawingOutline>>,
     max_drawing_entries: usize,
 
     /// Cache statistics
@@ -114,19 +114,25 @@ impl RenderCache {
         arc_shaped
     }
 
-    /// Get a drawing's outline from cache
-    pub fn get_drawing(&mut self, key: &DrawingCacheKey) -> Option<DrawingOutline> {
-        if let Some(outline) = self.drawing_cache.get(key) {
+    /// The outline of a drawing from the cache, or else what `parse` makes of
+    /// it: `None` when it cannot be drawn.
+    pub fn get_or_parse_drawing(
+        &mut self,
+        key: DrawingCacheKey,
+        parse: impl FnOnce(&str) -> Option<DrawingOutline>,
+    ) -> Option<DrawingOutline> {
+        if let Some(outline) = self.drawing_cache.get(&key) {
             self.stats.drawing_hits += 1;
-            Some(outline.clone())
-        } else {
-            self.stats.drawing_misses += 1;
-            None
+            return outline.clone();
         }
+        self.stats.drawing_misses += 1;
+        let outline = parse(&key.commands);
+        self.store_drawing(key, outline.clone());
+        outline
     }
 
     /// Store a drawing's outline in cache
-    pub fn store_drawing(&mut self, key: DrawingCacheKey, outline: DrawingOutline) {
+    fn store_drawing(&mut self, key: DrawingCacheKey, outline: Option<DrawingOutline>) {
         // Evict if at capacity
         if self.drawing_cache.len() >= self.max_drawing_entries {
             if let Some(first_key) = self.drawing_cache.keys().next().cloned() {

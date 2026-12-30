@@ -28,7 +28,9 @@ impl super::SoftwarePipeline {
     ) -> Option<DrawingShape> {
         let tags = &run.tags;
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
-        let outline = self.drawing_outline(&run.text);
+        let Some(outline) = self.drawing_outline(&run.text) else {
+            return Some(DrawingShape::default());
+        };
         let scale_x = tags.font.scale_x.unwrap_or(style_scale.0) / 100.0;
         let scale_y = tags.font.scale_y.unwrap_or(style_scale.1) / 100.0;
         let mut shape = DrawingShape::new(
@@ -54,7 +56,7 @@ impl super::SoftwarePipeline {
         let clip = tags.clip_drawing.as_ref()?;
         let outline = self.drawing_outline(&clip.commands);
         Some(Arc::new(ClipShape::new(
-            outline.outline.as_ref(),
+            outline.and_then(|drawing| drawing.outline).as_ref(),
             clip.level,
             screen_scale,
             clip.inverse,
@@ -62,15 +64,10 @@ impl super::SoftwarePipeline {
     }
 
     /// The outline of a drawing's `commands`, kept between frames.
-    fn drawing_outline(&mut self, commands: &str) -> DrawingOutline {
+    fn drawing_outline(&mut self, commands: &str) -> Option<DrawingOutline> {
         let key = DrawingCacheKey {
             commands: commands.to_owned(),
         };
-        if let Some(cached) = self.cache.get_drawing(&key) {
-            return cached;
-        }
-        let outline = DrawingOutline::parse(commands);
-        self.cache.store_drawing(key, outline.clone());
-        outline
+        self.cache.get_or_parse_drawing(key, DrawingOutline::parse)
     }
 }

@@ -27,27 +27,17 @@ pub struct DrawingOutline {
     pub bounds: Rect,
 }
 
-impl Default for DrawingOutline {
-    fn default() -> Self {
-        Self {
-            outline: None,
-            bounds: Rect::from_xywh(0.0, 0.0, 0.0, 0.0).expect("an empty rectangle is valid"),
-        }
-    }
-}
-
 impl DrawingOutline {
     /// Read a drawing's `commands`. Whatever libass cannot read is left out.
+    /// `None` when a point is too far away: the drawing then takes up no room.
     #[must_use]
-    pub fn parse(commands: &str) -> Self {
+    pub fn parse(commands: &str) -> Option<Self> {
         let tokens = tokenize(commands);
         let mut contours = Contours::default();
-        if contours.add_all(&tokens).is_none() {
-            return Self::default();
-        }
-        bounds(&tokens).map_or_else(Self::default, |bounds| Self {
+        contours.add_all(&tokens)?;
+        Some(Self {
             outline: contours.finish(),
-            bounds,
+            bounds: bounds(&tokens)?,
         })
     }
 }

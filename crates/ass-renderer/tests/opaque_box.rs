@@ -214,6 +214,18 @@ fn a_drawing_gets_a_box_of_its_own_size() {
     assert_near(extent(&frame, Part::Text), [200, 299, 150, 199], "drawing");
 }
 
+/// One with a point too far away takes up no room, but one of a single point
+/// has a box.
+#[test]
+fn a_drawing_that_cannot_be_read_gets_no_box() {
+    let boxed = |drawing| {
+        let frame = render(&format!(r"{{\pbo20\p1}}{drawing}"));
+        !pixels(&frame, Part::Box).is_empty()
+    };
+    assert!(boxed("m 0 0"));
+    assert!(!boxed("m 0 0 l 4194304 0"));
+}
+
 /// Upright text keeps clear of an italic drawing that starts right of the pen.
 /// The box of the drawing does not cover that room.
 #[test]

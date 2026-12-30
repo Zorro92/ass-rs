@@ -1,12 +1,23 @@
 //! Tests of the outlines and sizes of drawings.
 
+#[cfg(feature = "nostd")]
+use alloc::sync::Arc;
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
+
 use tiny_skia::{PathSegment, Point};
 
 use super::DrawingOutline;
+use crate::pipeline::outline::SourceOutline;
 
 fn segments(commands: &str) -> Vec<PathSegment> {
-    let outline = DrawingOutline::parse(commands).outline;
-    outline.expect("an outline").path().segments().collect()
+    let outline = outline(commands).expect("an outline");
+    outline.path().segments().collect()
+}
+
+fn outline(commands: &str) -> Option<Arc<SourceOutline>> {
+    let drawing = DrawingOutline::parse(commands).expect("a drawing");
+    drawing.outline
 }
 
 /// The place in 64ths of a unit.
@@ -16,7 +27,7 @@ fn at(x: f32, y: f32) -> Point {
 
 /// Left, top, right and bottom of the room a drawing takes up.
 fn room(commands: &str) -> [f32; 4] {
-    let bounds = DrawingOutline::parse(commands).bounds;
+    let bounds = DrawingOutline::parse(commands).expect("a drawing").bounds;
     [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()]
 }
 
@@ -60,7 +71,7 @@ fn a_drawing_without_points_takes_up_a_64th() {
     let side = 1.0 / 64.0;
     for commands in ["", "m", "M 0 0 L 100 0 100 60", "hello"] {
         assert_eq!(room(commands), [0.0, 0.0, side, side], "{commands}");
-        assert_eq!(DrawingOutline::parse(commands).outline, None);
+        assert_eq!(outline(commands), None);
     }
 }
 
@@ -83,10 +94,9 @@ fn places_are_rounded_to_64ths() {
 
 #[test]
 fn a_drawing_that_goes_too_far_is_not_drawn() {
-    let far = DrawingOutline::parse("m 0 0 l 4194303 0 0 9");
-    assert!(far.outline.is_some());
+    assert!(outline("m 0 0 l 4194303 0 0 9").is_some());
     let too_far = DrawingOutline::parse("m 0 0 l 4194304 0 0 9");
-    assert_eq!(too_far, DrawingOutline::default());
+    assert_eq!(too_far, None);
 }
 
 #[test]

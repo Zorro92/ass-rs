@@ -74,15 +74,17 @@ impl BoxedRun<'_> {
         DrawingShape::of_boxes(boxes, room)
     }
 
-    /// The cells of the run's glyphs; a drawing is one glyph.
+    /// The cells of the run's glyphs; a drawing is one glyph, or none if it
+    /// cannot be read.
     fn cells(&self) -> Vec<Cell> {
         if let Some(drawing) = &self.text.drawing {
-            return Vec::from([Cell {
+            let cell = |_| Cell {
                 pen: Point::zero(),
                 width: drawing.advance,
                 ascent: drawing.ascent,
                 descent: drawing.descent,
-            }]);
+            };
+            return drawing.outlines().iter().map(cell).collect();
         }
         let spacing = self.text.spacing;
         let climb = self.text.effects.iter().find_map(|effect| match effect {
