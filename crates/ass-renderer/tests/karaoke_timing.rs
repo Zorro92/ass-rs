@@ -165,3 +165,15 @@ fn a_syllable_sweeps_as_one_across_tags_that_change_nothing() {
     let whole = render(r"{\kf100}widewide", 50);
     assert_eq!(unsung_columns(&split), unsung_columns(&whole));
 }
+
+/// The dots are wider than the letter below them. Only next to the karaoke tag
+/// does a sweep start with them.
+#[test]
+fn a_sweep_does_not_start_at_the_marks_of_later_letters() {
+    let first_unsung = |text: &str| {
+        let frame = render(&format!(r"{{\fs300\kf100}}{text}"), 5);
+        unsung_columns(&frame).expect("an unsung part").0
+    };
+    assert_eq!(first_unsung("\u{a0}l\u{308}"), first_unsung("\u{a0}l"));
+    assert!(first_unsung("l\u{308}") < first_unsung("l"));
+}

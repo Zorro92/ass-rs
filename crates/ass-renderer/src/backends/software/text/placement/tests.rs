@@ -31,6 +31,7 @@ fn glyph(x: f32) -> RunGlyph {
     RunGlyph {
         glyph: outlined([0.0, -512.0, 640.0, 0.0], x),
         backdrop: None,
+        starts_sweep: true,
     }
 }
 

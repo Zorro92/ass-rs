@@ -30,14 +30,30 @@ pub(super) const WHOLE_SWEEP: f64 = 1_562_500.0;
 
 /// The column of the frame that the part of a run ends at that is as wide as
 /// `sung` square pixels, a whole number of 64ths. It starts at the leftmost
-/// point of the `glyphs`.
+/// point of the `glyphs` that it may start at.
 pub(super) fn sweep_column(glyphs: &[RunGlyph], projection: &RunProjection, sung: f64) -> i32 {
     let furthest = f64::from(MAX_PLACE);
     let start = glyphs
         .iter()
-        .map(|glyph| leftmost(&glyph.glyph, projection));
-    let start = start.fold(furthest, f64::min);
+        .filter(|glyph| glyph.starts_sweep)
+        .map(|glyph| leftmost(&glyph.glyph, projection))
+        .fold(furthest, f64::min);
     (start / 64.0 + sung * projection.aspect()).round() as i32
+}
+
+/// Let a sweep start only at the first one of the `glyphs` of a letter, which
+/// have the number of its first character. libass does not count the others as
+/// karaoke text, except in the letter right after the karaoke tag, which the
+/// text starts with if `follows_tag`.
+pub(super) fn start_at_letters(glyphs: &mut [(u32, RunGlyph)], follows_tag: bool) {
+    for letter in glyphs.chunk_by_mut(|a, b| a.0 == b.0) {
+        if follows_tag && letter[0].0 == 0 {
+            continue;
+        }
+        for (_, glyph) in &mut letter[1..] {
+            glyph.starts_sweep = false;
+        }
+    }
 }
 
 /// The leftmost point of a glyph in whole 64ths of a pixel, before the glyph is
@@ -64,7 +80,7 @@ mod tests {
     use tiny_skia::{PathBuilder, Point, Rect};
 
     use super::super::effects::RunEffects;
-    use super::{sweep_column, PlacedOutline, RunGlyph, RunProjection};
+    use super::{start_at_letters, sweep_column, PlacedOutline, RunGlyph, RunProjection};
     use crate::pipeline::outline::{GlyphPlace, SourceOutline};
     use crate::pipeline::{RunView, TextEffect};
 
@@ -83,6 +99,7 @@ mod tests {
                 place,
             },
             backdrop: None,
+            starts_sweep: true,
         }
     }
 
@@ -109,6 +126,22 @@ mod tests {
             z: 180.0,
         };
         assert_eq!(column(&[turn], &glyphs[..1], 1.0, 0.0), 5);
+    }
+
+    #[test]
+    fn a_sweep_starts_at_the_first_glyphs_of_letters() {
+        let start = |clusters: [u32; 4], follows_tag| {
+            let places = [9.0, 2.0, 4.0, -3.0].map(glyph);
+            let mut glyphs: Vec<_> = clusters.into_iter().zip(places).collect();
+            start_at_letters(&mut glyphs, follows_tag);
+            let glyphs: Vec<_> = glyphs.into_iter().map(|(_, glyph)| glyph).collect();
+            column(&[], &glyphs, 1.0, 0.0) - 20
+        };
+        assert_eq!(start([0, 2, 4, 6], false), -3);
+        assert_eq!(start([0, 2, 2, 2], true), 2);
+        assert_eq!(start([0, 0, 2, 2], true), 2);
+        assert_eq!(start([0, 0, 2, 2], false), 4);
+        assert_eq!(start([2, 2, 4, 4], true), 4);
     }
 
     #[test]

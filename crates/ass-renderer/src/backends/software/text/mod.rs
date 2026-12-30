@@ -34,7 +34,7 @@ pub(super) use passes::EventPasses;
 use placement::{Placement, RunGlyph};
 use run_masks::{RunCache, RunKey, RunMasks};
 use run_projection::RunProjection;
-use sweep::{sweep_column, WHOLE_SWEEP};
+use sweep::{start_at_letters, sweep_column, WHOLE_SWEEP};
 use window::Window;
 
 /// The masks kept between frames.
@@ -76,9 +76,9 @@ impl super::SoftwareBackend {
         let run = RunEffects::of(data);
         let mut glyphs = Vec::new();
         let mut sung_width = SungWidth::default();
-        for piece in pieces {
+        for (number, piece) in pieces.iter().enumerate() {
             let shaped = self.shaped_run(piece, &run)?;
-            let mut placed = self.run_glyphs(piece, &run, &shaped)?;
+            let mut placed = self.run_glyphs(piece, &run, &shaped, number == 0)?;
             let [start, end] = [&data.view, &piece.view].map(|view| view.pen);
             let way = ((end.0 - start.0) as f32, (end.1 - start.1) as f32);
             if way != (0.0, 0.0) {
@@ -158,19 +158,21 @@ impl super::SoftwareBackend {
         Ok(shaped)
     }
 
-    /// The run's glyphs in the order of the text, or its drawing, with the boxes
-    /// behind them.
+    /// The glyphs of a piece of the run in the order of the text, or its
+    /// drawing, with the boxes behind them.
     fn run_glyphs(
         &mut self,
         data: &TextData,
         run: &RunEffects,
         shaped: &ShapedText,
+        is_first: bool,
     ) -> Result<Vec<RunGlyph>, RenderError> {
         let boxes = data.boxes.iter().flat_map(|boxes| boxes.outlines());
         let mut boxes = boxes.cloned();
         let mut with_box = |glyph| RunGlyph {
             glyph,
             backdrop: boxes.next(),
+            starts_sweep: true,
         };
         if let Some(shape) = &data.drawing {
             return Ok(shape.outlines().iter().cloned().map(with_box).collect());
@@ -184,6 +186,7 @@ impl super::SoftwareBackend {
             glyphs.push((glyph.cluster, with_box(outline)));
         }
         glyphs.sort_by_key(|(cluster, _)| *cluster);
+        start_at_letters(&mut glyphs, is_first);
         Ok(glyphs.into_iter().map(|(_, glyph)| glyph).collect())
     }
 

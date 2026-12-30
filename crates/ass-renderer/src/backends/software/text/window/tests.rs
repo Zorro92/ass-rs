@@ -61,6 +61,7 @@ fn masks(origin: (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
     let wheel = [RunGlyph {
         glyph: wheel(),
         backdrop: None,
+        starts_sweep: true,
     }];
     let view = RunView {
         origin,

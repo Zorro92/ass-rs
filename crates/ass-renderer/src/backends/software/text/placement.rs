@@ -35,6 +35,8 @@ use super::run_projection::RunProjection;
 pub(super) struct RunGlyph {
     pub(super) glyph: PlacedOutline,
     pub(super) backdrop: Option<PlacedOutline>,
+    /// Whether a karaoke sweep may start at this glyph.
+    pub(super) starts_sweep: bool,
 }
 
 impl RunGlyph {
