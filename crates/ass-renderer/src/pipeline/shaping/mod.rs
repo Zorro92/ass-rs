@@ -42,6 +42,8 @@ pub(crate) mod shaped_texts;
 pub(crate) mod shaping_fonts;
 mod sized_face;
 mod source;
+#[cfg(feature = "hinting")]
+mod still_style;
 mod style_place;
 mod synthetic_style;
 #[cfg(test)]

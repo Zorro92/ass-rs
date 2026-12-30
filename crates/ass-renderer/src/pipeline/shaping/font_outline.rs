@@ -5,7 +5,7 @@
 use alloc::vec::Vec;
 
 use read_fonts::model::glyph::outline::OutlineGlyph;
-use read_fonts::tables::glyf::outline::{Outline, Scale26Dot6};
+use read_fonts::tables::glyf::outline::{Outline, Scale, Scale26Dot6};
 use read_fonts::types::GlyphId;
 use read_fonts::TableProvider;
 
@@ -24,7 +24,7 @@ pub(super) fn contours(
     let id = GlyphId::from(glyph);
     match font.rules.outline_glyphs().get(id)? {
         OutlineGlyph::Cff(glyph) => cff_outline::contours(&glyph, font.place.as_ref(), factor),
-        _ => Some(points(&load(font, id, factor)?)),
+        _ => Some(points(&load(font, id, &scale(factor)?)?)),
     }
 }
 
@@ -33,13 +33,13 @@ pub(super) fn contours(
 /// on their own, and styles move them by parts of a font unit.
 pub(super) fn length(font: &StyledFont, glyph: u16, factor: i64) -> Option<i64> {
     font.rules.tables().glyf().ok()?;
-    let loaded = load(font, GlyphId::from(glyph), factor)?;
+    let loaded = load(font, GlyphId::from(glyph), &scale(factor)?)?;
     Some(loaded.adjusted_advance_width().to_bits().into())
 }
 
-fn load(font: &StyledFont, glyph: GlyphId, factor: i64) -> Option<Outline<Scale26Dot6>> {
+/// The outline that a TrueType `font` has for `glyph` at this `scale`.
+pub(super) fn load<S: Scale>(font: &StyledFont, glyph: GlyphId, scale: &S) -> Option<Outline<S>> {
     let mut outline = Outline::new();
-    let scale = scale(factor)?;
     let place = font.place.as_ref();
     let font = &font.rules;
     let variations = place.and_then(|place| GlyphVariations::of(font, glyph, place));
@@ -47,8 +47,8 @@ fn load(font: &StyledFont, glyph: GlyphId, factor: i64) -> Option<Outline<Scale2
         .as_ref()
         .and_then(|variations| variations.applied_to(font));
     match &varied {
-        Some(varied) => outline.load_with(varied, glyph, &scale, None),
-        None => outline.load_with(&font, glyph, &scale, None),
+        Some(varied) => outline.load_with(varied, glyph, scale, None),
+        None => outline.load_with(&font, glyph, scale, None),
     }
     .ok()?;
     Some(outline)

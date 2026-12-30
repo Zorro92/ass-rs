@@ -14,11 +14,11 @@
 
 #[cfg(feature = "hinting")]
 use {
-    super::resized_font::with_em,
+    super::{resized_font::with_em, shaping_fonts::StyledFont, still_style::still},
     ahash::AHashMap,
     fontdb::ID as FontId,
-    skrifa::{DrawMemory, HintOptions, PathSink, ScalerFont},
-    std::sync::{Mutex, PoisonError},
+    skrifa::{font::Font, DrawMemory, HintOptions, PathSink, ScalerFont},
+    std::sync::{Arc, Mutex, PoisonError},
 };
 
 use ttf_parser::{Face, GlyphId};
@@ -103,7 +103,11 @@ impl Hinter {
             (HintOptions::interpreter(), EM_RANGE)
         };
         let em = SizedEm::closest(ttf.units_per_em().into(), factor, range);
-        let font = with_em(face, ttf, u16::try_from(em.units).ok()?)?;
+        let tables = with_em(face, ttf, u16::try_from(em.units).ok()?)?;
+        let (_, index) = face.file();
+        let font = StyledFont::new(Font::new(Arc::clone(&tables), 0)?, index);
+        let still = is_auto_hinted.then(|| still(&font, tables)).flatten();
+        let font = still.unwrap_or(font.rules);
         Some(Self {
             font: ScalerFont::hinted(font, em.height as f32 / 64.0, options),
             glyphs: AHashMap::new(),

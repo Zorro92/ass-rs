@@ -224,11 +224,18 @@ impl<'a> SizedFace<'a> {
 #[cfg(test)]
 mod tests {
     use super::super::faces::LoadedFace;
+    #[cfg(feature = "hinting")]
+    use super::super::instances::add_instances;
     use super::super::test_font::{build, build_with_boxes, build_with_forms, Name};
+    #[cfg(feature = "hinting")]
+    use super::super::test_font::{fvar, with_tables};
+    #[cfg(feature = "hinting")]
+    use super::super::test_variations::{gvar, Move};
     use super::super::{GlyphSize, ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace, TextPiece};
     use crate::pipeline::font_set::FontSet;
     use harfrust::{Direction, Script};
+    use ttf_parser::GlyphId;
 
     /// Family and PostScript names, which fontdb needs to load a face.
     const NAMES: &[Name<'_>] = &[(1, 0, 1, b"Legacy"), (1, 0, 6, b"Legacy")];
@@ -353,6 +360,32 @@ mod tests {
         let glyphs = shape(font, "no", Direction::LeftToRight, 256.0);
         let advances: Vec<_> = glyphs.iter().map(|g| g.x_advance).collect();
         assert_eq!(advances, [24.0, 35.0]);
+    }
+
+    /// The n of the style is 10.5001 units wider than that of the font, so 11.
+    /// It is 54 pixels wide in FreeType, and would be 53 with 10 units.
+    #[cfg(feature = "hinting")]
+    #[test]
+    fn letters_of_named_styles_are_hinted_at_their_exact_place() {
+        let map = [('n' as u16, 1), ('o' as u16, 2)];
+        let boxes = [[0; 4], [32, 0, 134, 415], [27, 0, 128, 466]];
+        let names = [NAMES, &[(1, 0, 256, b"Style")]].concat();
+        let font = build_with_boxes(3, &[(3, 1, &map)], &names, None, &boxes);
+        let fvar = fvar((*b"wght", [100, 400, 900]), &[(256, 550)]);
+        let wider: [Move; 2] = [
+            ([0.0, 1.0, 1.0], 6, (35, 0)),
+            ([0.0, 1.0, 1.0], 5, (-35, 0)),
+        ];
+        let font = with_tables(&font, &[(*b"fvar", fvar), gvar(&[&[], &wider, &[]])]);
+        let mut db = fontdb::Database::new();
+        db.load_font_data(font);
+        add_instances(&mut db);
+        let style = db.faces().find(|face| face.index > 0).expect("style").id;
+        let fonts = FontSet::new(db);
+        let loaded = LoadedFace::load(&fonts, style).expect("load");
+        let size = GlyphSize::from(256.0);
+        let face = SizedFace::new(&fonts, &loaded, size, ShapeStyle::default()).expect("size");
+        assert_eq!(face.advance(GlyphId(1), false), 54 * 64);
     }
 
     #[test]
