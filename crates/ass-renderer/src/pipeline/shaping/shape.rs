@@ -108,6 +108,7 @@ pub fn shape_text_with_style(
         let charmap = Charmap::of(&face);
         face_runs(
             text,
+            style.spaced,
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
             |id, ch| has_glyph(font_database, id, Some(ch)),
