@@ -34,11 +34,28 @@ use window::Window;
 
 impl super::SoftwareBackend {
     /// Add the bitmaps of a text run to the `passes` of its event.
+    ///
+    /// The background of `BorderStyle: 4` is already cut to whole pixels
+    /// in the frame. Like libass's `add_background`, fill it solid.
     pub(super) fn draw_run(
         &mut self,
         data: &TextData,
         passes: &mut EventPasses,
     ) -> Result<(), RenderError> {
+        if let (DrawPass::Shadow, Some(shape)) = (data.fill_pass, &data.drawing) {
+            let width = shape.advance as u32;
+            let height = (shape.ascent + shape.descent) as u32;
+            let background = RenderBitmap::Coverage {
+                width,
+                height,
+                coverage: std::sync::Arc::new(vec![255; width as usize * height as usize]),
+                x: data.x as i32,
+                y: (data.y as i32).saturating_add(data.shift),
+                color: data.color,
+            };
+            passes.extend(DrawPass::Shadow, [background]);
+            return Ok(());
+        }
         let run = RunEffects::of(data);
         let shaped = self.shaped_run(data, &run)?;
         let baseline = data.y + f64::from(shaped.baseline);
