@@ -4,7 +4,6 @@
 use super::super::{scale::Scales, OwnedStyle};
 use super::types::{RunCtx, TextDefaults};
 use crate::pipeline::tag_processor::ProcessedTags;
-use crate::utils::c_atoi;
 
 /// The border and shadow of one run.
 pub(super) struct RunBorder {
@@ -60,7 +59,7 @@ pub(super) fn border_width(
 /// The `BorderStyle` of `style`: 3 for opaque boxes, 4 for a box behind the
 /// event, else an outline.
 pub(super) fn border_style(style: Option<&OwnedStyle>) -> i32 {
-    style.map_or(1, |style| c_atoi(&style.border_style))
+    style.map_or(1, OwnedStyle::border_style)
 }
 
 /// The border width of a run with `tags` per axis, in script values.

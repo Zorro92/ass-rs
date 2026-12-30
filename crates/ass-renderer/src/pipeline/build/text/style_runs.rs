@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use std::vec::Vec;
 
 use super::super::OwnedStyle;
-use super::border::{script_border, script_shadow};
+use super::border::{border_style, script_border, script_shadow};
 use super::colors::run_palette;
 use super::karaoke::KaraokeClock;
 use super::reset_style::segment_style;
@@ -27,7 +27,7 @@ struct Look<'a> {
     colors: [[u8; 4]; 4],
     border: (f64, f64),
     shadow: (f64, f64),
-    border_style: &'a str,
+    border_style: i32,
     /// `\blur` and `\be`.
     blur: [f64; 2],
     /// `\frx`, `\fry`, `\frz`, `\fax` and `\fay`.
@@ -59,7 +59,7 @@ impl<'a> Look<'a> {
             colors: run_palette(tags, defaults),
             border: script_border(tags, defaults),
             shadow: script_shadow(tags, defaults),
-            border_style: style.map_or("", |style| style.border_style.trim()),
+            border_style: border_style(style),
             blur: [format.blur, format.blur_edges].map(Option::unwrap_or_default),
             angles: [
                 font.rotation_x,

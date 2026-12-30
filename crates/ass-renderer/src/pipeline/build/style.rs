@@ -34,7 +34,6 @@ pub(super) struct OwnedStyle {
     pub(super) scale_y: String,
     pub(super) spacing: String,
     pub(super) angle: String,
-    #[allow(dead_code)] // Border rendering style - stored for completeness
     pub(super) border_style: String,
     pub(super) outline: String,
     pub(super) shadow: String,

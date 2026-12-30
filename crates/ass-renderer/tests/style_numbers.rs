@@ -154,3 +154,11 @@ fn colours_are_numbers_of_any_kind() {
         assert_same(coloured([word, "255"]), black, word);
     }
 }
+
+#[test]
+fn a_border_style_can_be_hexadecimal() {
+    for three in ["&H3", "0x3", " 3"] {
+        let (odd, plain) = (format!("{three},2,2"), "3,2,2");
+        assert_same(bordered(&odd), bordered(plain), three);
+    }
+}

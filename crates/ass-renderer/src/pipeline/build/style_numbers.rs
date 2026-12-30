@@ -44,6 +44,11 @@ impl OwnedStyle {
         c_atof(&self.angle)
     }
 
+    /// 3 for opaque boxes, 4 for a box behind the event, else an outline.
+    pub(super) fn border_style(&self) -> i32 {
+        parse_int_header(self.border_style.trim())
+    }
+
     /// The place on the numpad (1 to 9) that `Alignment` stands for. Larger
     /// numbers go on with its columns in the top row.
     pub(super) fn numpad_alignment(&self) -> u8 {
