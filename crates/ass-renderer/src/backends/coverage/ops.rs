@@ -10,6 +10,9 @@ use super::{CoverageTile, PixelArea};
 /// A coverage tile plus the `(x, y)` of its top-left corner.
 pub type Positioned = (CoverageTile, i32, i32);
 
+/// The size of libass's masks is a multiple of this many pixels.
+const SIZE_STEP: u32 = 16;
+
 /// Call `apply` with each row of `below`, a picture `size.0` pixels wide and
 /// `size.1` high, that has a part of `tile` over it: the pixels under the tile
 /// and the tile's. The tile's top-left corner is at `(x, y)` of the picture.
@@ -167,35 +170,66 @@ pub fn pad((tile, x, y): &Positioned, pad: u32) -> Positioned {
     (tile, x - offset, y - offset)
 }
 
+/// Whether libass's mask of these `tiles` together has a column to the right of
+/// theirs, and a row below them. It rounds the size of every tile up to a
+/// multiple of [`SIZE_STEP`].
+pub(crate) fn has_room(tiles: &[Positioned]) -> (bool, bool) {
+    let is_longer = |side: fn(&Positioned) -> (i32, u32)| {
+        let ends = tiles.iter().map(side).map(|(start, size)| {
+            let end = |size: u32| i64::from(start) + i64::from(size);
+            (end(size), end(size.next_multiple_of(SIZE_STEP)))
+        });
+        ends.reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))
+            .is_some_and(|(end, whole)| whole > end)
+    };
+    (
+        is_longer(|(tile, x, _)| (*x, tile.width)),
+        is_longer(|(tile, _, y)| (*y, tile.height)),
+    )
+}
+
 /// `tile` moved right and down by `part` 64ths of a pixel, as libass moves a
 /// shadow (`ass_shift_bitmap`): every pixel hands that share of its coverage
-/// to the next one. The result is a pixel wider and taller.
+/// to the next one. The result is a pixel wider and taller where there is
+/// `room` for that. Elsewhere the last pixels keep what they have.
 #[must_use]
-pub fn shift((tile, x, y): &Positioned, part: (u8, u8)) -> Positioned {
+pub fn shift((tile, x, y): &Positioned, part: (u8, u8), room: (bool, bool)) -> Positioned {
     let share = |coverage: u8, part: u8| ((u16::from(coverage) * u16::from(part)) >> 6) as u8;
-    let (width, height) = (tile.width as usize + 1, tile.height as usize + 1);
-    let mut data = vec![0u8; width * height];
-    let rows = tile.data.chunks_exact((width - 1).max(1));
-    for (from, to) in rows.zip(data.chunks_exact_mut(width)) {
-        let mut handed = 0;
-        for (coverage, moved) in from.iter().chain(&[0]).zip(to) {
-            let next = share(*coverage, part.0);
-            *moved = coverage - next + handed;
-            handed = next;
+    let (width, height) = (
+        tile.width + u32::from(room.0),
+        tile.height + u32::from(room.1),
+    );
+    let row_size = (width as usize).max(1);
+    let mut data = vec![0u8; width as usize * height as usize];
+    let rows = tile.data.chunks_exact((tile.width as usize).max(1));
+    for (from, to) in rows.zip(data.chunks_exact_mut(row_size)) {
+        let (mut handed, mut kept) = (0, 0);
+        for (coverage, moved) in from.iter().chain(&[0]).zip(&mut *to) {
+            kept = share(*coverage, part.0);
+            *moved = coverage - kept + handed;
+            handed = kept;
+        }
+        if let Some(last) = to.last_mut() {
+            *last = last.saturating_add(kept);
         }
     }
-    let mut handed = vec![0u8; width];
-    for row in data.chunks_exact_mut(width) {
+    let mut handed = vec![0u8; row_size];
+    for row in data.chunks_exact_mut(row_size) {
         for (coverage, handed) in row.iter_mut().zip(&mut handed) {
             let next = share(*coverage, part.1);
             *coverage = *coverage - next + *handed;
             *handed = next;
         }
     }
+    if let Some(last) = data.chunks_exact_mut(row_size).last() {
+        for (coverage, kept) in last.iter_mut().zip(handed) {
+            *coverage = coverage.saturating_add(kept);
+        }
+    }
     let data = Arc::new(data);
     let tile = CoverageTile {
-        width: tile.width + 1,
-        height: tile.height + 1,
+        width,
+        height,
         data,
     };
     (tile, *x, *y)
@@ -203,7 +237,7 @@ pub fn shift((tile, x, y): &Positioned, part: (u8, u8)) -> Positioned {
 
 #[cfg(test)]
 mod tests {
-    use super::{covers, cut_fill, pad, shift, sum, union, Arc, CoverageTile};
+    use super::{covers, cut_fill, has_room, pad, shift, sum, union, Arc, CoverageTile};
 
     fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
         CoverageTile {
@@ -292,11 +326,32 @@ mod tests {
     #[test]
     fn shift_hands_part_of_each_pixel_to_the_next() {
         let source = (tile(2, 1, &[255, 100]), 3, 4);
-        let (t, x, y) = shift(&source, (16, 0));
+        let (t, x, y) = shift(&source, (16, 0), (true, true));
         assert_eq!((t.width, t.height, x, y), (3, 2, 3, 4));
         assert_eq!(t.data.as_slice(), &[192, 138, 25, 0, 0, 0]);
-        let (t, _, _) = shift(&source, (0, 32));
+        let (t, _, _) = shift(&source, (0, 32), (true, true));
         assert_eq!(t.data.as_slice(), &[128, 50, 0, 127, 50, 0]);
+    }
+
+    #[test]
+    fn shift_leaves_the_last_pixels_what_they_have_without_room() {
+        let source = (tile(2, 2, &[255, 100, 8, 4]), 3, 4);
+        let (t, x, y) = shift(&source, (32, 32), (false, false));
+        assert_eq!((t.width, t.height, x, y), (2, 2, 3, 4));
+        assert_eq!(t.data.as_slice(), &[64, 114, 68, 121]);
+        let (t, _, _) = shift(&source, (32, 0), (false, true));
+        assert_eq!((t.width, t.height), (2, 3));
+        assert_eq!(t.data.as_slice(), &[128, 227, 4, 8, 0, 0]);
+    }
+
+    #[test]
+    fn there_is_room_beside_a_tile_whose_size_is_rounded_up() {
+        let empty =
+            |width: u32, height: u32| tile(width, height, &vec![0; (width * height) as usize]);
+        assert_eq!(has_room(&[]), (false, false));
+        assert_eq!(has_room(&[(empty(16, 15), 0, 0)]), (false, true));
+        let tiles = [(empty(16, 32), 0, 0), (empty(4, 16), 2, 16)];
+        assert_eq!(has_room(&tiles), (true, false));
     }
 
     #[test]

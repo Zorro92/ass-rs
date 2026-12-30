@@ -87,6 +87,9 @@ pub(super) struct RunMasks {
     shadow: Mutex<Option<MovedShadow>>,
     /// The part that was rasterized of a run too large for whole masks.
     pub(super) cut: Option<PixelArea>,
+    /// Whether libass's mask of what casts the shadow is wider and taller than
+    /// this one.
+    has_room: (bool, bool),
 }
 
 impl RunMasks {
@@ -103,12 +106,15 @@ impl RunMasks {
         let borders = shapes.iter().filter_map(|shapes| shapes.border.as_ref());
         let cut = window.cut(fills.clone().chain(borders.clone()));
         let steps = blur::blur_reach(run.blur).map(|(x, y)| (x.period, y.period));
+        let (fill, fill_room) = composed(fills, cut, steps, kept).unzip();
+        let (border, border_room) = composed(borders, cut, steps, kept).unzip();
         Self {
-            fill: composed(fills, cut, steps, kept),
-            border: composed(borders, cut, steps, kept),
+            fill,
+            border,
             is_bordered: run.is_bordered(),
             is_boxed: run.boxed,
             cut,
+            has_room: border_room.or(fill_room).unwrap_or_default(),
             ..Self::default()
         }
     }
@@ -130,6 +136,7 @@ impl RunMasks {
             is_bordered: self.is_bordered,
             is_boxed: self.is_boxed,
             cut: self.cut,
+            has_room: self.has_room,
             ..Self::default()
         }
     }
@@ -182,7 +189,7 @@ impl RunMasks {
             last.get_or_insert_with(|| MovedShadow {
                 part,
                 under_fill,
-                mask: ops::shift(source, part),
+                mask: ops::shift(source, part, self.has_room),
             })
             .mask
             .clone()
@@ -194,16 +201,18 @@ impl RunMasks {
 /// The masks of `shapes` together, or what lies of them in the area `cut`.
 /// Where some cover a part of the same pixel, it is covered by all these parts.
 /// For a blur, a cut mask starts a multiple of these `steps` from the corner of
-/// the whole one.
+/// the whole one. Also tells where libass's mask is larger, or, of a cut mask,
+/// where the whole one may be.
 fn composed<'a>(
     shapes: impl Iterator<Item = &'a GlyphShape> + Clone,
     cut: Option<PixelArea>,
     steps: Option<(i32, i32)>,
     kept: &mut GlyphMasks,
-) -> Option<Positioned> {
+) -> Option<(Positioned, (bool, bool))> {
+    const CONTINUES: (bool, bool) = (true, true);
     let Some(cut) = cut else {
         let masks: Vec<_> = shapes.filter_map(|shape| shape.mask(kept)).collect();
-        return ops::sum(&masks);
+        return Some((ops::sum(&masks)?, ops::has_room(&masks)));
     };
     if let Some(steps) = steps {
         let corners = shapes.clone().filter_map(GlyphShape::corner);
@@ -211,22 +220,22 @@ fn composed<'a>(
         let start = |cut: i32, corner: i32, step: i32| cut - (cut - corner).max(0) % step;
         let left = start(cut.0, corner.0, steps.0).max(corner.0);
         let top = start(cut.1, corner.1, steps.1).max(corner.1);
-        let mask = composed(shapes, Some((left, top, cut.2, cut.3)), None, kept)?;
+        let (mask, _) = composed(shapes, Some((left, top, cut.2, cut.3)), None, kept)?;
         let first_pixel = CoverageTile {
             width: 1,
             height: 1,
             data: Arc::new(vec![0]),
         };
-        return ops::sum(&[mask, (first_pixel, left, top)]);
+        return Some((ops::sum(&[mask, (first_pixel, left, top)])?, CONTINUES));
     }
     let mut masks = Vec::new();
     for mask in shapes.filter_map(|shape| shape.mask_within(cut)) {
         if ops::covers(&mask, cut) {
-            return Some(mask);
+            return Some((mask, CONTINUES));
         }
         masks.push(mask);
     }
-    ops::sum(&masks)
+    Some((ops::sum(&masks)?, CONTINUES))
 }
 
 /// A shadow offset in whole pixels and the 64ths of a pixel left over, to the
@@ -284,7 +293,8 @@ mod tests {
         let coverage = |cut| {
             let drawn = Cell::new(0);
             let shapes = shapes.iter().inspect(|_| drawn.set(drawn.get() + 1));
-            let (tile, ..) = composed(shapes, cut, None, &mut GlyphMasks::default()).expect("mask");
+            let ((tile, ..), _) =
+                composed(shapes, cut, None, &mut GlyphMasks::default()).expect("mask");
             (
                 drawn.get(),
                 tile.data.iter().all(|&coverage| coverage == 255),
