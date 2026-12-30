@@ -20,7 +20,7 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use rustybuzz::{Language, Script};
+use harfrust::{Language, Script};
 
 /// Writing systems with a language that stands for them, by their ISO 15924
 /// names. Chinese characters have none.
@@ -74,7 +74,7 @@ pub(super) fn run_language(header: Option<[u8; 2]>, script: Option<Script>) -> O
     if let Some(code) = header {
         return core::str::from_utf8(&code).ok()?.parse().ok();
     }
-    let name = script?.tag().to_bytes();
+    let name = script?.tag().to_be_bytes();
     let at = USUAL_LANGUAGES
         .binary_search_by(|(script, _)| script.cmp(&name))
         .ok()?;
@@ -89,7 +89,7 @@ pub(crate) fn language_code(header: &str) -> Option<[u8; 2]> {
 
 #[cfg(test)]
 mod tests {
-    use rustybuzz::script::{HAN, HIRAGANA, THAANA};
+    use harfrust::Script;
 
     use super::super::test_font::{build_with_language_forms, Name};
     use super::super::{shape_text_with_style, ShapeStyle};
@@ -101,11 +101,17 @@ mod tests {
         let language = |header: Option<&[u8; 2]>, script| {
             run_language(header.copied(), script).map(|language| language.as_str().to_string())
         };
-        assert_eq!(language(None, Some(HIRAGANA)).as_deref(), Some("ja"));
-        assert_eq!(language(None, Some(THAANA)).as_deref(), Some("dv"));
-        assert_eq!(language(None, Some(HAN)), None);
+        assert_eq!(
+            language(None, Some(Script::HIRAGANA)).as_deref(),
+            Some("ja")
+        );
+        assert_eq!(language(None, Some(Script::THAANA)).as_deref(), Some("dv"));
+        assert_eq!(language(None, Some(Script::HAN)), None);
         assert_eq!(language(None, None), None);
-        assert_eq!(language(Some(b"ko"), Some(HIRAGANA)).as_deref(), Some("ko"));
+        assert_eq!(
+            language(Some(b"ko"), Some(Script::HIRAGANA)).as_deref(),
+            Some("ko")
+        );
         assert_eq!(language(Some(b"ko"), None).as_deref(), Some("ko"));
     }
 

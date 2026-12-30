@@ -164,8 +164,8 @@ mod tests {
         let span = |text, spacing| letters(text).letter_span(spacing);
         assert_eq!(span("AA", 0.0), Some((0.0, 102.0)));
         assert_eq!(span("AA", 7.0), Some((0.0, 116.0)));
-        assert_eq!(span("ببَ", 0.0), Some((12.796875, 102.0)));
-        assert_eq!(span("بَب", 0.0), Some((0.0, 114.796875)));
+        assert_eq!(span("ببَ", 0.0), Some((12.5, 102.0)));
+        assert_eq!(span("بَب", 0.0), Some((0.0, 114.5)));
         assert_eq!(span("", 0.0), None);
     }
 

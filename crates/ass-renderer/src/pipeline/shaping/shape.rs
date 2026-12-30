@@ -1,4 +1,4 @@
-//! Core text shaping into glyphs using rustybuzz.
+//! Core text shaping into glyphs using harfrust.
 
 #[cfg(feature = "nostd")]
 use alloc::{string::ToString, vec, vec::Vec};
@@ -7,7 +7,7 @@ use core::ops::Range;
 
 use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
-use rustybuzz::Direction;
+use harfrust::Direction;
 
 use super::bidi::{single_runs, visual_runs, DirectionalRun};
 use super::charmap::Charmap;
@@ -137,7 +137,7 @@ pub fn shape_text_with_style<'t>(
         }
         for (piece, id) in pieces {
             let face = faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
-            face.shape_run(text, &piece, &with, &mut glyphs, &mut cursor);
+            face.shape_run(text, &piece, &with, &mut glyphs, &mut cursor)?;
         }
     }
     let width = cursor.0;

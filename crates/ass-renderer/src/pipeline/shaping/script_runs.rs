@@ -6,8 +6,7 @@ use alloc::vec::Vec;
 
 use core::ops::Range;
 
-use rustybuzz::Script as ShapedScript;
-use ttf_parser::Tag;
+use harfrust::{Script as ShapedScript, Tag};
 use unicode_script::{Script, UnicodeScript};
 
 /// A byte range of the text that is shaped as one script.
@@ -91,8 +90,8 @@ fn shaped_script(script: Script) -> Option<ShapedScript> {
     if is_shared(script) || script == Script::Unknown {
         return None;
     }
-    let tag = Tag::from_bytes_lossy(script.short_name().as_bytes());
-    ShapedScript::from_iso15924_tag(tag)
+    let name = script.short_name().as_bytes().first_chunk()?;
+    ShapedScript::from_iso15924_tag(Tag::new(name))
 }
 
 #[cfg(test)]

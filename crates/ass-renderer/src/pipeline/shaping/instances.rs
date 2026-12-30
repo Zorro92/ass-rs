@@ -38,14 +38,6 @@ pub(super) fn parse_face(data: &[u8], index: u32) -> Option<Face<'_>> {
     Some(face)
 }
 
-/// Put `made`, which has the axes of `face`, in the named style `index` of
-/// that, if it is one.
-pub(super) fn set_instance(made: &mut Face<'_>, face: &Face<'_>, index: u32) {
-    if let Some(style) = instance_of(face, index) {
-        set_place(made, &style.place);
-    }
-}
-
 fn set_place(face: &mut Face<'_>, place: &[(Tag, f32)]) -> Option<()> {
     for (axis, value) in place {
         face.set_variation(*axis, *value)?;
@@ -219,13 +211,12 @@ mod tests {
             let id = find_font(&fonts, family, weight, false).expect("font");
             let face = LoadedFace::load(&fonts, id).expect("load");
             let parsed = face.ttf().expect("parse");
-            let shapers = face.shapers(&fonts, &parsed);
-            let shaper = shapers.of(None);
-            assert_eq!(
-                parsed.variation_coordinates(),
-                shaper.variation_coordinates()
-            );
-            parsed.variation_coordinates()[0].get()
+            let place = parsed.variation_coordinates()[0].get();
+            let shaping_font = face.shaping_font(&fonts).expect("rules");
+            let coordinates = shaping_font.normalized_coords();
+            let shaped_at = coordinates.first().map_or(0, |at| at.to_bits());
+            assert!(place.abs_diff(shaped_at) <= 1, "but for the rounding");
+            place
         };
         assert_eq!(place("Flexible Sans", 400), 0);
         assert!(place("Flexible Sans", 700) > 0);

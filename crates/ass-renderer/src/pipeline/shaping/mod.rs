@@ -1,10 +1,7 @@
-//! Text shaping module using rustybuzz
+//! Text shaping module using harfrust
 
 mod aliases;
 mod arabic_charset;
-mod arabic_fallback;
-mod arabic_forms;
-mod arabic_ligatures;
 mod arabic_pua;
 pub(crate) mod auto_hinter;
 pub(crate) mod bidi;
@@ -17,6 +14,7 @@ pub(crate) mod faces;
 pub(crate) mod fallback;
 pub(crate) mod font_file;
 mod font_metrics;
+mod font_queries;
 pub(crate) mod font_select;
 mod glyph_outline;
 mod glyph_renderer;
@@ -26,14 +24,13 @@ mod ink;
 pub(crate) mod instances;
 mod joiners;
 mod letter_part;
-mod mark_offsets;
 mod run_width;
 mod script_language;
 mod script_runs;
 mod shape;
 mod shape_style;
 pub(crate) mod shaped_texts;
-pub(crate) mod shaping_tables;
+pub(crate) mod shaping_fonts;
 mod sized_face;
 mod source;
 mod synthetic_style;

@@ -14,7 +14,7 @@ use super::platform_fonts::PlatformFonts;
 use super::shaping::{
     auto_hinter::AutoHinters, face_names::NameIndex, faces::FontFiles, fallback::system_family,
     font_file::add_font_file, font_select::FoundFaces, shaped_texts::ShapedTexts,
-    shaping_tables::MadeTables, with_aliases,
+    shaping_fonts::ShapingFonts, with_aliases,
 };
 
 /// Id of the installed fonts, which every renderer shares.
@@ -32,7 +32,7 @@ pub struct FontSet {
     found: Arc<FoundFaces>,
     files: Arc<FontFiles>,
     auto_hinters: Arc<AutoHinters>,
-    made_tables: Arc<MadeTables>,
+    shaping_fonts: Arc<ShapingFonts>,
     shaped: Arc<ShapedTexts>,
     /// The set this one is made of. Its fonts are the last ones here.
     base: Option<Arc<FontSet>>,
@@ -50,7 +50,7 @@ impl FontSet {
             found: Arc::default(),
             files: Arc::default(),
             auto_hinters: Arc::default(),
-            made_tables: Arc::default(),
+            shaping_fonts: Arc::default(),
             shaped: Arc::default(),
             base: None,
             platform: None,
@@ -71,7 +71,7 @@ impl FontSet {
             found: Arc::default(),
             files: Arc::default(),
             auto_hinters: Arc::default(),
-            made_tables: Arc::default(),
+            shaping_fonts: Arc::default(),
             shaped: Arc::default(),
             base: None,
             platform: None,
@@ -80,7 +80,7 @@ impl FontSet {
         Self {
             files: Arc::default(),
             auto_hinters: Arc::default(),
-            made_tables: Arc::default(),
+            shaping_fonts: Arc::default(),
             shaped: Arc::default(),
             ..SYSTEM.get_or_init(fonts).clone()
         }
@@ -147,7 +147,7 @@ impl FontSet {
         self.names = Arc::default();
         self.found = Arc::default();
         self.auto_hinters = Arc::default();
-        self.made_tables = Arc::default();
+        self.shaping_fonts = Arc::default();
         self.shaped = Arc::default();
         self.base = None;
         Arc::make_mut(&mut self.database)
@@ -176,9 +176,9 @@ impl FontSet {
         &self.auto_hinters
     }
 
-    /// The tables made for those of these fonts that need any.
-    pub(crate) fn made_tables(&self) -> &MadeTables {
-        &self.made_tables
+    /// Those of these fonts that text was shaped with last.
+    pub(crate) fn shaping_fonts(&self) -> &ShapingFonts {
+        &self.shaping_fonts
     }
 
     /// The texts that were shaped with these fonts last.

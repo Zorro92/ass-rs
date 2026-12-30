@@ -13,7 +13,7 @@ use alloc::{format, string::String, vec::Vec};
 
 use core::ops::Range;
 
-use rustybuzz::Direction;
+use harfrust::Direction;
 use unicode_script::Script;
 
 use super::bidi::level_runs;

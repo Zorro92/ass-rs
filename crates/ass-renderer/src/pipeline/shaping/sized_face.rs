@@ -1,29 +1,27 @@
 //! A face scaled to an ASS font size, and shaping one run with it.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
+use alloc::{format, string::String, sync::Arc, vec::Vec};
+#[cfg(not(feature = "nostd"))]
+use std::sync::Arc;
 
 use core::ops::Range;
 
 use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use fontdb::ID as FontId;
-use rustybuzz::{Direction, Feature, Script, UnicodeBuffer};
+use harfrust::{Buffer, Direction, Feature, Font, Script, ShapeOptions, ShaperFont};
 use ttf_parser::GlyphId;
 
 use super::auto_hinter::AutoHinters;
 use super::faces::LoadedFace;
+use super::font_queries::{own_id, FontQueries};
 use super::hinted_advance::{is_hinted_by_code, HintedAdvances};
 use super::ink::glyph_ink;
 use super::joiners::joiners_around;
-use super::mark_offsets::{letter_offsets, LetterGlyph};
 use super::script_language::run_language;
-use super::shaping_tables::Shapers;
 use super::vertical::{turns, vertical_advance};
 use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle, TextFlow};
-
-/// A glyph id, its cluster, and its x/y offset and x/y advance in font units.
-type GlyphUnits = (u32, u32, [i32; 4]);
 
 /// What the runs of a text are shaped with, whichever face they use.
 pub(super) struct RunFeatures<'a> {
@@ -54,7 +52,8 @@ pub(super) struct SizedFace<'a> {
     /// What hints the face if it has no code for that.
     auto_hinters: Option<&'a AutoHinters>,
     pub(super) ttf: ttf_parser::Face<'a>,
-    shapers: Shapers<'a>,
+    /// The rules of the face.
+    font: Arc<Font>,
     pub(super) advances: HintedAdvances,
     /// The ASS font size.
     pub(super) size: GlyphSize,
@@ -85,7 +84,7 @@ impl<'a> SizedFace<'a> {
             id: face.id,
             face,
             auto_hinters: is_auto_hinted.then(|| fonts.auto_hinters()),
-            shapers: face.shapers(fonts, &ttf),
+            font: face.shaping_font(fonts)?,
             advances,
             size,
             synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),
@@ -97,12 +96,9 @@ impl<'a> SizedFace<'a> {
     }
 
     /// Shape a `piece` of `text` and append its glyphs at `cursor`, advancing
-    /// it. Clusters index the whole text. Font units point up and pixels
-    /// down, so vertical offsets and advances change sign. In an `@` font the
-    /// glyphs of characters from U+02F1 up are turned and advance by their
-    /// vertical advance. A mark without an advance stays as far from the start
-    /// of its letter as the font says, whatever the letter's advance is
-    /// rounded to.
+    /// it. Clusters index the whole text. Fonts count up and pixels down, so
+    /// vertical offsets and advances change sign. In an `@` font the glyphs of
+    /// characters from U+02F1 up are turned.
     pub(super) fn shape_run(
         &self,
         text: &str,
@@ -110,97 +106,91 @@ impl<'a> SizedFace<'a> {
         with: &RunFeatures,
         glyphs: &mut Vec<ShapedGlyph>,
         cursor: &mut (f32, f32),
-    ) {
-        let (advances, size) = (self.advances, self.size);
-        let cluster_offset = u32::try_from(piece.range.start).unwrap_or(u32::MAX);
-        let units = self.harfbuzz_run(text, piece, with);
+    ) -> Result<(), RenderError> {
+        let size = self.size;
+        let buffer = self.harfbuzz_run(text, piece, with)?;
         let text = &text[piece.range.clone()];
-        let rules = self.ttf.tables().gpos;
-        let marks_first = piece.direction == Direction::RightToLeft;
-        for letter in units.chunk_by(|one, next| one.1 == next.1) {
-            let cluster = letter[0].1;
-            let turned = with.vertical
-                && text
-                    .get(cluster as usize..)
-                    .and_then(|rest| rest.chars().next())
-                    .is_some_and(turns);
-            let parts: Vec<_> = letter
-                .iter()
-                .map(|(id, _, position)| self.letter_glyph(GlyphId(*id as u16), *position, turned))
-                .collect();
-            let offsets = letter_offsets(&parts, marks_first, rules, advances);
-            for ((glyph, offset), (.., [.., y_advance])) in parts.iter().zip(offsets).zip(letter) {
-                let (x_offset, y_offset) = (size.x(offset.0), -size.y(offset.1));
-                let x_advance = size.x(glyph.hinted);
-                let y_advance = -size.y(advances.placed(*y_advance));
-                glyphs.push(ShapedGlyph {
-                    glyph_id: glyph.id.0.into(),
-                    x_position: cursor.0 + x_offset,
-                    y_position: cursor.1 + y_offset,
-                    x_offset,
-                    y_offset,
-                    x_advance,
-                    room: 0.0,
-                    y_advance,
-                    cluster: cluster.saturating_add(cluster_offset),
-                    font_id: self.id,
-                    font_size: self.em_size,
-                    size,
-                    ascent: self.ascent,
-                    descent: self.descent,
-                    turned,
-                    synthetic: self.synthetic,
-                    ink: glyph_ink(self, glyph.id, turned, self.synthetic),
-                });
-                cursor.0 += x_advance;
-                cursor.1 += y_advance;
-            }
+        for (info, at) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
+            let start = info.cluster as usize;
+            let letter = text.get(start..).and_then(|rest| rest.chars().next());
+            let turned = with.vertical && letter.is_some_and(turns);
+            let id = own_id(info.glyph_id.into()).unwrap_or_default();
+            let (x_offset, y_offset) = (size.x(at.x_offset.into()), -size.y(at.y_offset.into()));
+            let (x_advance, y_advance) =
+                (size.x(at.x_advance.into()), -size.y(at.y_advance.into()));
+            glyphs.push(ShapedGlyph {
+                glyph_id: id.0.into(),
+                x_position: cursor.0 + x_offset,
+                y_position: cursor.1 + y_offset,
+                x_offset,
+                y_offset,
+                x_advance,
+                room: 0.0,
+                y_advance,
+                cluster: u32::try_from(piece.range.start + start).unwrap_or(u32::MAX),
+                font_id: self.id,
+                font_size: self.em_size,
+                size,
+                ascent: self.ascent,
+                descent: self.descent,
+                turned,
+                synthetic: self.synthetic,
+                ink: glyph_ink(self, id, turned, self.synthetic),
+            });
+            cursor.0 += x_advance;
+            cursor.1 += y_advance;
         }
-    }
-
-    /// The glyph `id`, which the font has given a `position`: an offset and an
-    /// advance.
-    fn letter_glyph(&self, id: GlyphId, position: [i32; 4], turned: bool) -> LetterGlyph {
-        let [x_offset, y_offset, x_advance, _] = position;
-        let (auto_hinted, own, advance) = if turned {
-            let advance = vertical_advance(&self.ttf, id) as i32;
-            (None, advance, advance)
-        } else {
-            let own = self.ttf.glyph_hor_advance(id).map_or(0, i32::from);
-            (self.auto_hinted_advance(id), own, x_advance)
-        };
-        LetterGlyph {
-            id,
-            offset: (x_offset, y_offset),
-            advance,
-            hinted: self.advances.hinted(auto_hinted, own, advance),
-        }
+        Ok(())
     }
 
     /// The glyph `id` in place of `glyph`, with its own advance and ink.
     pub(super) fn measured(&self, id: GlyphId, glyph: &ShapedGlyph) -> ShapedGlyph {
-        let own = self.ttf.glyph_hor_advance(id).map_or(0, i32::from);
-        let part = self.letter_glyph(id, [0, 0, own, 0], glyph.turned);
         ShapedGlyph {
             glyph_id: id.0.into(),
-            x_advance: self.size.x(part.hinted),
+            x_advance: self.size.x(self.advance(id, glyph.turned)),
             ink: glyph_ink(self, id, glyph.turned, glyph.synthetic),
             ..glyph.clone()
         }
     }
 
-    /// The advance of `glyph` in 64ths of a pixel at the shaping size, if the
-    /// auto-hinter hints it.
-    fn auto_hinted_advance(&self, glyph: GlyphId) -> Option<i64> {
+    /// The advance of `glyph` in 64ths of a pixel at the shaping size. If it is
+    /// `turned`, that is how high it is.
+    pub(super) fn advance(&self, glyph: GlyphId, turned: bool) -> i64 {
+        if turned {
+            return self
+                .advances
+                .whole(vertical_advance(&self.ttf, glyph) as i32);
+        }
         let factor = self.advances.factor();
-        self.auto_hinters?
-            .advance(self.face, &self.ttf, factor, glyph)
+        let hinted = self
+            .auto_hinters
+            .and_then(|hinters| hinters.advance(self.face, &self.ttf, factor, glyph));
+        hinted.unwrap_or_else(|| {
+            let own = self.ttf.glyph_hor_advance(glyph).map_or(0, i32::from);
+            self.advances.whole(own)
+        })
     }
 
-    /// Glyphs, clusters and positions in font units of a `piece` of `text`,
-    /// shaped by rustybuzz in its direction and script.
-    fn harfbuzz_run(&self, text: &str, piece: &TextPiece, with: &RunFeatures) -> Vec<GlyphUnits> {
-        let mut buffer = UnicodeBuffer::new();
+    /// The pixels that `glyph` lies in at the shaping size: the left, bottom,
+    /// right and top edge in 64ths.
+    pub(super) fn covered(&self, glyph: GlyphId) -> [i64; 4] {
+        let Some(bbox) = self.ttf.glyph_bounding_box(glyph) else {
+            return [0; 4];
+        };
+        let [left, right] = self.advances.covered((bbox.x_min, bbox.x_max));
+        let [bottom, top] = self.advances.covered((bbox.y_min, bbox.y_max));
+        [left, bottom, right, top]
+    }
+
+    /// The glyphs that HarfBuzz makes of a `piece` of `text` and where it puts
+    /// them, in 64ths of a pixel at the shaping size.
+    fn harfbuzz_run(
+        &self,
+        text: &str,
+        piece: &TextPiece,
+        with: &RunFeatures,
+    ) -> Result<Buffer, RenderError> {
+        let mut buffer = Buffer::new();
         let [before, after] = match with.flow {
             Some(flow) => flow.around(text, &piece.range),
             None => joiners_around(text, &piece.range).map(String::from),
@@ -209,22 +199,17 @@ impl<'a> SizedFace<'a> {
         buffer.push_str(&text[piece.range.clone()]);
         buffer.set_post_context(&after);
         buffer.set_direction(piece.direction);
-        if let Some(script) = piece.script {
-            buffer.set_script(script);
-        }
-        if let Some(language) = run_language(with.language, piece.script) {
-            buffer.set_language(language);
-        }
-        let output = rustybuzz::shape(self.shapers.of(piece.script), &with.features, buffer);
-        output
-            .glyph_infos()
-            .iter()
-            .zip(output.glyph_positions())
-            .map(|(info, pos)| {
-                let position = [pos.x_offset, pos.y_offset, pos.x_advance, pos.y_advance];
-                (info.glyph_id, info.cluster, position)
-            })
-            .collect()
+        buffer.set_script(piece.script);
+        buffer.set_language(run_language(with.language, piece.script));
+        let queries = FontQueries::new(self, with.vertical);
+        let em = i32::try_from(self.advances.em()).unwrap_or(i32::MAX);
+        let font = ShaperFont::new(&self.font)
+            .with_scale(em)
+            .with_font_funcs(Some(&queries));
+        let options = ShapeOptions::new().features(&with.features);
+        harfrust::shape(&font, &mut buffer, options)
+            .map_err(|e| RenderError::FontError(format!("Failed to shape text: {e}")))?;
+        Ok(buffer)
     }
 }
 
@@ -235,7 +220,7 @@ mod tests {
     use super::super::{GlyphSize, ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace, TextPiece};
     use crate::pipeline::font_set::FontSet;
-    use rustybuzz::Direction;
+    use harfrust::{Direction, Script};
 
     /// Family and PostScript names, which fontdb needs to load a face.
     const NAMES: &[Name<'_>] = &[(1, 0, 1, b"Legacy"), (1, 0, 6, b"Legacy")];
@@ -264,10 +249,11 @@ mod tests {
         let piece = TextPiece {
             range: 7..7 + text.len(),
             direction,
-            script: None,
+            script: (direction == Direction::RightToLeft).then_some(Script::ARABIC),
         };
         let text = format!("1234567{text}");
-        face.shape_run(&text, &piece, &with, &mut glyphs, &mut cursor);
+        face.shape_run(&text, &piece, &with, &mut glyphs, &mut cursor)
+            .expect("shape");
         assert!((cursor.0 - glyphs.iter().map(|g| g.x_advance).sum::<f32>() - 5.0).abs() < 1e-4);
         glyphs
     }
@@ -322,7 +308,7 @@ mod tests {
         let glyphs = shape(font, "بَ", Direction::RightToLeft, 10.0);
         let fatha = &glyphs[0];
         assert_eq!(fatha.glyph_id, 2);
-        let up = -(4.62_f32 * 64.0).round() / 64.0;
+        let up = -(118.875_f32 * 10.0 / 256.0 * 64.0).round() / 64.0;
         assert_eq!((fatha.y_position, fatha.y_offset), (up, up));
     }
 

@@ -3,6 +3,7 @@
 
 use ass_renderer::pipeline::font_set::FontSet;
 use ass_renderer::pipeline::shaping::{shape_text, ShapedText};
+use harfrust::{Buffer, Font, ShapeOptions, ShaperFont};
 
 fn shape(text: &str, font: &str, size: f32) -> ShapedText {
     shape_text(text, font, size, &FontSet::system()).expect("shape")
@@ -40,14 +41,16 @@ fn marks_stay_on_their_letter() {
         let place = fonts
             .database()
             .with_face_data(letter.font_id, |data, index| {
-                let face = rustybuzz::Face::from_slice(data, index).expect("face");
-                let mut buffer = rustybuzz::UnicodeBuffer::new();
+                let font = Font::new(data.to_vec(), index).expect("font");
+                let mut buffer = Buffer::new();
                 buffer.push_str(text);
-                let units = rustybuzz::shape(&face, &[], buffer);
-                let [letter, mark] = units.glyph_positions() else {
+                buffer.guess_segment_properties();
+                let shaper = ShaperFont::new(&font);
+                harfrust::shape(&shaper, &mut buffer, ShapeOptions::new()).expect("shape");
+                let [letter, mark] = buffer.glyph_positions() else {
                     panic!("a letter and a mark");
                 };
-                (letter.x_advance + mark.x_offset) as f32 / face.units_per_em() as f32
+                (letter.x_advance + mark.x_offset) as f32 / font.units_per_em() as f32
             });
         let expected = place.expect("font data") * letter.font_size;
         let place = mark.x_position - letter.x_position;

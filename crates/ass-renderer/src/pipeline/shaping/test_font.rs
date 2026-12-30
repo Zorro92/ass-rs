@@ -132,28 +132,6 @@ pub(super) fn build_with_forms(
     assemble(&tables)
 }
 
-/// A font whose rules put glyph `mark` on glyph `other`: the point of the first
-/// that is given on that of the second.
-pub(super) fn build_with_stacked_marks(
-    (mark, on_mark): (u16, [i16; 2]),
-    (other, on_other): (u16, [i16; 2]),
-) -> Vec<u8> {
-    let anchor = |[x, y]: [i16; 2]| [1, x as u16, y as u16];
-    let words = [
-        &[1, 0, 10, 12, 14, 0, 0, 1, 4, 6, 0, 1, 8][..],
-        &[1, 12, 18, 1, 24, 36, 1, 1, mark, 1, 1, other],
-        &[1, 0, 6],
-        &anchor(on_mark),
-        &[1, 4],
-        &anchor(on_other),
-    ];
-    let words = words.concat();
-    let mut tables = tables(mark.max(other) + 1, &[], &[], None, &[]);
-    let gpos = words.iter().flat_map(|word| word.to_be_bytes()).collect();
-    tables.insert(0, (*b"GPOS", gpos));
-    assemble(&tables)
-}
-
 /// Give `font` this ascender instead of 800.
 pub(super) fn set_ascender(font: &mut [u8], ascender: i16) {
     let is_record = |bytes: &[u8]| bytes == b"hhea";
