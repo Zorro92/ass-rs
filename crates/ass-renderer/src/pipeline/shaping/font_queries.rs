@@ -96,12 +96,11 @@ impl FontFuncs for FontQueries<'_> {
 
 /// Whether HarfBuzz replaces the letter `ch` by the two that it is made of before
 /// it asks for glyphs, and never puts it together again: a letter of India or
-/// Tibet that Unicode excludes from composition.
+/// Tibet that Unicode excludes from composition. It leaves two of Bengali whole.
 fn is_taken_apart(ch: char) -> bool {
     matches!(
         u32::from(ch),
         0x0958..=0x095F
-            | 0x09DC..=0x09DD
             | 0x0A33
             | 0x0A36
             | 0x0A59..=0x0A5B
@@ -216,30 +215,45 @@ mod tests {
         assert_eq!(ids(&font, "دب"), [2, 6]);
     }
 
+    /// The glyph and the width of `letter` in a font for `script`, and in the same
+    /// one for vertical text. The font has a glyph for it, 3, and a rule that
+    /// brings that in for the first of its two `parts`.
+    fn upright_and_turned(script: [u8; 4], letter: u16, parts: [u16; 2]) -> [(u32, f32); 2] {
+        let map = [(parts[0], 1), (parts[1], 2), (letter, 3)];
+        let forms = [(*b"nukt", 1, 3), (*b"xxxx", 1, 2)];
+        let mut font = build_with_forms(&map, NAMES, &forms);
+        let place = font.windows(4).position(|bytes| bytes == b"DFLT");
+        let place = place.expect("a script");
+        font[place..place + 4].copy_from_slice(&script);
+        let mut fonts = fontdb::Database::new();
+        fonts.load_font_data(font);
+        let fonts = FontSet::new(fonts);
+        let text = String::from_utf16(&[letter]).expect("a letter");
+        ["Font", "@Font"].map(|family| {
+            let shaped = shape_text(&text, family, 256.0, &fonts).expect("shape");
+            let glyph = &shaped.glyphs[0];
+            (glyph.glyph_id, glyph.x_advance)
+        })
+    }
+
     /// The font has a glyph for the Devanagari letter za, but the one that is drawn
     /// is that of a rule for ja, one of the two that za is made of. In a font for
     /// vertical text it is then as wide as it is upright.
     #[test]
     fn letters_that_are_taken_apart_have_other_glyphs() {
-        let map = [(0x91C, 1), (0x93C, 2), (0x95B, 3)];
-        let forms = [(*b"nukt", 1, 3), (*b"xxxx", 1, 2)];
-        let mut font = build_with_forms(&map, NAMES, &forms);
-        let script = font.windows(4).position(|bytes| bytes == b"DFLT");
-        let script = script.expect("a script");
-        font[script..script + 4].copy_from_slice(b"dev2");
-        let mut fonts = fontdb::Database::new();
-        fonts.load_font_data(font);
-        let fonts = FontSet::new(fonts);
-        let widths = |family: &str, text: &str| -> Vec<(u32, f32)> {
-            let shaped = shape_text(text, family, 256.0, &fonts).expect("shape");
-            let glyphs = shaped.glyphs.iter();
-            glyphs
-                .map(|glyph| (glyph.glyph_id, glyph.x_advance))
-                .collect()
-        };
-        let upright = widths("Font", "\u{95B}");
-        assert_eq!(widths("@Font", "\u{95B}")[0], upright[0]);
-        assert_eq!(upright[0].0, 3);
+        let [upright, turned] = upright_and_turned(*b"dev2", 0x95B, [0x91C, 0x93C]);
+        assert_eq!(upright.0, 3);
+        assert_eq!(turned, upright);
+    }
+
+    /// HarfBuzz leaves the Bengali letters rra and rha whole.
+    #[test]
+    fn letters_that_are_left_whole_are_turned() {
+        for (letter, first) in [(0x9DC, 0x9A1), (0x9DD, 0x9A2)] {
+            let [upright, turned] = upright_and_turned(*b"bng2", letter, [first, 0x9BC]);
+            assert_eq!([upright.0, turned.0], [3, 3]);
+            assert!(turned.1 > upright.1, "{turned:?} {upright:?}");
+        }
     }
 
     #[test]
