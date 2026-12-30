@@ -16,6 +16,7 @@ use super::faces::LoadedFace;
 use super::hinted_advance::{is_hinted_by_code, HintedAdvances};
 use super::ink::glyph_ink;
 use super::joiners::joiners_around;
+use super::mark_offsets::{letter_offsets, LetterGlyph};
 use super::script_language::run_language;
 use super::shaping_tables::Shapers;
 use super::vertical::{turns, vertical_advance};
@@ -117,59 +118,68 @@ impl<'a> SizedFace<'a> {
         let cluster_offset = u32::try_from(piece.range.start).unwrap_or(u32::MAX);
         let units = self.harfbuzz_run(text, piece, with);
         let text = &text[piece.range.clone()];
-        let mut letter = (u32::MAX, 0, 0);
-        for (glyph_id, cluster, [x_offset, y_offset, x_advance, y_advance]) in units {
+        let rules = self.ttf.tables().gpos;
+        let marks_first = piece.direction == Direction::RightToLeft;
+        for letter in units.chunk_by(|one, next| one.1 == next.1) {
+            let cluster = letter[0].1;
             let turned = with.vertical
                 && text
                     .get(cluster as usize..)
                     .and_then(|rest| rest.chars().next())
                     .is_some_and(turns);
-            let id = GlyphId(glyph_id as u16);
-            let (auto_hinted, own, shaped) = if turned {
-                let advance = vertical_advance(&self.ttf, id) as i32;
-                (None, advance, advance)
-            } else {
-                let own = self.ttf.glyph_hor_advance(id).map_or(0, i32::from);
-                (self.auto_hinted_advance(id), own, x_advance)
-            };
-            let advance = if size.is_of_font() {
-                advances.exact(shaped)
-            } else {
-                advances.hinted(auto_hinted, own, shaped)
-            };
-            if letter.0 != cluster {
-                letter = (cluster, 0, 0);
+            let parts: Vec<_> = letter
+                .iter()
+                .map(|(id, _, position)| self.letter_glyph(GlyphId(*id as u16), *position, turned))
+                .collect();
+            let offsets = letter_offsets(&parts, marks_first, rules, advances);
+            for ((glyph, offset), (.., [.., y_advance])) in parts.iter().zip(offsets).zip(letter) {
+                let (x_offset, y_offset) = (size.x(offset.0), -size.y(offset.1));
+                let x_advance = size.x(glyph.hinted);
+                let y_advance = -size.y(advances.placed(*y_advance));
+                glyphs.push(ShapedGlyph {
+                    glyph_id: glyph.id.0.into(),
+                    x_position: cursor.0 + x_offset,
+                    y_position: cursor.1 + y_offset,
+                    x_offset,
+                    y_offset,
+                    x_advance,
+                    y_advance,
+                    cluster: cluster.saturating_add(cluster_offset),
+                    font_id: self.id,
+                    font_size: self.em_size,
+                    size,
+                    ascent: self.ascent,
+                    descent: self.descent,
+                    turned,
+                    synthetic: self.synthetic,
+                    ink: glyph_ink(self, glyph.id, turned, self.synthetic),
+                });
+                cursor.0 += x_advance;
+                cursor.1 += y_advance;
             }
-            let (x_offset, y_offset) = if shaped == 0 {
-                let from_letter = advances.attached(x_offset + letter.1);
-                (from_letter - letter.2, advances.attached(y_offset))
+        }
+    }
+
+    /// The glyph `id`, which the font has given a `position`: an offset and an
+    /// advance.
+    fn letter_glyph(&self, id: GlyphId, position: [i32; 4], turned: bool) -> LetterGlyph {
+        let [x_offset, y_offset, x_advance, _] = position;
+        let (auto_hinted, own, advance) = if turned {
+            let advance = vertical_advance(&self.ttf, id) as i32;
+            (None, advance, advance)
+        } else {
+            let own = self.ttf.glyph_hor_advance(id).map_or(0, i32::from);
+            (self.auto_hinted_advance(id), own, x_advance)
+        };
+        LetterGlyph {
+            id,
+            offset: (x_offset, y_offset),
+            advance,
+            hinted: if self.size.is_of_font() {
+                self.advances.exact(advance)
             } else {
-                (advances.placed(x_offset), advances.placed(y_offset))
-            };
-            letter = (cluster, letter.1 + shaped, letter.2 + advance);
-            let (x_offset, y_offset) = (size.x(x_offset), -size.y(y_offset));
-            let x_advance = size.x(advance);
-            let y_advance = -size.y(advances.exact(y_advance));
-            glyphs.push(ShapedGlyph {
-                glyph_id,
-                x_position: cursor.0 + x_offset,
-                y_position: cursor.1 + y_offset,
-                x_offset,
-                y_offset,
-                x_advance,
-                y_advance,
-                cluster: cluster.saturating_add(cluster_offset),
-                font_id: self.id,
-                font_size: self.em_size,
-                size,
-                ascent: self.ascent,
-                descent: self.descent,
-                turned,
-                synthetic: self.synthetic,
-                ink: glyph_ink(self, id, turned, self.synthetic),
-            });
-            cursor.0 += x_advance;
-            cursor.1 += y_advance;
+                self.advances.hinted(auto_hinted, own, advance)
+            },
         }
     }
 
