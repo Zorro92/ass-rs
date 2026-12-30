@@ -107,3 +107,19 @@ fn byte_order_marks_before_lines_mean_nothing() {
     ];
     assert!(is_plain(&parts, &[FIRST, SECOND]));
 }
+
+/// The fields it doesn't have are 0, but its text is not stretched.
+#[test]
+fn a_style_line_can_end_early() {
+    let short = format!("{STYLES}Style: Short,Arial,24,&H0000FFFF\n");
+    let whole = format!(
+        "{STYLES}Style: Short,Arial,24,&H0000FFFF,0,0,0,0,0,0,0,100,100,0,0,0,0,0,0,0,0,0,0\n"
+    );
+    let event = FIRST.replace("Default", "Short");
+    let comma = format!("{STYLES}Style: Short,Arial,24,&H0000FFFF,0,0,0,0,0,0,0,\n");
+    let [short, whole, comma] =
+        [short, whole, comma].map(|styles| frame(&[INFO, &styles, EVENTS, &event]));
+    assert!(short == whole);
+    assert!(comma == whole);
+    assert!(short != frame(&[INFO, STYLES, EVENTS, FIRST]));
+}

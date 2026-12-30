@@ -7,7 +7,7 @@ use alloc::string::String;
 use std::string::String;
 
 use ahash::AHashMap;
-use ass_core::parser::{Script, Section};
+use ass_core::parser::{Script, Section, Style};
 
 use super::OwnedStyle;
 use crate::pipeline::script_res::is_ssa_script;
@@ -34,14 +34,16 @@ impl Default for StyleSheet {
 
 impl StyleSheet {
     pub(super) fn of_script(script: &Script) -> Self {
-        let (format, ssa) = (script.styles_format(), is_ssa_script(script));
+        let format = script.styles_format().unwrap_or_default();
+        let ssa = is_ssa_script(script);
         let mut sheet = Self::default();
         for section in script.sections() {
             let Section::Styles(styles) = section else {
                 continue;
             };
             for style in styles {
-                let mut style = OwnedStyle::from_style(style, format, ssa);
+                let given = given_fields(script, style, format);
+                let mut style = OwnedStyle::from_style(style, given, ssa);
                 style.name = match style.name.trim_start_matches('*') {
                     "" => DEFAULT.into(),
                     name => name.into(),
@@ -78,4 +80,15 @@ impl StyleSheet {
             .filter(|style| !style.name.eq_ignore_ascii_case(DEFAULT))
             .unwrap_or(&self.default)
     }
+}
+
+/// The fields of `format` that the line of a `style` has a value for: all of
+/// them, unless the line ends early. Nothing after its last comma is no value.
+fn given_fields<'a>(script: &Script, style: &Style, format: &'a [&'a str]) -> &'a [&'a str] {
+    let line = script.source().get(style.span.start..style.span.end);
+    let values = line.map_or(format.len(), |line| {
+        let line = line.trim_end();
+        line.split(',').count() - usize::from(line.ends_with(','))
+    });
+    &format[..values.min(format.len())]
 }

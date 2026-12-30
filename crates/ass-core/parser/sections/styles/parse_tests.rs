@@ -110,3 +110,18 @@ fn parse_with_position_tracking() {
     assert_eq!(final_pos, 100 + section_content.len());
     assert_eq!(final_line, 11);
 }
+
+#[test]
+fn parse_style_with_few_fields() {
+    let content = "Style: Small,Arial,24\nStyle:\nStyle: ,,\n";
+    let (section, _, issues, ..) = StylesParser::new(content, 0, 1).parse().unwrap();
+    let Section::Styles(styles) = section else {
+        panic!("Expected Styles section");
+    };
+    let names: Vec<_> = styles.iter().map(|style| style.name).collect();
+    assert_eq!(names, ["Small", ""]);
+    assert_eq!((styles[0].fontname, styles[0].fontsize), ("Arial", "24"));
+    assert_eq!((styles[0].bold, styles[0].scale_x), ("", ""));
+    let lines: Vec<_> = issues.iter().map(|issue| issue.line).collect();
+    assert_eq!(lines, [1, 2, 3]);
+}

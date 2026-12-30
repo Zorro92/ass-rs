@@ -12,7 +12,8 @@ use crate::parser::{
 use alloc::{format, vec::Vec};
 
 impl<'a> StylesParser<'a> {
-    /// Parse single style definition line
+    /// Parse single style definition line. The fields that a short line doesn't
+    /// have are left empty, but one without any value is no style.
     pub(super) fn parse_style_line_internal(
         &mut self,
         line: &'a str,
@@ -58,9 +59,9 @@ impl<'a> StylesParser<'a> {
                 ),
                 line_start.line() as usize,
             ));
-            if parts.len() < format.len() {
-                return None;
-            }
+        }
+        if own_fields.trim().is_empty() {
+            return None;
         }
 
         let raw_field = |name: &str| -> &'a str {
