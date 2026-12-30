@@ -26,6 +26,11 @@ fn glyph(x: f32) -> PlacedOutline {
 }
 
 fn placement(effects: &[TextEffect], anchor: (f64, f64)) -> Placement {
+    stretched(effects, anchor, 1.0)
+}
+
+/// The placement in a frame whose pixels are `aspect` times as wide as high.
+fn stretched(effects: &[TextEffect], anchor: (f64, f64), aspect: f64) -> Placement {
     let shaped = ShapedText {
         glyphs: Vec::new(),
         width: 30.0,
@@ -40,7 +45,7 @@ fn placement(effects: &[TextEffect], anchor: (f64, f64)) -> Placement {
     let run = RunEffects::with(effects);
     let first = glyph(0.0);
     let first = FirstGlyph::new(first.place, Some(&first.outline));
-    Placement::new(&run, &shaped, anchor, 1.0, Some(first))
+    Placement::new(&run, &shaped, anchor, aspect, Some(first))
 }
 
 fn turned(x: f32, z: f32) -> TextEffect {
@@ -138,4 +143,48 @@ fn a_sweep_starts_where_the_glyph_belongs() {
     let start = |x| here.sweep_start(here.left(&glyph(x)));
     assert_eq!(start(0.0), 20.0 + 3.0 / 64.0);
     assert_eq!(start(-3.0), 17.0 + 3.0 / 64.0);
+}
+
+/// The column that a glyph `x` 64ths from the start of a run at `anchor` starts
+/// at, in 64ths of a pixel of the screen.
+fn start(anchor: f64, x: u8, aspect: f64) -> f64 {
+    let placement = stretched(&[], (anchor / 64.0, 30.0), aspect);
+    let place = GlyphPlace {
+        pen: Point::from_xy(f32::from(x) / 64.0, 0.0),
+        ..GlyphPlace::default()
+    };
+    let from_first = placement.matrix(&place).point((0.0, 0.0)).0 - placement.first.0;
+    (placement.column + from_first) * 64.0
+}
+
+#[test]
+fn every_glyph_starts_at_a_whole_64th_of_the_screen() {
+    for (anchor, aspect) in [(640.0, 1.2), (641.3, 1.2), (99.9, 0.8), (640.3, 1.0)] {
+        for x in [0, 1, 2, 3, 100, 101] {
+            let expected = ((anchor + f64::from(x)) * aspect).round_ties_even();
+            let column = start(anchor, x, aspect);
+            assert!(
+                (column - expected).abs() < 1e-6,
+                "{column}, expected {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_run_that_starts_at_half_a_64th_has_its_glyphs_at_even_ones() {
+    assert_eq!(
+        [0, 1, 2, 3].map(|x| start(640.5, x, 1.0)),
+        [640.0, 642.0, 642.0, 644.0]
+    );
+    assert_eq!(
+        [0, 1, 2, 3].map(|x| start(641.5, x, 1.0)),
+        [642.0, 642.0, 644.0, 644.0]
+    );
+}
+
+#[test]
+fn a_moving_run_keeps_its_shape_where_pixels_are_square() {
+    let part = |x: f64| placement(&[], (x / 64.0, 30.0)).part;
+    assert_eq!([640.1, 640.4, 640.9, 641.2].map(part), [0.0; 4]);
 }

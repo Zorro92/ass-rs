@@ -5,7 +5,9 @@
 //! this makes is stretched sideways last, if the frame's pixels are not
 //! square.
 //!
-//! As in libass (`quantize_transform`), the middle of the run's first glyph is
+//! As in libass, every glyph starts at a whole 64th of a pixel of the screen,
+//! once the run is stretched but before it is turned. Then
+//! (`quantize_transform`) the middle of the run's first glyph is
 //! moved to the nearest eighth of a pixel on the screen, and the other glyphs
 //! are whole eighths away from it. So of the place on the screen only the part
 //! of a pixel counts, and a run that moves comes back to the same placements.
@@ -58,6 +60,10 @@ pub(super) struct Placement {
     eighths: (i32, i32),
     /// The column of the screen that this middle belongs at.
     column: f64,
+    /// How far right the run starts of a whole 32nd of a pixel, in pixels.
+    part: f64,
+    /// The width of the frame's pixels over their height.
+    aspect: f64,
     /// Where the `view` shows this middle.
     first: (f64, f64),
     /// The shear of the glyphs to the right.
@@ -69,7 +75,7 @@ pub(super) struct Placement {
 }
 
 /// A [`Placement`] without its pixel, as bits.
-pub(super) type PlacementKey = ([[[u64; 3]; 3]; 2], (i32, i32));
+pub(super) type PlacementKey = ([[[u64; 3]; 3]; 2], (i32, i32), [u64; 2]);
 
 impl Placement {
     /// The placement of a run with its anchor at `anchor`, whose `first` glyph
@@ -82,21 +88,23 @@ impl Placement {
         first: Option<FirstGlyph>,
     ) -> Self {
         let (fax, fay) = (f64::from(run.shear.0), f64::from(run.shear.1));
+        let (column, part) = split_column(anchor.0 * aspect, aspect);
         let mut placement = Self {
             pixel: (0, 0),
             eighths: (0, 0),
             column: 0.0,
+            part,
+            aspect,
             first: (0.0, 0.0),
             fax,
             shear: Matrix::shear(fax, fay),
             view: view(run.rotation, shaped, anchor, aspect),
         };
         let from_anchor = placement.middle(first);
-        let anchor = (to_64ths(anchor.0 * aspect), to_64ths(anchor.1));
-        placement.column = anchor.0 + from_anchor.0;
+        placement.column = column + from_anchor.0;
         let eighths = (
             nearest_eighth(placement.column),
-            nearest_eighth(anchor.1 + from_anchor.1),
+            nearest_eighth(to_64ths(anchor.1) + from_anchor.1),
         );
         placement.pixel = (eighths.0 >> 3, eighths.1 >> 3);
         placement.eighths = (eighths.0 & 7, eighths.1 & 7);
@@ -121,11 +129,15 @@ impl Placement {
     /// The way from the outline of a glyph at `place` to the view. The line at
     /// the glyph's ascent stays in place when it is sheared.
     fn matrix(&self, place: &GlyphPlace) -> Matrix {
+        let start = f64::from(place.pen.x);
         let lean = self.fax * f64::from(place.ascent);
-        let pen = (f64::from(place.pen.x) + lean, place.pen.y.into());
+        let pen = (start + lean, place.pen.y.into());
         let sized = Matrix::scale(place.scale, place.offset);
         let placed = self.shear.then(&Matrix::translation(pen));
-        sized.then(&placed).then(&self.view)
+        let stretched = start * self.aspect;
+        let nudge = to_64ths(self.part + stretched) - stretched;
+        let turned = sized.then(&placed).then(&self.view);
+        turned.then(&Matrix::translation((nudge, 0.0)))
     }
 
     /// The column of the screen that a karaoke sweep starts at if the run
@@ -196,7 +208,8 @@ impl Placement {
     /// The bits of everything the outlines depend on, for a cache key.
     pub(super) fn key(&self) -> PlacementKey {
         let maps = [self.shear.key(), self.view.key()];
-        (maps, self.eighths)
+        let start = [self.part, self.aspect].map(f64::to_bits);
+        (maps, self.eighths, start)
     }
 }
 
@@ -255,6 +268,20 @@ fn view(
         depth,
     ]);
     Matrix::translation((-cx, -cy)).then(&flat).then(&tilted)
+}
+
+/// The screen's `column` that a run starts at as whole 32nds of a pixel, which
+/// do not change what its glyphs are rounded to, and the rest. In a frame of
+/// square pixels all glyphs are whole 64ths from the start, so a run with the
+/// same shape has the same rest unless it starts halfway between two of them.
+fn split_column(column: f64, aspect: f64) -> (f64, f64) {
+    let steps = column.clamp(-1e9, 1e9) * 64.0;
+    let is_half = steps - steps.floor() == 0.5;
+    if aspect == 1.0 && !is_half {
+        return (steps.round() / 64.0, 0.0);
+    }
+    let whole = (steps / 2.0).floor() * 2.0;
+    (whole / 64.0, (steps - whole) / 64.0)
 }
 
 /// The nearest whole eighth of a pixel.
