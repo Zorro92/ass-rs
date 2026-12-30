@@ -45,7 +45,7 @@ use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
 use directed_lines::DirectedLines;
 use directions::{cut_directions, in_text_order, place_runs, Climb, AUTOMATIC};
-use event_room::event_room;
+use event_room::{event_room, has_area};
 use karaoke::{karaoke_effect, KaraokeTags};
 use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
@@ -304,7 +304,7 @@ impl super::SoftwarePipeline {
         Ok(EventLayout {
             layers: all_layers,
             alignment: event_alignment,
-            room: room.filter(|_| !is_pinned && transition.is_none()),
+            room: room.filter(|room| !is_pinned && transition.is_none() && has_area(room)),
         })
     }
 }

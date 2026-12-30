@@ -215,3 +215,20 @@ fn a_new_frame_size_places_every_event_anew() {
     renderer.set_context(RenderContext::new(640, 360));
     assert_eq!(rows_at(renderer, &script, 6)[1], Some((310, 350)));
 }
+
+/// Letter spacing can put the end of a letter to the left of its start.
+#[test]
+fn events_that_end_before_they_start_stack_too() {
+    let rows = |spacing: i32| {
+        let mut script = script_of(&[(0, 0, 5, "")]);
+        script.push_str(&format!(
+            "Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,{{\\c&HFF00&\\fsp{spacing}}}H\n"
+        ));
+        rows_at(&mut new_renderer(1), &script, 1)
+    };
+    for spacing in [0, -60] {
+        let [red, green, _] = rows(spacing);
+        assert_eq!(red, Some((310, 350)));
+        assert!(green.is_some_and(|(_, end)| end <= 310), "{green:?}");
+    }
+}

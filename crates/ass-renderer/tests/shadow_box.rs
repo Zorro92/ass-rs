@@ -135,6 +135,25 @@ fn the_box_takes_the_last_shadow_colour_and_the_fade() {
     );
 }
 
+/// The shadow's offset is all that is left of the box around text that is not
+/// high, or that spacing puts to the left of where it starts.
+#[test]
+fn the_box_of_text_without_area_is_as_large_as_the_shadow() {
+    let flat = bounds(&render("Boxed", r"{\pos(100,50)\fscy0}HHH")).expect("box");
+    assert_eq!([flat[0], flat[2], flat[3]], [90, 40, 59]);
+    let width = |text: &str| {
+        let frame = render("Boxed", &format!(r"{{\pos(100,50)\1a&HFF&{text}"));
+        bounds(&frame).map_or(0, |[left, right, ..]| right + 1 - left)
+    };
+    let letter = width("}H") - 20;
+    let narrow = width(&format!(r"\fsp-{}}}H", letter + 5));
+    assert!(
+        (15..=16).contains(&narrow),
+        "{narrow} pixels, cut to whole ones"
+    );
+    assert_eq!(width(&format!(r"\fsp-{}}}H", letter + 30)), 0);
+}
+
 #[test]
 fn an_event_without_text_has_no_box() {
     assert_eq!(bounds(&render("Boxed", r"{\pos(100,50)}")), None);
