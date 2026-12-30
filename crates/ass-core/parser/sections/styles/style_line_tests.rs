@@ -159,3 +159,14 @@ fn ass_styles_have_no_alpha_level() {
     let style = StylesParser::parse_style_line(line, &[], 1).expect("style");
     assert_eq!(style.alpha_level, None);
 }
+
+#[test]
+fn test_parse_style_line_starred_name_without_parent() {
+    let format = ["Name", "Fontname", "Fontsize"];
+    let parse = |line| StylesParser::parse_style_line(line, &format, 1);
+    let style = parse(" *Default,Arial,24").unwrap();
+    assert_eq!((style.name, style.parent), ("*Default", None));
+    let style = parse(" *Default,Sign,Arial,24").unwrap();
+    assert_eq!((style.name, style.parent), ("Sign", Some("Default")));
+    assert!(parse("*Default,Arial").is_err());
+}

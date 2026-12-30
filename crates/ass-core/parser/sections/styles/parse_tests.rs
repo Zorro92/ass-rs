@@ -73,6 +73,19 @@ fn parse_with_inheritance() {
 }
 
 #[test]
+fn parse_starred_name_without_parent() {
+    let content = "Style: *Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,0,0,2,0,0,0,1\n";
+    let (section, _, issues, ..) = StylesParser::new(content, 0, 1).parse().unwrap();
+    let Section::Styles(styles) = section else {
+        panic!("Expected Styles section");
+    };
+    assert_eq!(styles.len(), 1);
+    assert_eq!((styles[0].name, styles[0].parent), ("*Default", None));
+    assert_eq!((styles[0].fontname, styles[0].encoding), ("Arial", "1"));
+    assert_eq!(issues, []);
+}
+
+#[test]
 fn parse_with_position_tracking() {
     // Create a larger content that simulates a full file
     let prefix = "a".repeat(100); // 100 bytes of padding

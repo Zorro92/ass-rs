@@ -3,7 +3,7 @@
 //! Implements [`StylesParser::parse_style_line_internal`], which records issues
 //! on the parser while materializing a [`Style`] during a full-section parse.
 
-use super::StylesParser;
+use super::{split_parent, StylesParser};
 use crate::parser::{
     ast::Style,
     errors::{IssueCategory, IssueSeverity, ParseIssue},
@@ -18,21 +18,6 @@ impl<'a> StylesParser<'a> {
         line: &'a str,
         line_start: &PositionTracker<'a>,
     ) -> Option<Style<'a>> {
-        // First check if this is an inheritance style
-        let (adjusted_line, parent_style) = if line.trim_start().starts_with('*') {
-            // Find the first comma after the asterisk to extract parent style
-            line.find(',').map_or((line, None), |first_comma| {
-                let parent_part = &line[0..first_comma];
-                let parent_name = parent_part.trim_start().trim_start_matches('*').trim();
-                let remaining = &line[first_comma + 1..];
-                (remaining, Some(parent_name))
-            })
-        } else {
-            (line, None)
-        };
-
-        let parts: Vec<&str> = adjusted_line.split(',').collect();
-
         let format = self.format.as_deref().unwrap_or(&[
             "Name",
             "Fontname",
@@ -58,6 +43,9 @@ impl<'a> StylesParser<'a> {
             "MarginV",
             "Encoding",
         ]);
+
+        let (own_fields, parent) = split_parent(line, format.len());
+        let parts: Vec<&str> = own_fields.split(',').collect();
 
         if parts.len() != format.len() {
             self.issues.push(ParseIssue::new(
@@ -95,7 +83,7 @@ impl<'a> StylesParser<'a> {
 
         Some(Style {
             name: get_field("Name"),
-            parent: parent_style,
+            parent,
             fontname: get_field("Fontname"),
             fontsize: get_field("Fontsize"),
             primary_colour: get_field("PrimaryColour"),

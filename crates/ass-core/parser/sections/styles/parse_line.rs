@@ -3,7 +3,7 @@
 //! Provides [`StylesParser::parse_style_line`], a stateless entry point used by
 //! incremental parsing to materialize a single [`Style`] from a line and format.
 
-use super::StylesParser;
+use super::{split_parent, StylesParser};
 use crate::parser::{
     ast::{Span, Style},
     errors::ParseError,
@@ -34,21 +34,6 @@ impl<'a> StylesParser<'a> {
         format: &[&'a str],
         line_number: u32,
     ) -> core::result::Result<Style<'a>, ParseError> {
-        // First check if this is an inheritance style
-        let (adjusted_line, parent_style) = if line.trim_start().starts_with('*') {
-            // Find the first comma after the asterisk to extract parent style
-            line.find(',').map_or((line, None), |first_comma| {
-                let parent_part = &line[0..first_comma];
-                let parent_name = parent_part.trim_start().trim_start_matches('*').trim();
-                let remaining = &line[first_comma + 1..];
-                (remaining, Some(parent_name))
-            })
-        } else {
-            (line, None)
-        };
-
-        let parts: Vec<&str> = adjusted_line.split(',').collect();
-
         let format = if format.is_empty() {
             &[
                 "Name",
@@ -79,6 +64,9 @@ impl<'a> StylesParser<'a> {
             format
         };
 
+        let (own_fields, parent) = split_parent(line, format.len());
+        let parts: Vec<&str> = own_fields.split(',').collect();
+
         if parts.len() < format.len() {
             return Err(ParseError::InsufficientFields {
                 expected: format.len(),
@@ -106,7 +94,7 @@ impl<'a> StylesParser<'a> {
 
         Ok(Style {
             name: get_field("Name"),
-            parent: parent_style,
+            parent,
             fontname: get_field("Fontname"),
             fontsize: get_field("Fontsize"),
             primary_colour: get_field("PrimaryColour"),
