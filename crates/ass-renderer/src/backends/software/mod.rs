@@ -68,9 +68,9 @@ impl SoftwareBackend {
     /// stands for another font in another set.
     fn use_fonts(&mut self, fonts: &FontSet) {
         if self.fonts.id() != fonts.id() {
-            self.fonts = fonts.clone();
             self.glyph_renderer = crate::pipeline::shaping::GlyphRenderer::new();
         }
+        self.fonts = fonts.clone();
     }
 
     /// The bitmaps of `layers` in the order they are drawn, as libass lists its
@@ -158,5 +158,22 @@ impl RenderBackend for SoftwareBackend {
     #[cfg(feature = "backend-metrics")]
     fn metrics(&self) -> Option<super::BackendMetrics> {
         Some(self.metrics.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The pipeline shapes texts for the layout, and the backend must find them
+    /// there instead of shaping them again.
+    #[test]
+    fn texts_shaped_for_the_layout_are_found() {
+        let mut backend = SoftwareBackend::new(&RenderContext::new(8, 8)).expect("backend");
+        let context = RenderContext::new(8, 8);
+        backend.prepare(&context).expect("prepare");
+        assert_eq!(backend.fonts.id(), context.fonts().id());
+        let shaped = |fonts: &FontSet| std::ptr::from_ref(fonts.shaped());
+        assert_eq!(shaped(&backend.fonts), shaped(context.fonts()));
     }
 }

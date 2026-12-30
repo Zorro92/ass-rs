@@ -5,10 +5,11 @@ use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
+use crate::pipeline::font_set::FontSet;
 use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::utils::RenderError;
 use ahash::AHashMap;
-use fontdb::{Database as FontDatabase, ID as FontId};
+use fontdb::ID as FontId;
 use tiny_skia::{Path, Point};
 
 use super::faces::LoadedFace;
@@ -57,11 +58,11 @@ impl GlyphRenderer {
     pub fn render_shaped_text(
         &mut self,
         shaped: &ShapedText,
-        font_database: &FontDatabase,
+        fonts: &FontSet,
         spacing: f32,
         lines: TextLines,
     ) -> Result<Vec<Path>, RenderError> {
-        let outlines = self.outlines(shaped.pens(spacing, 0.0), font_database, lines)?;
+        let outlines = self.outlines(shaped.pens(spacing, 0.0), fonts, lines)?;
         let paths = outlines.iter().filter_map(PlacedOutline::path);
         Ok(paths.collect())
     }
@@ -71,7 +72,7 @@ impl GlyphRenderer {
     pub(crate) fn outlines<'a>(
         &mut self,
         glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
-        fonts: &FontDatabase,
+        fonts: &FontSet,
         lines: TextLines,
     ) -> Result<Vec<PlacedOutline>, RenderError> {
         let mut outlines = Vec::with_capacity(glyphs.size_hint().1.unwrap_or(0));
@@ -91,7 +92,7 @@ impl GlyphRenderer {
     pub(crate) fn in_text_order<'a>(
         &'a mut self,
         glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
-        fonts: &'a FontDatabase,
+        fonts: &'a FontSet,
         lines: TextLines,
         boxed: bool,
     ) -> impl Iterator<Item = Result<GlyphOutline, RenderError>> + 'a {
@@ -112,7 +113,7 @@ impl GlyphRenderer {
     fn outline(
         &mut self,
         glyph: &ShapedGlyph,
-        fonts: &FontDatabase,
+        fonts: &FontSet,
         lines: TextLines,
     ) -> Result<Option<Arc<SourceOutline>>, RenderError> {
         let key = GlyphKey {
@@ -161,7 +162,7 @@ mod tests {
         let mut width = |size: f32| {
             let shaped = shape_text("i", "Arial", size, &fonts).expect("shape");
             let outlines = renderer
-                .render_shaped_text(&shaped, fonts.database(), 0.0, TextLines::default())
+                .render_shaped_text(&shaped, &fonts, 0.0, TextLines::default())
                 .expect("render");
             outlines[0].bounds().width()
         };
@@ -178,7 +179,7 @@ mod tests {
         let mut glyph = shaped.glyphs[0].clone();
         for index in 0..MAX_OUTLINES + 5 {
             glyph.glyph_id = index as u32;
-            let outline = renderer.outline(&glyph, fonts.database(), TextLines::default());
+            let outline = renderer.outline(&glyph, &fonts, TextLines::default());
             assert!(outline.is_ok());
         }
         assert_eq!(renderer.glyph_cache.len(), 5);

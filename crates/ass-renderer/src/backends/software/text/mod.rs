@@ -156,7 +156,7 @@ impl super::SoftwareBackend {
             return Placement::new(run, shaped, anchor, aspect, drawing.map(Ok));
         }
         let pens = shaped.pens(data.spacing, run.shear.1);
-        let fonts = self.fonts.database();
+        let fonts = &self.fonts;
         let glyph_renderer = &mut self.glyph_renderer;
         let glyphs = glyph_renderer.in_text_order(pens, fonts, data.lines(), boxed);
         let glyphs = glyphs.map(|glyph| {
@@ -225,7 +225,7 @@ impl super::SoftwareBackend {
             Some(shape) => Ok(shape.outlines().to_vec()),
             None => self.glyph_renderer.outlines(
                 shaped.pens(data.spacing, run.shear.1),
-                self.fonts.database(),
+                &self.fonts,
                 data.lines(),
             ),
         }

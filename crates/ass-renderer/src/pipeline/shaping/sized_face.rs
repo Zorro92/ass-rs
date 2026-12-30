@@ -193,6 +193,7 @@ mod tests {
     use super::super::test_font::{build, build_with_boxes, Name};
     use super::super::{ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace, TextPiece};
+    use crate::pipeline::font_set::FontSet;
     use rustybuzz::Direction;
 
     /// Family and PostScript names, which fontdb needs to load a face.
@@ -203,7 +204,7 @@ mod tests {
         let mut db = fontdb::Database::new();
         db.load_font_data(font);
         let id = db.faces().next().expect("face").id;
-        let loaded = LoadedFace::load(&db, id).expect("load");
+        let loaded = LoadedFace::load(&FontSet::new(db), id).expect("load");
         let face = SizedFace::new(&loaded, size.into(), ShapeStyle::default()).expect("size");
         let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
         let with = RunFeatures {

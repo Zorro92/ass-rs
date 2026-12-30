@@ -186,7 +186,7 @@ fn fallback_glyph_outlines_come_from_their_own_face() {
     let fonts = FontSet::system();
     let shaped = shape("a中", "Liberation Sans");
     let paths = GlyphRenderer::new()
-        .render_shaped_text(&shaped, fonts.database(), 0.0, TextLines::default())
+        .render_shaped_text(&shaped, &fonts, 0.0, TextLines::default())
         .expect("paths");
     assert_eq!(paths.len(), 2);
     let cjk = paths[1].bounds();
@@ -214,7 +214,7 @@ fn glyph_outlines_are_cached_per_size() {
     let mut height = |size| {
         let shaped = shape_text("H", "Liberation Sans", size, &fonts).expect("shape");
         renderer
-            .render_shaped_text(&shaped, fonts.database(), 0.0, TextLines::default())
+            .render_shaped_text(&shaped, &fonts, 0.0, TextLines::default())
             .expect("paths")[0]
             .bounds()
             .height()

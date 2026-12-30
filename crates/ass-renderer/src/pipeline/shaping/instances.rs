@@ -203,7 +203,7 @@ mod tests {
         let fonts = FontSet::new(database);
         let place = |family, weight| {
             let id = find_font(&fonts, family, weight, false).expect("font");
-            let face = LoadedFace::load(fonts.database(), id).expect("load");
+            let face = LoadedFace::load(&fonts, id).expect("load");
             let shaper = face.shaper().expect("shaper");
             let parsed = face.ttf().expect("parse");
             assert_eq!(

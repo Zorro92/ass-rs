@@ -16,9 +16,10 @@ use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char};
 use super::ink::ink_extents;
 use super::script_runs::{script_runs, script_runs_from};
+use super::shaped_texts::ShapeKey;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::vertical::is_vertical_family;
-use super::{GlyphSize, RunText, ShapeStyle, ShapedText, TextFlow};
+use super::{GlyphSize, RunText, ShapeStyle, ShapedText};
 
 /// Shape text into glyphs
 pub fn shape_text(
@@ -30,8 +31,8 @@ pub fn shape_text(
     shape_text_with_style(text, font_family, size, ShapeStyle::default(), fonts)
 }
 
-/// Shape text with style, caching the result per thread keyed by
-/// (fonts, text, font, size, style).
+/// Shape text with style, or take it from the texts that were shaped with
+/// `fonts` before.
 ///
 /// Avoids re-shaping the same run within a frame — the pipeline shapes for layout
 /// and the backend re-shapes for rasterization — and across frames for content
@@ -43,43 +44,16 @@ pub fn shape_text_cached<'t>(
     style: ShapeStyle,
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
-    #[cfg(not(feature = "nostd"))]
-    {
-        use ahash::AHashMap;
-        use std::cell::RefCell;
-        // (font set, text, what is around it, font family, font size bits, style)
-        type ShapeCacheKey = (u64, String, Option<TextFlow>, String, [u64; 2], ShapeStyle);
-        thread_local! {
-            static CACHE: RefCell<AHashMap<ShapeCacheKey, ShapedText>> = RefCell::new(AHashMap::new());
-        }
-        let (text, size) = (text.into(), size.into());
-        let key = (
-            fonts.id(),
-            text.text.to_string(),
-            text.flow.cloned(),
-            font_family.to_string(),
-            size.key(),
-            style,
-        );
-        if let Some(shaped) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
-            return Ok(shaped);
-        }
-        let shaped = shape_text_with_style(text, font_family, size, style, fonts)?;
-        CACHE.with(|c| {
-            let mut map = c.borrow_mut();
-            // Bound memory: drop the whole cache if it grows large (re-shaping a
-            // cold entry is cheap next to the hot-path savings).
-            if map.len() >= 8192 {
-                map.clear();
-            }
-            map.insert(key, shaped.clone());
-        });
-        Ok(shaped)
-    }
-    #[cfg(feature = "nostd")]
-    {
-        shape_text_with_style(text, font_family, size, style, fonts)
-    }
+    let (text, size) = (text.into(), size.into());
+    let key = ShapeKey {
+        text: text.text.to_string(),
+        flow: text.flow.cloned(),
+        family: font_family.to_string(),
+        size: size.key(),
+        style,
+    };
+    let shape = || shape_text_with_style(text, font_family, size, style, fonts);
+    fonts.shaped().get_or_shape(key, shape)
 }
 
 /// Shape text with style options.
@@ -102,11 +76,7 @@ pub fn shape_text_with_style<'t>(
     let size = size.into();
     let ShapeStyle { weight, italic, .. } = style;
     let is_apart = style.spaced && flow.is_none();
-    let font_database = fonts.database();
-    let primary = LoadedFace::load(
-        font_database,
-        find_font(fonts, font_family, weight, italic)?,
-    )?;
+    let primary = LoadedFace::load(fonts, find_font(fonts, font_family, weight, italic)?)?;
     let runs = {
         let face = primary.ttf()?;
         let charmap = Charmap::of(&face);
@@ -115,14 +85,14 @@ pub fn shape_text_with_style<'t>(
             is_apart,
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
-            |id, ch| LoadedFace::load(font_database, id).is_ok_and(|face| face.has(ch)),
+            |id, ch| LoadedFace::load(fonts, id).is_ok_and(|face| face.has(ch)),
             |ch| find_font_for_char(fonts, font_family, weight, italic, ch),
         )
     };
     let mut loaded = vec![primary];
     for run in &runs {
         if !loaded.iter().any(|face| face.id == run.face) {
-            loaded.push(LoadedFace::load(font_database, run.face)?);
+            loaded.push(LoadedFace::load(fonts, run.face)?);
         }
     }
     let faces = loaded
