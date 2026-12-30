@@ -94,6 +94,20 @@ pub(super) fn hvar(region: Region, changes: &[i16]) -> Table {
     (*b"HVAR", table)
 }
 
+/// A table with how much what each tag stands for changes where the changes
+/// apply. The tags have to be sorted.
+pub(super) fn mvar(region: Region, changes: &[([u8; 4], i16)]) -> Table {
+    let count = changes.len() as i16;
+    let mut table = words(&[1, 0, 0, 8, count, 12 + 8 * count]);
+    for (index, (tag, _)) in changes.iter().enumerate() {
+        table.extend(tag);
+        table.extend(words(&[0, index as i16]));
+    }
+    let changes: Vec<_> = changes.iter().map(|(_, change)| *change).collect();
+    table.extend(store(region, &changes));
+    (*b"MVAR", table)
+}
+
 /// Tables with the `heights` of the glyphs and how much higher each gets where
 /// the `changes` apply.
 pub(super) fn vertical(heights: &[i16], region: Region, changes: &[i16]) -> [Table; 3] {

@@ -82,7 +82,8 @@ impl<'a> SizedFace<'a> {
         style: ShapeStyle,
     ) -> Result<Self, RenderError> {
         let ttf = face.ttf()?;
-        let metrics = FontMetrics::from_face(&ttf);
+        let font = face.shaping_font(fonts)?;
+        let metrics = FontMetrics::of(&ttf, &font);
         let advances = HintedAdvances::of(&ttf, &metrics, size);
         let height = |units: f32| size.y(advances.height(units as i32));
         Ok(Self {
@@ -90,7 +91,7 @@ impl<'a> SizedFace<'a> {
             face,
             hinters: (!size.is_of_font()).then(|| fonts.hinters()),
             is_auto_hinted: is_hinted_by_code(&ttf) == Some(false),
-            font: face.shaping_font(fonts)?,
+            font,
             advances,
             size,
             synthetic: SyntheticStyle::missing(&ttf, style.weight, style.italic),

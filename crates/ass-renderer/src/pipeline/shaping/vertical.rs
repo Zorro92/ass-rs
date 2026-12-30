@@ -30,10 +30,9 @@ pub(super) fn turns(ch: char) -> bool {
 /// without vertical metrics), else the horizontal header's.
 pub(super) fn vertical_advance(face: &Face<'_>, font: &StyledFont, glyph: GlyphId) -> i32 {
     font.height(face, glyph).unwrap_or_else(|| {
-        match (face.typographic_ascender(), face.typographic_descender()) {
-            (Some(ascender), Some(descender)) => i32::from(ascender) - i32::from(descender),
-            _ => i32::from(face.ascender()) - i32::from(face.descender()),
-        }
+        let extent = font.typographic_extent(face);
+        let (up, down) = extent.unwrap_or_else(|| font.extent(face));
+        i32::from(up) - i32::from(down)
     })
 }
 
@@ -54,8 +53,8 @@ impl Turn {
         glyph: GlyphId,
         advances: HintedAdvances,
     ) -> Self {
-        let descender = face.typographic_descender().map_or(0, i32::from);
-        let descender = advances.height(descender);
+        let extent = font.typographic_extent(face);
+        let descender = advances.height(extent.map_or(0, |(_, down)| down.into()));
         let advance = vertical_advance(face, font, glyph);
         Self {
             right: advances.exact(advance) + descender,

@@ -23,7 +23,7 @@ pub(super) fn source_outline(
     let source = Source {
         face,
         font,
-        advances: HintedAdvances::of(face, &FontMetrics::from_face(face), glyph.size),
+        advances: HintedAdvances::of(face, &FontMetrics::of(face, font), glyph.size),
         synthetic: glyph.synthetic,
         lines,
     };
@@ -58,7 +58,8 @@ impl Source<'_> {
                 .unwrap_or_else(|| advances.exact(font.width(face, glyph))),
         };
         let steps = advances.height_steps();
-        self.lines.add_to(outline, face, length as f32, steps)
+        self.lines
+            .add_to(outline, (face, font), length as f32, steps)
     }
 
     fn glyph_path(&self, glyph: GlyphId, turn: Option<&Turn>) -> Option<Path> {

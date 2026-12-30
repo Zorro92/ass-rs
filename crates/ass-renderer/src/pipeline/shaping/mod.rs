@@ -15,6 +15,7 @@ mod face_runs;
 pub(crate) mod faces;
 pub(crate) mod fallback;
 pub(crate) mod font_file;
+mod font_measures;
 mod font_metrics;
 mod font_outline;
 mod font_queries;
