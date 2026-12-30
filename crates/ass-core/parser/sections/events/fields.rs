@@ -31,19 +31,24 @@ pub(super) struct MissingFields {
     pub(super) found: usize,
 }
 
-/// Read an event from its `data`, whose fields are named by `format`.
+/// Read an event from its `data`, whose fields are named by `format`. The text
+/// is always the rest of the line, so fields named after `Text` have no value.
+/// `Actor` is another word for `Name`.
 pub(super) fn read_event<'a>(
     event_type: EventType,
     data: &'a str,
     format: &[&str],
     span: Span,
 ) -> Result<Event<'a>, MissingFields> {
-    let has_field = |name: &str| format.iter().any(|field| field.eq_ignore_ascii_case(name));
-    let parts: Vec<&str> = if has_field("Text") {
-        data.splitn(format.len(), ',').collect()
-    } else {
-        data.splitn(10, ',').collect()
+    let place = |name: &str| {
+        format
+            .iter()
+            .position(|field| field.eq_ignore_ascii_case(name))
     };
+    let text = place("Text");
+    let format = text.map_or(format, |text| &format[..=text]);
+    let limit = text.map_or(10, |text| text + 1);
+    let parts: Vec<&str> = data.splitn(limit, ',').collect();
     if parts.len() < format.len() {
         return Err(MissingFields {
             expected: format.len(),
@@ -51,31 +56,23 @@ pub(super) fn read_event<'a>(
         });
     }
 
-    let raw_field = |name: &str| -> &'a str {
-        format
-            .iter()
-            .position(|field| field.eq_ignore_ascii_case(name))
-            .and_then(|idx| parts.get(idx))
-            .copied()
-            .unwrap_or_default()
-    };
-    let get_field = |name: &str| raw_field(name).trim();
-    let optional_field = |name: &str| has_field(name).then(|| get_field(name));
+    let raw_field = |name: &str| place(name).and_then(|place| parts.get(place).copied());
+    let get_field = |name: &str| raw_field(name).map_or("", str::trim);
 
     Ok(Event {
         event_type,
         layer: get_field("Layer"),
         start: get_field("Start"),
         end: get_field("End"),
-        style: raw_field("Style").trim_start(),
-        name: get_field("Name"),
+        style: raw_field("Style").map_or("", str::trim_start),
+        name: raw_field("Name").map_or_else(|| get_field("Actor"), str::trim),
         margin_l: get_field("MarginL"),
         margin_r: get_field("MarginR"),
         margin_v: get_field("MarginV"),
-        margin_t: optional_field("MarginT"),
-        margin_b: optional_field("MarginB"),
+        margin_t: raw_field("MarginT").map(str::trim),
+        margin_b: raw_field("MarginB").map(str::trim),
         effect: get_field("Effect"),
-        text: event_text(raw_field("Text")),
+        text: raw_field("Text").map_or("", event_text),
         span,
     })
 }

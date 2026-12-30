@@ -65,3 +65,22 @@ fn test_parse_event_line_with_commas_in_text() {
     let event = result.unwrap();
     assert_eq!(event.text, "Hello, world, with commas!");
 }
+
+#[test]
+fn text_takes_the_rest_of_the_line_wherever_its_format_has_it() {
+    let format = ["Start", "End", "Text", "Style"];
+    let parse = |line| EventsParser::parse_event_line(line, &format, 1);
+    let event = parse("Dialogue: 0:00:00.00,0:00:05.00,Hello, world,Sign").unwrap();
+    assert_eq!((event.text, event.style), ("Hello, world,Sign", ""));
+    let event = parse("Dialogue: 0:00:00.00,0:00:05.00,Hello").unwrap();
+    assert_eq!((event.start, event.text), ("0:00:00.00", "Hello"));
+    assert!(parse("Dialogue: 0:00:00.00,0:00:05.00").is_err());
+}
+
+#[test]
+fn an_actor_is_a_name() {
+    let format = ["Start", "End", "Actor", "Text"];
+    let line = "Dialogue: 0:00:00.00,0:00:05.00,Ann,Hello";
+    let event = EventsParser::parse_event_line(line, &format, 1).unwrap();
+    assert_eq!(event.name, "Ann");
+}
