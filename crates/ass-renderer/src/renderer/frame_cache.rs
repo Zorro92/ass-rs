@@ -3,10 +3,11 @@
 use core::hash::{BuildHasher, Hash, Hasher};
 
 use ahash::RandomState;
-use ass_core::parser::{Event, Script, Section};
+use ass_core::parser::{Event, Script};
 
 use super::{Frame, RenderContext};
 use crate::pipeline::is_animated;
+use crate::pipeline::script_res::hash_settings;
 use crate::utils::FrameTime;
 
 /// The last frame drawn, if the events on it stand still: the common case of
@@ -38,13 +39,7 @@ impl FrameCache {
         (context.storage_res_x(), context.storage_res_y()).hash(&mut hasher);
         context.pixel_aspect_ratio().to_bits().hash(&mut hasher);
         context.fonts().id().hash(&mut hasher);
-        for section in script.sections() {
-            match section {
-                Section::ScriptInfo(info) => info.hash(&mut hasher),
-                Section::Styles(styles) => styles.hash(&mut hasher),
-                Section::Events(_) | Section::Fonts(_) | Section::Graphics(_) => {}
-            }
-        }
+        hash_settings(script, &mut hasher);
         events.hash(&mut hasher);
         Some(hasher.finish())
     }

@@ -44,6 +44,14 @@ fn an_edited_style_or_header_is_redrawn() {
     assert_redrawn(SCRIPT, &SCRIPT.replace("PlayResY: 360", "PlayResY: 720"));
 }
 
+/// The text does not go back to where its style had it before.
+#[test]
+fn an_edited_place_of_a_style_counts() {
+    assert_redrawn(SCRIPT, &SCRIPT.replace(",2,2,5,10,", ",2,2,8,10,"));
+    let script = SCRIPT.replace(",2,2,5,10,", ",2,2,2,10,");
+    assert_redrawn(&script, &script.replace(",10,10,10,1", ",10,10,90,1"));
+}
+
 #[test]
 fn edited_event_fields_are_redrawn() {
     let script = SCRIPT.replace("Default,,0,0,0,,", "Default,,00,0,0,,");
@@ -101,4 +109,18 @@ fn an_unchanged_event_keeps_its_frame() {
     let mut renderer = new_renderer((640, 360));
     let first = render(&mut renderer, SCRIPT, 100);
     assert!(render(&mut renderer, SCRIPT, 200) == first);
+}
+
+/// The fields of a format line and the name of a section say how a script is
+/// read, as does a comment that some converters write.
+#[test]
+fn an_edited_format_or_section_is_redrawn() {
+    let swapped = "Name, MarginR, MarginL, MarginV, Effect, Text";
+    let script = SCRIPT.replace(
+        "PlayResX: 640\nPlayResY: 360",
+        "PlayResX: 320\nPlayResY: 180\nLayoutResX: 640\nLayoutResY: 360",
+    );
+    let edited = script.replace("Name, MarginL, MarginR, MarginV, Effect, Text", swapped);
+    assert_redrawn(&script, &edited);
+    assert_redrawn(SCRIPT, &SCRIPT.replace("[V4+ Styles]", "[V4 Styles] "));
 }

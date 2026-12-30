@@ -87,6 +87,7 @@ impl Pipeline for super::SoftwarePipeline {
         #[cfg(feature = "analysis-integration")] analysis: Option<&ScriptAnalysis>,
         #[cfg(not(feature = "analysis-integration"))] _analysis: Option<()>,
     ) -> Result<(), RenderError> {
+        self.stacking.set_script(script);
         // Clear and rebuild styles map
         self.styles_map.clear();
         self.default_style = None;
@@ -164,8 +165,7 @@ impl Pipeline for super::SoftwarePipeline {
         let mut sorted_events = events.to_vec();
         sorted_events.sort_by_key(|event| layer_of(event));
 
-        let play_res = (self.play_res_x, self.play_res_y);
-        self.stacking.set_sizes(context, play_res);
+        self.stacking.set_frame(context);
         let mut layouts = Vec::with_capacity(sorted_events.len());
         let mut stacked = Vec::new();
         for event in sorted_events {

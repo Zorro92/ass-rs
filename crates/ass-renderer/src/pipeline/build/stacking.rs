@@ -5,14 +5,14 @@ use alloc::vec::Vec;
 #[cfg(not(feature = "nostd"))]
 use std::vec::Vec;
 
+use core::hash::{BuildHasher, Hasher};
+
 use ahash::AHashMap;
-use ass_core::parser::Event;
+use ass_core::parser::{Event, Script};
 
 use crate::collision::{BoundingBox, CollisionResolver, PositionedEvent};
+use crate::pipeline::script_res::hash_settings;
 use crate::renderer::RenderContext;
-
-/// The frame and script sizes that places hold for.
-type Sizes = (u32, u32, u32, u32);
 
 /// Keeps events clear of each other, each in the same place for as long as
 /// it is shown.
@@ -21,15 +21,28 @@ pub(super) struct Stacking {
     resolver: CollisionResolver,
     /// The box of every event placed so far, by its key.
     places: AHashMap<u64, BoundingBox>,
-    sizes: Sizes,
+    /// The size of the frame and the settings of the script that the places hold
+    /// for.
+    scene: ((u32, u32), u64),
 }
 
 impl Stacking {
-    /// Forget every place when the frame or the script changes its size.
-    pub(super) fn set_sizes(&mut self, context: &RenderContext, play_res: (u32, u32)) {
-        let sizes = (context.width(), context.height(), play_res.0, play_res.1);
-        if self.sizes != sizes {
-            self.sizes = sizes;
+    /// Forget every place when the size of the frame changes.
+    pub(super) fn set_frame(&mut self, context: &RenderContext) {
+        self.set_scene(((context.width(), context.height()), self.scene.1));
+    }
+
+    /// Forget every place when `script` has other styles or another header than
+    /// the last one.
+    pub(super) fn set_script(&mut self, script: &Script) {
+        let mut hasher = self.places.hasher().build_hasher();
+        hash_settings(script, &mut hasher);
+        self.set_scene((self.scene.0, hasher.finish()));
+    }
+
+    fn set_scene(&mut self, scene: ((u32, u32), u64)) {
+        if self.scene != scene {
+            self.scene = scene;
             self.places.clear();
         }
     }

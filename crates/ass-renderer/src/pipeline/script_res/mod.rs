@@ -9,6 +9,8 @@
 //!   non-standard format lines and legacy FFmpeg conversions, which default
 //!   to "yes".
 
+use core::hash::{Hash, Hasher};
+
 use ass_core::parser::{Script, Section};
 
 mod header;
@@ -19,7 +21,7 @@ pub use header::is_ssa_script;
 mod tests;
 
 /// Resolution-related `[Script Info]` settings of a script.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ScriptResolution {
     /// `PlayResX`/`PlayResY` after libass's defaulting rules.
     pub play_res: (u32, u32),
@@ -57,6 +59,21 @@ impl ScriptResolution {
     #[must_use]
     pub fn layout_or(&self, storage: (u32, u32)) -> (u32, u32) {
         self.layout_res.unwrap_or(storage)
+    }
+}
+
+/// Hash all that `script` says besides its events, fonts and graphics: its
+/// header, its styles, and how these are read.
+pub(crate) fn hash_settings(script: &Script<'_>, hasher: &mut impl Hasher) {
+    ScriptResolution::from_script(script).hash(hasher);
+    is_ssa_script(script).hash(hasher);
+    script.styles_format().hash(hasher);
+    for section in script.sections() {
+        match section {
+            Section::ScriptInfo(info) => info.hash(hasher),
+            Section::Styles(styles) => styles.hash(hasher),
+            Section::Events(_) | Section::Fonts(_) | Section::Graphics(_) => {}
+        }
     }
 }
 
