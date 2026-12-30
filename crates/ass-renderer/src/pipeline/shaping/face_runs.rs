@@ -20,25 +20,33 @@ pub(super) struct FaceRun {
 /// characters, use it; invisible format characters stay with the face before
 /// them, or use the primary face when each character is a run of its own
 /// (`spaced`). Any other character uses `fallback`'s face, or the primary face
-/// (drawn as its missing-glyph box) when no font has it.
+/// (drawn as its missing-glyph box) when no font has it. The character `before`
+/// the text, if any, is the one that invisible characters at its start stay with.
 pub(super) fn face_runs(
     text: &str,
+    before: Option<char>,
     spaced: bool,
     primary: FontId,
     primary_has: impl Fn(char) -> bool,
     mut fallback: impl FnMut(char) -> Option<FontId>,
 ) -> Vec<FaceRun> {
-    let mut runs: Vec<FaceRun> = Vec::new();
-    for (start, ch) in text.char_indices() {
-        let end = start + ch.len_utf8();
-        let previous = runs.last().map(|run| run.face);
-        let face = if is_ignorable(ch) {
-            previous.filter(|_| !spaced).unwrap_or(primary)
-        } else if u32::from(ch) < 0x20 || primary_has(ch) {
+    let mut face_of = |ch: char| {
+        if u32::from(ch) < 0x20 || primary_has(ch) {
             primary
         } else {
             fallback(ch).unwrap_or(primary)
+        }
+    };
+    let mut previous = before.map_or(primary, &mut face_of);
+    let mut runs: Vec<FaceRun> = Vec::new();
+    for (start, ch) in text.char_indices() {
+        let end = start + ch.len_utf8();
+        let face = match is_ignorable(ch) {
+            true if spaced => primary,
+            true => previous,
+            false => face_of(ch),
         };
+        previous = face;
         match runs.last_mut() {
             Some(run) if run.face == face => run.range.end = end,
             _ => runs.push(FaceRun {
@@ -109,6 +117,7 @@ mod tests {
         let [primary, a] = ids();
         let found = face_runs(
             text,
+            None,
             spaced,
             primary,
             |ch| ch.is_ascii() || ch == '\u{200D}',
@@ -156,7 +165,7 @@ mod tests {
     #[test]
     fn control_characters_never_fall_back_but_spaces_do() {
         let [primary, a] = ids();
-        let runs = face_runs("\u{1} ", false, primary, |_| false, |_| Some(a));
+        let runs = face_runs("\u{1} ", None, false, primary, |_| false, |_| Some(a));
         let runs: Vec<_> = runs.into_iter().map(|run| (run.range, run.face)).collect();
         assert_eq!(runs, [(0..1, primary), (1..2, a)]);
     }

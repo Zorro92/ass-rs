@@ -21,6 +21,7 @@ use harfrust::Direction;
 use unicode_script::Script;
 
 use super::bidi::level_runs;
+use super::face_runs::is_ignorable;
 use super::script_runs::scripts_of;
 use crate::pipeline::TextPart;
 
@@ -44,6 +45,9 @@ pub(super) struct PieceFlow {
     level: u8,
     /// The characters right before and after.
     around: [String; 2],
+    /// The last visible character of the run before the piece if the piece
+    /// starts with an invisible one, which stays in the face of that.
+    follows: Option<char>,
 }
 
 impl TextFlow {
@@ -63,6 +67,10 @@ impl PieceFlow {
         } else {
             Direction::LeftToRight
         }
+    }
+
+    pub(super) fn follows(&self) -> Option<char> {
+        self.follows
     }
 
     /// The characters before and after the `part` of the piece's `text`.
@@ -120,16 +128,20 @@ impl EventText {
     ) -> impl Iterator<Item = (Range<usize>, TextFlow)> + '_ {
         self.levels.iter().filter_map(move |(run, level)| {
             let range = part.start.max(run.start)..part.end.min(run.end);
-            (!range.is_empty()).then(|| (range.clone(), self.flow(&range, *level)))
+            (!range.is_empty()).then(|| (range.clone(), self.flow(part.start, &range, *level)))
         })
     }
 
-    fn flow(&self, piece: &Range<usize>, level: u8) -> TextFlow {
+    /// The place of a `piece` of the run that starts at the byte `run`.
+    fn flow(&self, run: usize, piece: &Range<usize>, level: u8) -> TextFlow {
+        let is_apart = self.text[piece.clone()].starts_with(is_ignorable);
+        let run = self.text[run..piece.start].trim_end_matches(is_ignorable);
         let (before, after) = (&self.text[..piece.start], &self.text[piece.end..]);
         TextFlow {
             piece: Some(PieceFlow {
                 level,
                 around: [last_chars(before).into(), first_chars(after).into()],
+                follows: run.chars().next_back().filter(|_| is_apart),
             }),
             ..self.run(piece.start)
         }
@@ -189,8 +201,8 @@ impl<'a> From<&'a String> for RunText<'a> {
 mod tests {
     use unicode_script::Script;
 
-    use super::super::test_font::{build_with_forms, Name};
-    use super::super::{shape_text_with_style, ShapeStyle};
+    use super::super::test_font::{build, build_with_forms, Name};
+    use super::super::{shape_text_with_style, ShapeStyle, ShapedGlyph};
     use super::{EventText, RunText};
     use crate::pipeline::font_set::FontSet;
 
@@ -277,6 +289,39 @@ mod tests {
             assert_eq!(glyphs("ببب", 4..6, spaced), [2]);
             assert_eq!(glyphs("ب ب", 0..2, spaced), [1]);
         }
+    }
+
+    /// The marks after the letter are at the level of the paragraph, so they are a
+    /// piece of their own. They have no width, but lines under them depend on their
+    /// face.
+    #[test]
+    fn an_invisible_mark_stays_in_the_face_of_the_letter_before() {
+        let names = |name| -> [Name<'_>; 2] { [(1, 0, 1, name), (1, 0, 6, name)] };
+        let mut database = fontdb::Database::new();
+        for (letter, name) in [(0x61, b"Main".as_slice()), (0x62, b"Other")] {
+            let map = [(0x20, 1), (letter, 2)];
+            database.load_font_data(build(3, &[(3, 1, &map)], &names(name)));
+        }
+        let ids: Vec<_> = database.faces().map(|face| face.id).collect();
+        let fonts = FontSet::new(database);
+        let event = EventText::with_directions("\u{202B}b\u{202C}\u{202C}".into());
+        let faces = |part: core::ops::Range<usize>| -> Vec<_> {
+            let mut faces = Vec::new();
+            for (range, flow) in event.pieces(part) {
+                let run = RunText {
+                    flow: Some(&flow),
+                    ..event.text[range].into()
+                };
+                let shaped =
+                    shape_text_with_style(run, "Main", 40.0, ShapeStyle::default(), &fonts);
+                let glyphs = shaped.expect("shape").glyphs;
+                let face = |glyph: &ShapedGlyph| ids.iter().position(|id| *id == glyph.font_id);
+                faces.extend(glyphs.iter().map(face));
+            }
+            faces
+        };
+        assert_eq!(faces(0..10), [0, 1, 1, 1].map(Some));
+        assert_eq!(faces(4..10), [0, 0].map(Some));
     }
 
     /// The font has another form of its digit for Arabic text.

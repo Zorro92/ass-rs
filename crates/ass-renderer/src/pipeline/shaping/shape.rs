@@ -19,6 +19,7 @@ use super::script_runs::{script_runs, script_runs_from};
 use super::shaped_run::{FaceHeight, ShapedRun};
 use super::shaped_texts::ShapeKey;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
+use super::text_flow::PieceFlow;
 use super::vertical::is_vertical_family;
 use super::{GlyphSize, RunText, ShapeStyle, ShapedText, TextFlow};
 
@@ -105,6 +106,7 @@ pub(super) fn shape_run(
         };
         face_runs(
             text,
+            piece.and_then(PieceFlow::follows),
             is_apart,
             primary.id,
             |ch| charmap.glyph(&face, ch).is_some(),
