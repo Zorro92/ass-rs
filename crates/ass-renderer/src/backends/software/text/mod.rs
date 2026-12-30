@@ -33,7 +33,7 @@ pub(super) use passes::EventPasses;
 use placement::{Placement, RunGlyph};
 use run_masks::{RunCache, RunKey, RunMasks};
 use run_projection::RunProjection;
-use sweep::sweep_column;
+use sweep::{sweep_column, WHOLE_SWEEP};
 use window::Window;
 
 /// The masks kept between frames.
@@ -116,13 +116,17 @@ impl super::SoftwareBackend {
             let fill = |colour| coloured(mask, pixel, colour);
             let (sung, unsung) = match run.karaoke {
                 Some((f64::NEG_INFINITY, unsung)) => (None, Some(fill(unsung))),
-                Some((progress, unsung)) if progress.is_finite() => {
-                    let sung = to_64ths(sung_width.pixels * progress);
+                Some((progress, unsung)) => {
+                    let sung = if progress.is_finite() {
+                        to_64ths(sung_width.pixels * progress)
+                    } else {
+                        WHOLE_SWEEP
+                    };
                     let column = sweep_column(&glyphs, &projection, sung);
                     let sung = split_bitmap(fill(data.color), column).0;
                     (sung, split_bitmap(fill(unsung), column).1)
                 }
-                _ => (Some(fill(data.color)), None),
+                None => (Some(fill(data.color)), None),
             };
             let bitmaps = sung.into_iter().chain(unsung);
             passes.extend(data.fill_pass, self.clipped(bitmaps, &run));

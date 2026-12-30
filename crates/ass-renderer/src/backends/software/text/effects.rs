@@ -29,7 +29,8 @@ pub(super) struct RunEffects {
     pub(super) border: Option<(Colour, f64, f64)>,
     /// Shadow colour and offset.
     pub(super) shadow: Option<(Colour, f64, f64)>,
-    /// How much of the syllable is sung, and the colour of the rest.
+    /// How much of the syllable is sung, and the colour of the rest. Without a
+    /// sweep there is none once it is sung.
     pub(super) karaoke: Option<(f64, Colour)>,
     /// `\frx`, `\fry` and `\frz` in degrees.
     pub(super) rotation: [f64; 3],
@@ -100,9 +101,12 @@ impl RunEffects {
             }
             TextEffect::Karaoke {
                 progress,
+                style,
                 secondary,
-                ..
-            } => self.karaoke = Some((progress, secondary)),
+            } => {
+                let is_left = progress < f64::INFINITY || matches!(style, 1 | 3);
+                self.karaoke = is_left.then_some((progress, secondary));
+            }
             TextEffect::Rotation { x, y, z } => self.rotation = [x, y, z],
             TextEffect::Shear(shear) => self.shear = shear,
             TextEffect::Clip {

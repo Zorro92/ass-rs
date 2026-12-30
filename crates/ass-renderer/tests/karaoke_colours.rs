@@ -178,3 +178,19 @@ fn a_sweep_of_text_that_is_upside_down_runs_from_the_right() {
         assert!(sung.1 <= unsung.0, "{tags}: {sung:?} {unsung:?}");
     }
 }
+
+/// libass only sweeps 1 562 500 pixels to the right of the leftmost point of a
+/// syllable, and a point behind the camera is further to the left than that.
+#[test]
+fn a_swept_syllable_that_reaches_behind_the_camera_stays_unsung() {
+    let turned = |karaoke, origin| {
+        let text = format!(r"{{\{karaoke}10\org({origin},180)\fry60}}Text HiHi");
+        let frame = render(&text, 50);
+        [GREEN, RED].map(|channel| columns(&frame, channel).is_some())
+    };
+    assert_eq!(turned("K", 450), [true, false], "before the camera");
+    assert_eq!(turned("K", 600), [false, true]);
+    assert_eq!(turned("kf", 600), [false, true]);
+    assert_eq!(turned("k", 600), [true, false], "not swept");
+    assert_eq!(turned("ko", 600), [true, false], "not swept");
+}

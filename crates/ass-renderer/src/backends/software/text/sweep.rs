@@ -24,6 +24,10 @@ use super::placement::RunGlyph;
 use super::run_projection::RunProjection;
 use super::step_map::LEAST_DEPTH;
 
+/// How many pixels libass sweeps over once a run is sung. That is not enough
+/// where the perspective takes a part of it further away than this.
+pub(super) const WHOLE_SWEEP: f64 = 1_562_500.0;
+
 /// The column of the frame that the part of a run ends at that is as wide as
 /// `sung` square pixels, a whole number of 64ths. It starts at the leftmost
 /// point of the `glyphs`.
