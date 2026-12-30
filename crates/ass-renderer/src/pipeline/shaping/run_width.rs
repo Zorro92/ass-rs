@@ -15,6 +15,19 @@ impl ShapedText {
         self.width + spacing * clusters as f32
     }
 
+    /// The leftmost start and the rightmost end of a letter with `spacing`
+    /// after each, from the start of the run. For libass, a letter starts where
+    /// its first glyph is drawn: a mark in right-to-left text.
+    pub(crate) fn letter_span(&self, spacing: f32) -> Option<(f32, f32)> {
+        let letters = self.glyphs.chunk_by(|a, b| a.cluster == b.cluster);
+        let spans = letters.enumerate().map(|(index, letter)| {
+            let start = letter[0].x_position + spacing * index as f32;
+            let advance: f32 = letter.iter().map(|glyph| glyph.x_advance).sum();
+            (start, start + advance + spacing)
+        });
+        spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
     /// Let the last letter of `text`, which was shaped, take as much room as
     /// its outline covers if its advance and `spacing` are less, and move what
     /// follows along. Like libass, leave a letter alone that is part of a
@@ -79,6 +92,7 @@ impl ShapedText {
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_font::{build_with_boxes, Name};
     use crate::pipeline::font_set::FontSet;
     use crate::pipeline::shaping::shape_text;
 
@@ -95,6 +109,26 @@ mod tests {
         assert!((steps[2] - advance).abs() <= 2.0 / 64.0);
         assert!(steps.iter().all(|step| (step * 64.0).fract() == 0.0));
         assert_eq!(climb(10.0), steps);
+    }
+
+    /// The mark is centred on its letter, and its glyph comes first.
+    #[test]
+    fn a_letter_starts_at_its_first_glyph() {
+        let map = [(0x628, 1), (0x64E, 2), (0x41, 1)];
+        let boxes = [[0; 4], [0, 0, 200, 400], [0, 0, 100, 50]];
+        let names: [Name<'_>; 2] = [(1, 0, 1, b"Marks"), (1, 0, 6, b"Marks")];
+        let mut fonts = fontdb::Database::new();
+        fonts.load_font_data(build_with_boxes(3, &[(3, 1, &map)], &names, None, &boxes));
+        let fonts = FontSet::new(fonts);
+        let span = |text, spacing| {
+            let shaped = shape_text(text, "Marks", 256.0, &fonts).expect("shape");
+            shaped.letter_span(spacing)
+        };
+        assert_eq!(span("AA", 0.0), Some((0.0, 102.0)));
+        assert_eq!(span("AA", 7.0), Some((0.0, 116.0)));
+        assert_eq!(span("ببَ", 0.0), Some((12.796875, 102.0)));
+        assert_eq!(span("بَب", 0.0), Some((0.0, 114.796875)));
+        assert_eq!(span("", 0.0), None);
     }
 
     #[test]

@@ -85,4 +85,9 @@ impl<'a> RunFont<'a> {
     pub(super) fn width(&self, shaped: &ShapedText) -> f32 {
         shaped.spaced_width(self.spacing)
     }
+
+    /// The leftmost start and the rightmost end of a letter of `shaped`.
+    pub(super) fn letter_span(&self, shaped: &ShapedText) -> Option<(f32, f32)> {
+        shaped.letter_span(self.spacing)
+    }
 }
