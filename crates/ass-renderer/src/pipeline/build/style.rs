@@ -46,8 +46,19 @@ pub(super) struct OwnedStyle {
 }
 
 impl OwnedStyle {
-    /// Copy `style`, applying libass's rules for SSA styles when `ssa`.
-    pub(super) fn from_style(style: &Style, ssa: bool) -> Self {
+    /// Copy a `style` whose fields are named by `format`, applying libass's
+    /// rules for SSA styles when `ssa`. A style without a field for its scale is
+    /// drawn at 100 percent.
+    pub(super) fn from_style(style: &Style, format: Option<&[&str]>, ssa: bool) -> Self {
+        let scale = |name: &str, field: &str| {
+            let is_named = |format: &[&str]| format.iter().any(|f| f.eq_ignore_ascii_case(name));
+            let percent = if format.is_none_or(is_named) {
+                field
+            } else {
+                "100"
+            };
+            percent.to_string()
+        };
         let mut owned = Self {
             name: style.name.to_string(),
             fontname: style.fontname.to_string(),
@@ -60,8 +71,8 @@ impl OwnedStyle {
             italic: style.italic.to_string(),
             underline: style.underline.to_string(),
             strikeout: style.strikeout.to_string(),
-            scale_x: style.scale_x.to_string(),
-            scale_y: style.scale_y.to_string(),
+            scale_x: scale("ScaleX", style.scale_x),
+            scale_y: scale("ScaleY", style.scale_y),
             spacing: style.spacing.to_string(),
             angle: style.angle.to_string(),
             border_style: style.border_style.to_string(),

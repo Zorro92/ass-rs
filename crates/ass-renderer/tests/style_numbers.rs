@@ -162,3 +162,11 @@ fn a_border_style_can_be_hexadecimal() {
         assert_same(bordered(&odd), bordered(plain), three);
     }
 }
+
+/// `ScaleX` and `ScaleY` are 100 only in a style that has no such field.
+#[test]
+fn an_empty_scale_is_zero() {
+    for shape in [",100,0,0", "100,,0,0", " , ,0,0"] {
+        assert!(is_blank(&render(shaped(shape), "gText")), "{shape}");
+    }
+}

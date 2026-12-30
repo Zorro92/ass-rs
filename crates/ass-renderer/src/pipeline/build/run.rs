@@ -125,9 +125,10 @@ impl Pipeline for super::SoftwarePipeline {
                 }
                 ass_core::parser::Section::Styles(styles) => {
                     let ssa = crate::pipeline::script_res::is_ssa_script(script);
+                    let format = script.styles_format();
                     for style in styles {
                         let style_name = style.name.to_string();
-                        let owned_style = OwnedStyle::from_style(style, ssa);
+                        let owned_style = OwnedStyle::from_style(style, format, ssa);
 
                         if style_name == "Default" || style_name == "*Default" {
                             self.default_style = Some(owned_style.clone());

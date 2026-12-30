@@ -20,11 +20,7 @@ impl OwnedStyle {
 
     /// `ScaleX` and `ScaleY` in percent.
     pub(super) fn scale(&self) -> (f64, f64) {
-        let percent = |field: &str| match field.trim() {
-            "" => 100.0,
-            field => not_below_zero(field),
-        };
-        (percent(&self.scale_x), percent(&self.scale_y))
+        (not_below_zero(&self.scale_x), not_below_zero(&self.scale_y))
     }
 
     pub(super) fn letter_spacing(&self) -> f64 {
