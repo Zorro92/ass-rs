@@ -1,12 +1,27 @@
 # Using ass-rs in Bale instead of libass
 
-For the fork's `main` at `79393b7` (2026-12-31), compared with libass 0.17.5 and
-read against `native/bale-gpu/src/ass.rs` and `subs/overlay.rs`. It has the cache
-limits and no longer needs the unmaintained `ttf-parser`.
+For the fork's `main` at `52a4363` (2026-12-31), compared with libass 0.17.5 and
+read against `native/bale-gpu/src/ass.rs` and `subs/overlay.rs`.
+
+**New since `79393b7`.** No interface that Bale uses has changed.
+
+- While nothing on the picture changes, `render_frame_bitmaps` returns the last
+  bitmaps again without drawing, with the same `Arc`s.
+- Contexts can share fonts (see "Fonts on Windows").
+- Blurs, borders, clips, tags and parsing are faster. On a desktop PC a frame now
+  takes 0.02 to 1.5 times as long as with libass, before 1.2 to 3.2 times. The
+  heaviest real script went from 7.1 to 3.0 ms a frame (libass 2.1 ms), and its
+  first frame from 14.8 to 10.2 ms (libass 7.9 ms). Parsing a script of 3.4 MB
+  went from 12.7 to 5.2 ms.
+- With the features Bale uses, `rayon`, `crossbeam-epoch` and `serde_json` are not
+  in the dependency tree of `ass-renderer` any more.
+- `Script::revision()` tells whether a script has changed.
 
 **State.** 519 of the 521 frames of the main comparison set are byte for byte
-those of libass. So far this was only run on Linux. `cargo check` passes for
-`x86_64-pc-windows-msvc`; nothing has run on Windows, the console or in Bale.
+those of libass, on Linux. On the Xbox Bale drew 72 pictures with `79393b7`: 69 are
+those of libass, the other 3 use font names that ass-rs finds and libass on Windows
+doesn't. `52a4363` has not run on Windows or the console yet; `bale-gpu` with
+`debug-probes` passes `cargo check` for `x86_64-pc-windows-msvc` with it.
 
 ## What replaces what
 
@@ -34,12 +49,13 @@ There is also `RenderBitmap::Rgba` (premultiplied), so handle both.
   clips to the video, so this is the same: render at the size of the video's
   rectangle and add its left and top edge when drawing the masks.
 - **"Nothing changed".** `render_frame_bitmaps` doesn't report it. Keep the last
-  list and compare place, colour and `Arc::ptr_eq` of the masks. Cached masks
+  list and compare place, colour and `Arc::ptr_eq` of the masks. For a subtitle
+  that stands still they are always the same ones. Cached masks
   are shared between frames, so the same comparison can keep an atlas entry.
 - **Live captions.** Events can't be added to a parsed script, moved or pruned.
   Keep the header and the events as text and parse again after a change. Adding a
-  caption, parsing everything and drawing takes 0.3 ms with 100 captions, 0.8 ms
-  with 1,000, 2.2 ms with 3,000 and 6.5 ms with 10,000 (median on a desktop PC;
+  caption, parsing everything and drawing takes 0.3 ms with 100 captions, 0.4 ms
+  with 1,000, 0.9 ms with 3,000 and 2.4 ms with 10,000 (median on a desktop PC;
   not measured on the console). Drop captions that are over to keep it short.
 - **Scripts without a styles section.** `ass_read_memory` rejects these files.
   ass-rs shows them in the default style, as libass does after
@@ -70,7 +86,7 @@ a new renderer from 30 to 4 ms, and with three given fonts and a Japanese fallba
 from 70 to 14 ms (measured by Bale at `79393b7`).
 
 What is left is that every context from `with_font_database` reads the names of all
-fonts again for its first text. On the branch `perf/first-frame`, not in `main` yet:
+fonts again for its first text. `main` has these since `2b4c0fd`:
 
 - `RenderContext::with_fonts_of(&kept, width, height)` makes a context of any size
   that shares the names, the font files and the hinting of `kept`. A clone shares
@@ -88,10 +104,8 @@ On a desktop PC with 533 fonts, mapped, the first frame of a further renderer ta
 
 - The renderer needs Rust 1.85. It builds no C code.
 - For a check of advisories: `ttf-parser` (RUSTSEC-2026-0192) is not in the
-  dependency tree any more. `crossbeam-epoch` (from
-  `rayon`) and `serde_json` have to be at least 0.9.20 and 1.0.157 in Bale's lock
-  file, which `cargo update -p` can choose.
-- `x86-64-v3` makes large blurs faster, if the console build can use it.
+  dependency tree any more.
+- Building for `x86-64-v3` saves only 5 to 10 % of the time.
 - Without limits the caches can add up to about 640 MiB. Set them as for libass:
 
   ```rust
