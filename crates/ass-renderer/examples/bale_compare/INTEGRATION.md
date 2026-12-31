@@ -1,7 +1,8 @@
 # Using ass-rs in Bale instead of libass
 
-For the fork's `main` at `b6a3959` (2026-12-30), compared with libass 0.17.5 and
-read against `native/bale-gpu/src/ass.rs` and `subs/overlay.rs`.
+For the fork's `main` at `b572e8c` (2026-12-30), compared with libass 0.17.5 and
+read against `native/bale-gpu/src/ass.rs` and `subs/overlay.rs`. The cache limits
+are on the branch `feat/cache-limits` (`1676b04`, three commits on top of it).
 
 **State.** 519 of the 521 frames of the main comparison set are byte for byte
 those of libass. So far this was only run on Linux. `cargo check` passes for
@@ -16,6 +17,7 @@ those of libass. So far this was only run on Linux. `cargo check` passes for
 | `ass_set_storage_size` | `RenderContext::set_storage_resolution`. Always set it: blur, `\frx`/`\fry` and the pixel aspect depend on it. |
 | `ass_add_font` | `RenderContext::add_fonts` |
 | `ass_set_fonts`, DirectWrite | `RenderContext::set_platform_fonts`, see below |
+| `ass_set_cache_limits` | `Renderer::set_cache_limits`, see below |
 | `ass_render_frame` | `Renderer::render_frame_bitmaps(&script, Duration)` |
 | `ASS_Image` | `RenderBitmap::Coverage`: 8-bit mask, place, one colour |
 
@@ -35,8 +37,10 @@ There is also `RenderBitmap::Rgba` (premultiplied), so handle both.
   list and compare place, colour and `Arc::ptr_eq` of the masks. Cached masks
   are shared between frames, so the same comparison can keep an atlas entry.
 - **Live captions.** Events can't be added to a parsed script, moved or pruned.
-  Keep the header and the events as text and parse again after a change. How
-  long that takes with many captions was not measured.
+  Keep the header and the events as text and parse again after a change. Adding a
+  caption, parsing everything and drawing takes 0.3 ms with 100 captions, 0.8 ms
+  with 1,000, 2.2 ms with 3,000 and 6.5 ms with 10,000 (median on a desktop PC;
+  not measured on the console). Drop captions that are over to keep it short.
 - **Scripts without a styles section.** `ass_read_memory` rejects these files.
   ass-rs shows them in the default style, as libass does after
   `ass_process_codec_private`. Check for `Section::Styles` to keep rejecting them.
@@ -62,9 +66,31 @@ process. Whether the console lets an app read those font files was not checked.
 
 - The renderer needs Rust 1.85. It builds no C code.
 - `x86-64-v3` makes large blurs faster, if the console build can use it.
-- The caches have fixed limits that add up to about 600 MiB at worst (Bale gives libass
-  64 MiB for bitmaps). They can't be set from outside yet. Measure this first on
-  the console.
+- Without limits the caches can add up to about 640 MiB. Set them as for libass:
+
+  ```rust
+  renderer.set_cache_limits(CacheLimits { masks: 64 << 20, fonts: 48 << 20 });
+  let taken = renderer.cache_usage(); // .masks, .fonts, .total()
+  ```
+
+  As in libass they are checked between frames, so what one frame needs is kept
+  even if it is more. The drawn frames don't depend on them.
+
+Seven scripts drawn at 3840x2160 as bitmaps (desktop PC, whole process):
+
+| Script | Peak without limits | Peak with 64 + 48 MiB | Extra work |
+|---|---|---|---|
+| k1 | 64 MiB | 65 MiB | 3 % |
+| k2 | 97 MiB | 77 MiB | 0.7 % |
+| k3 (one frame alone returns 88 MiB of masks) | 219 MiB | 192 MiB | 1.9 % |
+| k4 | 78 MiB | 62 MiB | below 1 % |
+| k9 | 82 MiB | 66 MiB | none |
+| k12 | 132 MiB | 69 MiB | none |
+| embedded fonts | 45 MiB | 45 MiB | none |
+
+With 32 + 32 MiB the extra work was 17 % for k1 and at most 2.4 % for the others.
+"Extra work" is the number of instructions. k2 and k3 were drawn for their first
+200 and 140 frames only, the others whole.
 
 ## Suggested first step
 
