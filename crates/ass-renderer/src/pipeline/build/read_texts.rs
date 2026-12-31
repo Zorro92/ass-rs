@@ -120,3 +120,57 @@ fn size(text: &str, segments: &[TextSegment]) -> usize {
     let read = size_of::<(String, ReadText)>() + size_of_val(segments);
     read + 2 * text.len() + tags.sum::<usize>()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{segment_text_with_tags, Arc, OwnedStyle, ReadTexts, TagContext};
+
+    fn store(texts: &mut ReadTexts, text: &str, style: &Arc<OwnedStyle>, banner: bool) {
+        let segments = segment_text_with_tags(text, &TagContext::default(), banner);
+        texts.store(text, style, banner, &segments);
+    }
+
+    #[test]
+    fn a_text_is_kept_for_its_style_and_effect() {
+        let styles = [(); 2].map(|()| Arc::new(OwnedStyle::built_in()));
+        let mut texts = ReadTexts::default();
+        store(&mut texts, r"{\i1}one{\b1}two", &styles[0], false);
+        let mut read = |text, style, banner| {
+            let segments = texts.get(text, &styles[style], banner)?;
+            Some(segments.len())
+        };
+        assert_eq!(read(r"{\i1}one{\b1}two", 0, false), Some(2));
+        assert_eq!(read(r"{\i1}one{\b1}two", 1, false), None);
+        assert_eq!(read(r"{\i1}one{\b1}two", 0, true), None);
+        assert_eq!(read(r"{\i1}one", 0, false), None);
+    }
+
+    #[test]
+    fn a_text_that_changes_with_the_time_is_not_kept() {
+        let style = Arc::new(OwnedStyle::built_in());
+        let mut texts = ReadTexts::default();
+        store(&mut texts, r"one{\t(\fs20)}two{\fs30}", &style, false);
+        assert_eq!(texts.kept_bytes().all, 0);
+        store(
+            &mut texts,
+            r"{\fad(9,9)\move(1,2,3,4)\k5}one",
+            &style,
+            false,
+        );
+        assert!(texts.kept_bytes().all > 0);
+        texts.clear();
+        assert_eq!(texts.kept_bytes().all, 0);
+    }
+
+    #[test]
+    fn what_is_kept_takes_no_more_than_its_limit() {
+        let style = Arc::new(OwnedStyle::built_in());
+        let mut texts = ReadTexts::default();
+        for number in 0..200 {
+            let text = [number.to_string(), "long ".repeat(20_000)].concat();
+            store(&mut texts, &text, &style, false);
+            let kept = texts.kept_bytes().all;
+            assert!((100_000..=super::MAX_BYTES).contains(&kept), "{kept}");
+        }
+    }
+}
