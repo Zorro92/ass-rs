@@ -2,8 +2,11 @@
 //!
 //! The values used last are kept in two halves. When the newer half is full it
 //! becomes the older one, and what was not used since the last time is dropped.
-//! So a scene that changes in every frame never loses the masks that it still
-//! draws all at once.
+//!
+//! That only happens when the owner of a cache trims it. As in libass, those of
+//! masks are trimmed between frames. A frame that needs more than the limit
+//! would otherwise lose the masks that it is yet to draw, which are the ones
+//! that the last frame drew, and make all of them again every time.
 
 use std::borrow::Borrow;
 use std::hash::Hash;
@@ -16,7 +19,8 @@ use crate::cache::KeptBytes;
 /// A value and the bytes it takes.
 type Entry<V> = (Arc<V>, usize);
 
-/// The values used last, each found by its key.
+/// The values used last, each found by its key. Whoever adds some has to
+/// [`trim`](Self::trim) it now and then.
 pub(crate) struct LimitedCache<K, V> {
     newer: AHashMap<K, Entry<V>>,
     older: AHashMap<K, Entry<V>>,
@@ -24,7 +28,7 @@ pub(crate) struct LimitedCache<K, V> {
     bytes: usize,
     /// The bytes that the older half takes.
     older_bytes: usize,
-    /// The bytes that each half may take.
+    /// The bytes that each half may take once it is trimmed.
     half: usize,
 }
 
@@ -45,6 +49,15 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
         KeptBytes {
             all: self.bytes + self.older_bytes,
             used: self.bytes,
+        }
+    }
+
+    /// Drop the values that were not used lately if all of them take more than
+    /// the limit. Without any use since the last time, there is nothing to tell
+    /// them from the others, and all of them stay.
+    pub(crate) fn trim(&mut self) {
+        if self.bytes > 0 && self.kept_bytes().is_beyond(self.half * 2) {
+            self.drop_unused();
         }
     }
 
@@ -76,9 +89,6 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
 
     /// Keep `value`, of `size` bytes, for `key`.
     pub(crate) fn store(&mut self, key: K, value: Arc<V>, size: usize) {
-        if self.bytes.saturating_add(size) > self.half {
-            self.drop_unused();
-        }
         self.bytes += size;
         if let Some((_, replaced)) = self.newer.insert(key, (value, size)) {
             self.bytes -= replaced;
@@ -97,29 +107,56 @@ mod tests {
     }
 
     #[test]
-    fn the_masks_used_last_are_kept() {
+    fn the_values_used_last_are_kept() {
         let mut cache = LimitedCache::new(20);
-        for key in 0..4 {
+        for key in 0..3 {
             cache.store(key, Arc::new(key), 4);
+            cache.trim();
         }
-        assert_eq!(kept(&cache), [0, 1, 2, 3]);
+        assert_eq!(kept(&cache), [0, 1, 2]);
         assert_eq!(cache.get(&0).as_deref(), Some(&0));
-        cache.store(4, Arc::new(4), 4);
-        assert_eq!(kept(&cache), [0, 2, 3, 4]);
+        for key in 3..5 {
+            cache.store(key, Arc::new(key), 4);
+            cache.trim();
+        }
+        assert_eq!(kept(&cache), [0, 3, 4]);
         assert!(cache.get(&1).is_none());
     }
 
     #[test]
-    fn the_cache_stays_within_its_memory_limit() {
+    fn a_trimmed_cache_is_within_its_limit_or_keeps_only_what_was_used() {
         let mut cache = LimitedCache::new(100);
         for round in 0..50_u8 {
             cache.store(round % 10, Arc::new(round), usize::from(round % 7) * 8);
+            cache.get(&(round % 3));
+            cache.trim();
             let halves = [&cache.newer, &cache.older];
             let sizes = halves.map(|half| half.values().map(|(_, size)| size).sum::<usize>());
             assert_eq!(sizes, [cache.bytes, cache.older_bytes]);
-            assert!(sizes.iter().all(|size| *size <= 50));
-            cache.get(&(round % 3));
+            assert!(sizes[0] == 0 || !cache.kept_bytes().is_beyond(100));
         }
+    }
+
+    /// All of them are drawn again in the next frame.
+    #[test]
+    fn a_frame_beyond_the_limit_keeps_what_it_uses() {
+        let mut cache = LimitedCache::new(20);
+        for _ in 0..3 {
+            cache.trim();
+            for key in 0..8 {
+                if cache.get(&key).is_none() {
+                    cache.store(key, Arc::new(key), 6);
+                }
+            }
+            assert_eq!(cache.kept_bytes(), KeptBytes { all: 48, used: 48 });
+        }
+        for _ in 0..2 {
+            cache.trim();
+            assert_eq!(cache.kept_bytes(), KeptBytes { all: 48, used: 0 });
+        }
+        assert!(cache.get(&5).is_some());
+        cache.trim();
+        assert_eq!(kept(&cache), [5]);
     }
 
     #[test]
@@ -138,20 +175,10 @@ mod tests {
     }
 
     #[test]
-    fn a_mask_stored_again_replaces_the_first() {
+    fn a_value_stored_again_replaces_the_first() {
         let mut cache = LimitedCache::new(20);
         cache.store(1, Arc::new(5), 6);
         cache.store(1, Arc::new(6), 3);
         assert_eq!((cache.get(&1).as_deref(), cache.bytes), (Some(&6), 3));
-    }
-
-    #[test]
-    fn a_mask_beyond_the_limit_is_kept_alone() {
-        let mut cache = LimitedCache::new(20);
-        cache.store(1, Arc::new(1), 50);
-        assert!(cache.get(&1).is_some());
-        cache.store(2, Arc::new(2), 1);
-        cache.store(3, Arc::new(3), 10);
-        assert_eq!(kept(&cache), [2, 3]);
     }
 }

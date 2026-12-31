@@ -3,8 +3,10 @@
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
+use ass_renderer::backends::coverage::RenderBitmap;
 use ass_renderer::cache::CacheLimits;
 use ass_renderer::{BackendType, RenderContext, Renderer};
+use std::sync::Arc;
 
 const HEADER: &str = "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,5,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
 
@@ -74,4 +76,35 @@ fn a_new_limit_counts_at_once() {
     renderer.set_cache_limits(CacheLimits { masks: 0, fonts: 0 });
     assert_eq!(renderer.cache_usage().total(), 0);
     assert!(draw(&mut renderer, 500) == before);
+}
+
+/// Every frame of the fade needs the same masks, more than a cache may keep.
+#[test]
+fn masks_beyond_the_limits_are_not_made_again() {
+    let event = r"Dialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{\an7\pos(0,0)\fad(9000,0)\p1}m 0 0 l 640 0 640 360 0 360";
+    let source = [HEADER, event].concat();
+    let script = Script::parse(&source).expect("parse");
+    let context = RenderContext::new(6400, 6400);
+    let mut renderer = Renderer::new(BackendType::Software, context).expect("renderer");
+    renderer.set_cache_limits(CacheLimits {
+        masks: 1000,
+        fonts: 1000,
+    });
+    let masks = [100, 200, 300].map(|time| {
+        let bitmaps = renderer.render_frame_bitmaps(&script, time);
+        let bitmaps = bitmaps.expect("bitmaps").into_iter();
+        bitmaps.map(mask).collect::<Vec<_>>()
+    });
+    assert!(renderer.cache_usage().masks > 72 << 20);
+    for others in &masks[1..] {
+        let is_same = |(a, b): (&Arc<Vec<u8>>, &Arc<Vec<u8>>)| Arc::ptr_eq(a, b);
+        assert!(!others.is_empty() && others.iter().zip(&masks[0]).all(is_same));
+    }
+}
+
+fn mask(bitmap: RenderBitmap) -> Arc<Vec<u8>> {
+    match bitmap {
+        RenderBitmap::Coverage { coverage, .. } => coverage,
+        RenderBitmap::Rgba { pixels, .. } => pixels,
+    }
 }

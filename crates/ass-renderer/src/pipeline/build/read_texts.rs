@@ -72,6 +72,11 @@ impl ReadTexts {
         self.0.kept_bytes()
     }
 
+    /// Drop texts if they take more than their limit, as is due between frames.
+    pub(super) fn trim(&mut self) {
+        self.0.trim();
+    }
+
     /// Drop the texts that were not used since the last time.
     pub(super) fn drop_unused(&mut self) {
         self.0.drop_unused();
@@ -169,6 +174,7 @@ mod tests {
         for number in 0..200 {
             let text = [number.to_string(), "long ".repeat(20_000)].concat();
             store(&mut texts, &text, &style, false);
+            texts.trim();
             let kept = texts.kept_bytes().all;
             assert!((100_000..=super::MAX_BYTES).contains(&kept), "{kept}");
         }

@@ -125,6 +125,7 @@ impl RenderCache {
         let size = size_of::<String>() + commands.len() + points;
         let kept = Arc::new(outline.clone());
         self.drawing_cache.store(commands.to_owned(), kept, size);
+        self.drawing_cache.trim();
         outline
     }
 

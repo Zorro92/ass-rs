@@ -46,7 +46,9 @@ impl ShapedTexts {
         }
         let shaped = Arc::new(shape()?);
         let size = size(&key, &shaped);
-        texts().store(key.into(), shaped.clone(), size);
+        let mut texts = texts();
+        texts.store(key.into(), shaped.clone(), size);
+        texts.trim();
         Ok(shaped)
     }
 }

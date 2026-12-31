@@ -55,6 +55,13 @@ impl TextMasks {
         masks + self.blurs.kept_bytes()
     }
 
+    /// Drop masks if they take more than their limit, as is due between frames.
+    pub(super) fn trim(&mut self) {
+        self.glyphs.trim();
+        self.runs.trim();
+        self.clips.trim();
+    }
+
     /// Drop the masks that were not used since the last time.
     pub(super) fn drop_unused(&mut self) {
         self.glyphs.drop_unused();

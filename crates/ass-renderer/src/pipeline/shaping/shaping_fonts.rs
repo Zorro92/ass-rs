@@ -52,6 +52,7 @@ impl ShapingFonts {
         let font = Arc::new(StyledFont::new(font, index));
         let size = data.as_ref().as_ref().len();
         fonts.store(id, Arc::clone(&font), size);
+        fonts.trim();
         Some(font)
     }
 }

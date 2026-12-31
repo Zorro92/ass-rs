@@ -112,6 +112,7 @@ impl Pipeline for super::SoftwarePipeline {
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
         self.fonts = context.fonts().clone();
+        self.texts.trim();
 
         // Lay out in script order, which decides what fonts are added for text
         // that others lack. Draw by layer, and in script order within a layer,
