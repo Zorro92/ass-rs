@@ -1,6 +1,6 @@
 # Using ass-rs in Bale instead of libass
 
-For the fork's `main` at `2ae7810` (2026-12-31), compared with libass 0.17.5 and
+For the fork's `main` at `79393b7` (2026-12-31), compared with libass 0.17.5 and
 read against `native/bale-gpu/src/ass.rs` and `subs/overlay.rs`. It has the cache
 limits and no longer needs the unmaintained `ttf-parser`.
 
@@ -61,6 +61,12 @@ Implement `PlatformFonts` with DirectWrite:
 
 `RenderContext::new` lists the installed fonts through `fontdb`, once per
 process. Whether the console lets an app read those font files was not checked.
+
+Keep one `RenderContext` for the process and `clone()` it for each new renderer:
+clones share the font files that were read, their hinting and what was found for a
+name. A context from `RenderContext::new` reads the files again. On a desktop PC the
+first frame of a further renderer takes 0.16 ms instead of 3.6 ms with a Japanese
+font of 19.5 MB. Fonts that come with the script are not faster this way.
 
 ## Build and memory
 
