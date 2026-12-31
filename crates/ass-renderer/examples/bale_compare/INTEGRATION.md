@@ -1,9 +1,8 @@
 # Using ass-rs in Bale instead of libass
 
-For the fork's `main` at `a89bf76` (2026-12-30), compared with libass 0.17.5 and
+For the fork's `main` at `2ae7810` (2026-12-31), compared with libass 0.17.5 and
 read against `native/bale-gpu/src/ass.rs` and `subs/overlay.rs`. It has the cache
-limits. The branch `refactor/no-ttf-parser` (`58d4dfe`) is the same without the
-unmaintained `ttf-parser`.
+limits and no longer needs the unmaintained `ttf-parser`.
 
 **State.** 519 of the 521 frames of the main comparison set are byte for byte
 those of libass. So far this was only run on Linux. `cargo check` passes for
@@ -66,8 +65,8 @@ process. Whether the console lets an app read those font files was not checked.
 ## Build and memory
 
 - The renderer needs Rust 1.85. It builds no C code.
-- For a check of advisories: from `refactor/no-ttf-parser` on, `ttf-parser`
-  (RUSTSEC-2026-0192) is not in the dependency tree. `crossbeam-epoch` (from
+- For a check of advisories: `ttf-parser` (RUSTSEC-2026-0192) is not in the
+  dependency tree any more. `crossbeam-epoch` (from
   `rayon`) and `serde_json` have to be at least 0.9.20 and 1.0.157 in Bale's lock
   file, which `cargo update -p` can choose.
 - `x86-64-v3` makes large blurs faster, if the console build can use it.
