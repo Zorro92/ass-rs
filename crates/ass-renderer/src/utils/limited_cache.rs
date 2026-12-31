@@ -34,6 +34,11 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
         }
     }
 
+    /// Drop all values.
+    pub(crate) fn clear(&mut self) {
+        *self = Self::new(self.half * 2);
+    }
+
     /// The value for `key`, if it is still kept.
     pub(crate) fn get(&mut self, key: &K) -> Option<Arc<V>> {
         if let Some((value, _)) = self.newer.get(key) {

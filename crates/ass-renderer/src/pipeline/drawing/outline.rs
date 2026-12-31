@@ -25,6 +25,12 @@ pub struct DrawingOutline {
 }
 
 impl DrawingOutline {
+    /// The memory that the outline takes, in bytes.
+    pub(crate) fn size(&self) -> usize {
+        let points = |outline: &Arc<SourceOutline>| outline.whole().size();
+        size_of::<Self>() + self.outline.as_ref().map_or(0, points)
+    }
+
     /// Read a drawing's `commands`. Whatever libass cannot read is left out.
     /// `None` when a point is too far away: the drawing then takes up no room.
     #[must_use]

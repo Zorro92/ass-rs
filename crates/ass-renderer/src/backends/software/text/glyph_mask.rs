@@ -63,9 +63,8 @@ impl Outlines {
         let key = (outline.id(), steps);
         let sides = kept.borders.get(&key).unwrap_or_else(|| {
             let sides = Arc::new(border_outlines(outline.whole(), steps.0, steps.1));
-            let points = sides.iter().flatten().map(|side| side.points().len());
-            let points = points.sum::<usize>();
-            let size = size_of_val(&key) + size_of_val(&*sides) + points * POINT_BYTES;
+            let points = sides.iter().flatten().map(WholePath::size);
+            let size = size_of_val(&key) + size_of_val(&*sides) + points.sum::<usize>();
             kept.borders.store(key, Arc::clone(&sides), size);
             sides
         });
@@ -85,9 +84,6 @@ impl Outlines {
         Extent::of(self.paths())
     }
 }
-
-/// The bytes that a point of a path takes at most, with its verb.
-const POINT_BYTES: usize = 9;
 
 /// Everything a mask depends on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

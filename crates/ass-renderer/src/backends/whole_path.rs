@@ -109,6 +109,11 @@ impl WholePath {
         self.points.is_empty()
     }
 
+    /// The memory that the points and their verbs take, in bytes.
+    pub(crate) fn size(&self) -> usize {
+        size_of_val(self.points.as_slice()) + size_of_val(self.verbs.as_slice())
+    }
+
     /// All points, also the ones that curves only bend towards.
     pub(crate) fn points(&self) -> &[Place] {
         &self.points
