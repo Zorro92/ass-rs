@@ -1,8 +1,8 @@
 //! Glyphs as libass keeps them, before anything scales or turns them
 //! (`ass_get_glyph_outline`).
 
+use read_fonts::types::GlyphId;
 use tiny_skia::Path;
-use ttf_parser::{Face, GlyphId};
 
 use super::font_outline::length;
 use super::glyph_outline::GlyphOutline;
@@ -12,28 +12,23 @@ use super::vertical::Turn;
 use super::{FontMetrics, ShapedGlyph, SyntheticStyle, TextLines};
 use crate::pipeline::outline::SourceOutline;
 
-/// The outline of `glyph` of `face`, which is `font`, with the `lines` along it,
-/// or `None` when nothing is drawn for it.
+/// The outline of `glyph` of `font` with the `lines` along it, or `None` when nothing is drawn for it.
 pub(super) fn source_outline(
     glyph: &ShapedGlyph,
-    face: &Face<'_>,
     font: &StyledFont,
     lines: TextLines,
 ) -> Option<SourceOutline> {
     let source = Source {
-        face,
         font,
-        advances: HintedAdvances::of(face, &FontMetrics::of(face, font), glyph.size),
+        advances: HintedAdvances::of(font, &FontMetrics::of(font), glyph.size),
         synthetic: glyph.synthetic,
         lines,
     };
-    SourceOutline::new(&source.outline(GlyphId(glyph.glyph_id as u16), glyph.turned)?)
+    SourceOutline::new(&source.outline(GlyphId::new(glyph.glyph_id), glyph.turned)?)
 }
 
 /// What the outlines of a text are made of.
 pub(super) struct Source<'a> {
-    pub(super) face: &'a Face<'a>,
-    /// The same as `face`.
     pub(super) font: &'a StyledFont,
     pub(super) advances: HintedAdvances,
     /// The style that is made of the glyphs.
@@ -46,26 +41,25 @@ impl Source<'_> {
     /// The outline of `glyph`, which may be `turned`, or `None` when nothing is
     /// drawn for it.
     pub(super) fn outline(&self, glyph: GlyphId, turned: bool) -> Option<Path> {
-        let (face, font, advances) = (self.face, self.font, self.advances);
-        let turn = turned.then(|| Turn::of(face, font, glyph, advances));
+        let (font, advances) = (self.font, self.advances);
+        let turn = turned.then(|| Turn::of(font, glyph, advances));
         let outline = self.glyph_path(glyph, turn.as_ref());
         if self.lines == TextLines::default() {
             return outline;
         }
         let length = match &turn {
             Some(turn) => turn.line,
-            None => length(font, glyph.0, advances.factor())
-                .unwrap_or_else(|| advances.exact(font.width(face, glyph))),
+            None => length(font, glyph, advances.factor())
+                .unwrap_or_else(|| advances.exact(font.width(glyph))),
         };
         let steps = advances.height_steps();
-        self.lines
-            .add_to(outline, (face, font), length as f32, steps)
+        self.lines.add_to(outline, font, length as f32, steps)
     }
 
     fn glyph_path(&self, glyph: GlyphId, turn: Option<&Turn>) -> Option<Path> {
         let mut outline = GlyphOutline::of(self.font, glyph, self.advances.factor())?;
         let steps = self.advances.height_steps();
-        self.synthetic.apply(&mut outline, self.face, steps);
+        self.synthetic.apply(&mut outline, self.font, steps);
         let path = outline.path()?;
         match turn {
             Some(turn) => path.transform(turn.transform()),
@@ -92,7 +86,7 @@ mod tests {
         let glyph = &shaped.glyphs[0];
         let face = LoadedFace::load(&fonts, glyph.font_id).expect("load");
         let font = face.shaping_font(&fonts).expect("font");
-        let outline = source_outline(glyph, &face.ttf().expect("face"), &font, lines);
+        let outline = source_outline(glyph, &font, lines);
         let bounds = outline.expect("outline").whole().bounds();
         bounds.expect("bounds")
     }

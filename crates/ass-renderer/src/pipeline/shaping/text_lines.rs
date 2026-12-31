@@ -5,8 +5,8 @@
 use alloc::vec::Vec;
 
 use tiny_skia::{Path, PathBuilder, PathSegment, Point};
-use ttf_parser::{Face, LineMetrics};
 
+use super::font_measures::LinePlace;
 use super::shaping_fonts::StyledFont;
 
 /// The lines drawn along a text.
@@ -19,8 +19,7 @@ pub struct TextLines {
 }
 
 impl TextLines {
-    /// `outline` of a glyph of `font`, which is parsed as `face`, with these lines,
-    /// each a bar from the glyph's origin to its `advance`. Place and thickness
+    /// `outline` of a glyph of `font` with these lines, each a bar from the glyph's origin to its `advance`. Place and thickness
     /// are the font's; a font that puts a line on the wrong side of the baseline
     /// gets none.
     /// The outline has y pointing down, and is `None` for a glyph without ink. A
@@ -28,15 +27,15 @@ impl TextLines {
     pub(super) fn add_to(
         self,
         outline: Option<Path>,
-        (face, font): (&Face<'_>, &StyledFont),
+        font: &StyledFont,
         advance: f32,
         steps: f64,
     ) -> Option<Path> {
         let underline = font
-            .underline(face)
+            .underline()
             .filter(|line| self.underline && line.position <= 0);
         let strikeout = font
-            .strikeout(face)
+            .strikeout()
             .filter(|line| self.strikeout && line.position >= 0);
         let bars: Vec<(f32, f32)> = [underline, strikeout]
             .into_iter()
@@ -53,7 +52,7 @@ impl TextLines {
 
 /// Top and bottom of a line, which its position is the middle of, at whole
 /// units.
-fn bar_rows(line: LineMetrics, steps: f64) -> (f32, f32) {
+fn bar_rows(line: LinePlace, steps: f64) -> (f32, f32) {
     let units = |length: i16| (f64::from(length) * steps + 0.5).floor();
     let thickness = units(line.thickness);
     let top = -units(line.position) - (thickness / 2.0).floor();
@@ -154,7 +153,7 @@ mod tests {
 
     #[test]
     fn a_bar_is_centred_on_its_position() {
-        let line = ttf_parser::LineMetrics {
+        let line = super::LinePlace {
             position: -100,
             thickness: 50,
         };

@@ -108,7 +108,7 @@ impl GlyphRenderer {
             None => {
                 let face = LoadedFace::load(fonts, glyph.font_id)?;
                 let font = face.shaping_font(fonts)?;
-                let outline = source_outline(glyph, &face.ttf()?, &font, lines).map(Arc::new);
+                let outline = source_outline(glyph, &font, lines).map(Arc::new);
                 if self.glyph_cache.len() >= MAX_OUTLINES {
                     self.glyph_cache.clear();
                 }

@@ -3,10 +3,13 @@
 //! be a symbol map, a symbol map of a legacy Arabic font, or a map in a
 //! legacy East Asian encoding.
 
-use ttf_parser::cmap::Subtable;
-use ttf_parser::{Face, GlyphId, PlatformId};
+use read_fonts::tables::cmap::{CmapSubtable, MapVariant, PlatformId, UvsSubtable};
+use read_fonts::types::GlyphId;
+use read_fonts::TableProvider;
+use smallvec::SmallVec;
 
 use super::arabic_charset::ArabicCharset;
+use super::double_byte_map::double_byte_glyph;
 use super::encodings::legacy_code;
 
 const WINDOWS_SYMBOL: u16 = 0;
@@ -14,81 +17,98 @@ const WINDOWS_UNICODE_BMP: u16 = 1;
 const WINDOWS_UNICODE_FULL: u16 = 10;
 
 /// How a face maps characters to glyphs.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum Charmap<'a> {
-    /// A Unicode map, of whichever format.
-    Unicode,
+    /// The Unicode maps, of which the first that has a character counts, and the
+    /// forms of characters that variation selectors ask for.
+    Unicode(SmallVec<[CmapSubtable<'a>; 4]>, Option<UvsSubtable<'a>>),
     /// A Windows symbol map: a character's own code, or for codes up to
     /// `0xFF` the same code in the `0xF000` page.
-    Symbol(Subtable<'a>),
+    Symbol(CmapSubtable<'a>),
     /// The symbol map of a legacy Arabic font, read through libass's tables.
-    Arabic(Subtable<'a>, ArabicCharset),
-    /// A Windows map in a legacy encoding.
-    Legacy(Subtable<'a>),
+    Arabic(CmapSubtable<'a>, ArabicCharset),
+    /// A Windows map in the legacy encoding with this id.
+    Legacy(CmapSubtable<'a>, u16),
 }
 
 impl<'a> Charmap<'a> {
-    /// The character map of `face`.
-    pub(super) fn of(face: &Face<'a>) -> Self {
-        let Some(cmap) = face.tables().cmap else {
-            return Self::Unicode;
+    /// The character map of `font`.
+    pub(super) fn of(font: &impl TableProvider<'a>) -> Self {
+        let Ok(cmap) = font.cmap() else {
+            return Self::Unicode(SmallVec::new(), None);
         };
-        let windows = || {
-            cmap.subtables
-                .into_iter()
-                .filter(|table| table.platform_id == PlatformId::Windows)
-        };
-        if windows().any(|table| {
-            matches!(
-                table.encoding_id,
-                WINDOWS_UNICODE_BMP | WINDOWS_UNICODE_FULL
-            )
-        }) {
-            return Self::Unicode;
-        }
-        match windows().next() {
-            Some(table) if table.encoding_id == WINDOWS_SYMBOL => ArabicCharset::of(face)
-                .map_or(Self::Symbol(table), |charset| Self::Arabic(table, charset)),
-            Some(table) => Self::Legacy(table),
-            None => Self::Unicode,
+        let records = cmap.encoding_records().iter();
+        let maps = records.filter_map(|record| {
+            let map = record.subtable(cmap.offset_data()).ok()?;
+            Some((record.platform_id(), record.encoding_id(), map))
+        });
+        let mut windows = maps
+            .clone()
+            .filter(|(platform, ..)| *platform == PlatformId::Windows);
+        let is_unicode = |encoding| matches!(encoding, WINDOWS_UNICODE_BMP | WINDOWS_UNICODE_FULL);
+        let first = windows.clone().next();
+        match first.filter(|_| !windows.any(|(_, encoding, _)| is_unicode(encoding))) {
+            Some((_, WINDOWS_SYMBOL, map)) => match ArabicCharset::of(font) {
+                Some(charset) => Self::Arabic(map, charset),
+                None => Self::Symbol(map),
+            },
+            Some((_, encoding, map)) => Self::Legacy(map, encoding),
+            None => {
+                let unicode = maps.filter(|(platform, encoding, _)| match platform {
+                    PlatformId::Unicode => true,
+                    PlatformId::Windows => is_unicode(*encoding),
+                    _ => false,
+                });
+                let forms = cmap.uvs_subtable().map(|(_, forms)| forms);
+                Self::Unicode(unicode.map(|(.., map)| map).collect(), forms)
+            }
         }
     }
 
-    /// The glyph for `ch` in `face`, whose map this is.
-    pub(super) fn glyph(self, face: &Face<'_>, ch: char) -> Option<GlyphId> {
+    /// The glyph for `ch`.
+    pub(super) fn glyph(&self, ch: char) -> Option<GlyphId> {
         let code = u32::from(ch);
         match self {
-            Self::Unicode => face.glyph_index(ch),
-            Self::Symbol(table) => table
-                .glyph_index(code)
-                .or_else(|| (code <= 0xFF).then(|| table.glyph_index(0xF000 + code))?),
-            Self::Arabic(table, charset) => table.glyph_index(charset.code(ch)),
-            Self::Legacy(table) => table.glyph_index(legacy_code(table.encoding_id, ch)?),
+            Self::Unicode(maps, _) => maps.iter().find_map(|map| find(map, code)),
+            Self::Symbol(map) => find(map, code)
+                .or_else(|| (code <= 0xFF).then(|| find(map, 0xF000 + code)).flatten()),
+            Self::Arabic(map, charset) => find(map, charset.code(ch)),
+            Self::Legacy(map, encoding) => find(map, legacy_code(*encoding, ch)?),
         }
     }
 
     /// The form of `ch` that a variation `selector` after it asks for, if this is
-    /// a map of `face` that lists such forms.
-    pub(super) fn variation(self, face: &Face<'_>, ch: char, selector: char) -> Option<GlyphId> {
-        let is_unicode = matches!(self, Self::Unicode);
-        is_unicode.then(|| face.glyph_variation_index(ch, selector))?
+    /// a map that lists such forms.
+    pub(super) fn variation(&self, ch: char, selector: char) -> Option<GlyphId> {
+        let Self::Unicode(_, Some(forms)) = self else {
+            return None;
+        };
+        match forms.map_variant(ch, selector)? {
+            MapVariant::UseDefault => self.glyph(ch),
+            MapVariant::Variant(glyph) => Some(glyph),
+        }
     }
 }
 
-/// The glyph for `ch` in `face`, through the map libass would use.
-pub(super) fn glyph_index(face: &Face<'_>, ch: char) -> Option<GlyphId> {
-    Charmap::of(face).glyph(face, ch)
+/// The glyph for the character `code` in `map`, unless that is the one for
+/// missing characters.
+fn find(map: &CmapSubtable<'_>, code: u32) -> Option<GlyphId> {
+    let glyph = match map {
+        CmapSubtable::Format2(map) => double_byte_glyph(map, code),
+        map => map.map_codepoint(code),
+    };
+    glyph.filter(|glyph| *glyph != GlyphId::NOTDEF)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::test_font::{build, build_with_charset};
     use super::Charmap;
-    use ttf_parser::{Face, GlyphId};
+    use read_fonts::FontRef;
 
-    fn glyph(font: &[u8], ch: char) -> Option<u16> {
-        let face = Face::parse(font, 0).expect("font");
-        Charmap::of(&face).glyph(&face, ch).map(|GlyphId(id)| id)
+    fn glyph(font: &[u8], ch: char) -> Option<u32> {
+        let font = FontRef::new(font).expect("font");
+        Charmap::of(&font).glyph(ch).map(|glyph| glyph.to_u32())
     }
 
     #[test]

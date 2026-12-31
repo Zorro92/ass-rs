@@ -13,6 +13,7 @@ use harfrust::Font;
 use super::faces::{FontData, MAX_BYTES};
 use super::font_measures::FontChanges;
 use super::glyph_measures::MeasureWeights;
+use super::open_font::open_font;
 use super::style_place::StylePlace;
 use crate::cache::KeptBytes;
 use crate::utils::LimitedCache;
@@ -46,6 +47,7 @@ impl ShapingFonts {
         if let Some(font) = fonts.get(&id) {
             return Some(font);
         }
+        open_font(data.as_ref().as_ref(), index)?;
         let font = Font::new(Arc::clone(data), index & 0xFFFF)?;
         let font = Arc::new(StyledFont::new(font, index));
         let size = data.as_ref().as_ref().len();

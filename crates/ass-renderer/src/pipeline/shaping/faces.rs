@@ -5,8 +5,8 @@ use alloc::string::ToString;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::charmap::glyph_index;
-use super::instances::parse_face;
+use super::charmap::Charmap;
+use super::open_font::open_font;
 use super::shaping_fonts::StyledFont;
 use crate::cache::KeptBytes;
 use crate::pipeline::font_set::FontSet;
@@ -49,16 +49,10 @@ impl LoadedFace {
         (&self.data, self.index)
     }
 
-    /// Parse the face for tables and outlines.
-    pub(super) fn ttf(&self) -> Result<ttf_parser::Face<'_>, RenderError> {
-        parse_face(self.data.as_ref().as_ref(), self.index)
-            .ok_or_else(|| RenderError::FontError("Failed to parse font".to_string()))
-    }
-
     /// Whether the face has a glyph for `ch`.
     pub(super) fn has(&self, ch: char) -> bool {
-        self.ttf()
-            .is_ok_and(|face| glyph_index(&face, ch).is_some())
+        open_font(self.data.as_ref().as_ref(), self.index)
+            .is_some_and(|font| Charmap::of(&font).glyph(ch).is_some())
     }
 
     /// What HarfBuzz shapes text with in this face of `fonts`.
@@ -66,7 +60,7 @@ impl LoadedFace {
         fonts
             .shaping_fonts()
             .get(self.id, &self.data, self.index)
-            .ok_or_else(|| RenderError::FontError("Failed to read font rules".to_string()))
+            .ok_or_else(|| RenderError::FontError("Failed to parse font".to_string()))
     }
 }
 

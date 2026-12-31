@@ -54,8 +54,8 @@ For WASM, we've prioritized fallbacks (WebGPU → WebGL → software) for reliab
 - `harfrust = "0.16.2"`
 - `skrifa = "0.50"` (hinted glyph sizes, optional `hinting`)
 - `tiny-skia = "0.11"`
-- `fontdb = "0.16"`
-- `ttf-parser = "0.20"`
+- `fontdb = "0.24"`
+- `read-fonts = "0.47"` (the tables of a font)
 - `rayon = "1.10"` (optional, `software-backend`)
 - `ash = "0.37"` (Vulkan, optional)
 - `metal = "0.27"` (Metal, optional; macOS/iOS target only)
@@ -71,7 +71,7 @@ For WASM, we've prioritized fallbacks (WebGPU → WebGL → software) for reliab
 > The crate currently builds against the versions shown here, which are older than
 > the originally documented targets (the doc previously listed rustybuzz 0.12,
 > tiny-skia 0.12, fontdb 0.17, ash 0.38, metal 0.30, wgpu 0.24). The list also
-> omitted several real dependencies (`ttf-parser`, `bumpalo`, `image`, `bytemuck`,
+> omitted several real dependencies (`bumpalo`, `image`, `bytemuck`,
 > `pollster`, `ahash`, `thiserror`, `serde_json`), now included above.
 
 ### Feature Flags

@@ -1,6 +1,6 @@
 //! How wide the outlines of glyphs are, which libass measures lines by.
 
-use ttf_parser::GlyphId;
+use read_fonts::types::GlyphId;
 
 use super::sized_face::SizedFace;
 use super::source::Source;
@@ -16,7 +16,6 @@ pub(super) fn glyph_ink(
     synthetic: SyntheticStyle,
 ) -> Option<(f32, f32)> {
     let source = Source {
-        face: &face.ttf,
         font: &face.font,
         advances: face.advances,
         synthetic,

@@ -1,9 +1,12 @@
 //! Bold and italic made from a font that does not have them.
 
 use fontdb::FaceInfo;
-use ttf_parser::{Face, Tag};
+use read_fonts::tables::head::MacStyle;
+use read_fonts::tables::os2::SelectionFlags;
+use read_fonts::TableProvider;
 
 use super::glyph_outline::GlyphOutline;
+use super::shaping_fonts::StyledFont;
 use super::{BOLD, REGULAR};
 
 /// How much lighter than wanted a font may be before it is emboldened.
@@ -26,27 +29,27 @@ pub struct SyntheticStyle {
 }
 
 impl SyntheticStyle {
-    /// What `face` lacks of a `weight` and of `italic`.
-    pub(super) fn missing(face: &Face<'_>, weight: u16, italic: bool) -> Self {
-        let has = FaceStyle::of(face);
+    /// What `font` lacks of a `weight` and of `italic`.
+    pub(super) fn missing<'a>(font: &impl TableProvider<'a>, weight: u16, italic: bool) -> Self {
+        let has = FaceStyle::of(font);
         Self {
             bold: !has.bold && weight > has.weight.saturating_add(WEIGHT_TOLERANCE),
             italic: italic && !has.italic,
         }
     }
 
-    /// Put the `outline` of a glyph of `face` into this style. It is emboldened
+    /// Put the `outline` of a glyph of `font` into this style. It is emboldened
     /// as if a font unit were `steps` of its units.
-    pub(super) fn apply(self, outline: &mut GlyphOutline, face: &Face<'_>, steps: f64) {
+    pub(super) fn apply(self, outline: &mut GlyphOutline, font: &StyledFont, steps: f64) {
         if self.italic {
-            outline.slant(if face.tables().cff.is_some() {
+            outline.slant(if font.rules.tables().cff().is_ok() {
                 POSTSCRIPT_SLANT
             } else {
                 TRUETYPE_SLANT
             });
         }
         if self.bold {
-            let em = f64::from(face.units_per_em()) * steps;
+            let em = f64::from(font.rules.units_per_em()) * steps;
             outline.embolden((em.round() / 64.0) as i32);
         }
     }
@@ -64,11 +67,11 @@ pub(super) struct FaceStyle {
 }
 
 impl FaceStyle {
-    /// The style of `face` as libass reads it: some fonts have the weight in
+    /// The style of `font` as libass reads it: some fonts have the weight in
     /// hundreds.
-    pub(super) fn of(face: &Face<'_>) -> Self {
-        let (bold, italic) = style_flags(face);
-        let weight = match face.tables().os2.map_or(0, |os2| os2.weight().to_number()) {
+    pub(super) fn of<'a>(font: &impl TableProvider<'a>) -> Self {
+        let (bold, italic) = style_flags(font);
+        let weight = match font.os2().map_or(0, |os2| os2.us_weight_class()) {
             0 if bold => BOLD,
             0 | 5 => REGULAR,
             4 => 350,
@@ -109,34 +112,36 @@ impl FaceStyle {
     }
 }
 
-/// Whether `face` is marked as bold and italic, in its `OS/2` table if it has
+/// Whether `font` is marked as bold and italic, in its `OS/2` table if it has
 /// one, else in its header.
-fn style_flags(face: &Face<'_>) -> (bool, bool) {
-    if let Some(os2) = face.tables().os2 {
-        return (os2.is_bold(), os2.style() == ttf_parser::Style::Italic);
+fn style_flags<'a>(font: &impl TableProvider<'a>) -> (bool, bool) {
+    if let Ok(os2) = font.os2() {
+        let has = |flag| os2.fs_selection().contains(flag);
+        return (has(SelectionFlags::BOLD), has(SelectionFlags::ITALIC));
     }
-    let header = face.raw_face().table(Tag::from_bytes(b"head"));
-    let mac_style = header.and_then(|header| header.get(45)).copied();
-    let has = |flag| mac_style.is_some_and(|style| style & flag != 0);
-    (has(1), has(2))
+    let style = font.head().map(|head| head.mac_style()).unwrap_or_default();
+    let has = |flag| style.contains(flag);
+    (has(MacStyle::BOLD), has(MacStyle::ITALIC))
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::glyph_outline::{GlyphOutline, Kind, OutlinePoint};
     use super::super::test_font::{build, build_with_cff2};
-    use super::{Face, FaceStyle, SyntheticStyle};
+    use super::{FaceStyle, StyledFont, SyntheticStyle};
+    use read_fonts::TableProvider;
 
     #[test]
     fn cff2_outlines_are_slanted_like_truetype_ones() {
         let slant = |font: &[u8]| {
-            let face = Face::parse(font, 0).expect("font");
+            let font = StyledFont::read(font.to_vec(), 0).expect("font");
+            let tables = font.rules.tables();
             let (x, y, kind) = (0, 1000, Kind::On);
             let mut outline = GlyphOutline {
                 contours: vec![vec![OutlinePoint { x, y, kind }]],
             };
-            SyntheticStyle::missing(&face, 400, true).apply(&mut outline, &face, 1.0);
-            (outline.contours[0][0].x, face.tables().cff2.is_some())
+            SyntheticStyle::missing(&tables, 400, true).apply(&mut outline, &font, 1.0);
+            (outline.contours[0][0].x, tables.cff2().is_ok())
         };
         assert_eq!(slant(&build(1, &[], &[])), (340, false));
         assert_eq!(slant(&build_with_cff2(&[])), (340, true));

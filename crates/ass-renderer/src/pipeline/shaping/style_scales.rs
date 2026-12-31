@@ -9,8 +9,7 @@ use alloc::vec::Vec;
 
 use ahash::AHashMap;
 use skrifa::outline::autohint::{GlyphStyles, Scale, UnscaledStyleMetrics};
-use skrifa::{FontRef, MetadataProvider, Tag};
-use ttf_parser::GlyphId;
+use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 
 use super::resized_font::FontTables;
 
@@ -62,7 +61,7 @@ impl StyleScales {
 
     /// The scale of `glyph`, or `None` if the auto-hinter does not know it.
     pub(super) fn of(&self, glyph: GlyphId) -> Option<i64> {
-        let style = self.styles.get(glyph.0.into())?.style_index()?;
+        let style = self.styles.get(glyph)?.style_index()?;
         self.scales.get(&style).copied()
     }
 }

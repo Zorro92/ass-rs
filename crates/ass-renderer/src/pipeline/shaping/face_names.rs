@@ -9,10 +9,12 @@ use std::sync::Arc;
 
 use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, FaceInfo, Source, ID};
-use ttf_parser::{name_id, Face, PlatformId};
+use read_fonts::types::NameId;
+use read_fonts::TableProvider;
 
-use super::encodings::decode_name;
-use super::instances::{full_name, is_instance, parse_face};
+use super::font_names::windows_names;
+use super::instances::{full_name, is_instance};
+use super::open_font::open_font;
 use super::synthetic_style::FaceStyle;
 
 /// How a name stands for a face.
@@ -102,21 +104,20 @@ impl FaceNames {
     fn of(data: &[u8], info: &FaceInfo) -> Self {
         let is_installed = !matches!(info.source, Source::Binary(_));
         let read = |index| {
-            let face = parse_face(data, index)?;
-            let tables = face.tables();
+            let font = open_font(data, index)?;
             let full_names = if is_instance(index) {
                 let families = info.families.iter().map(|(name, _)| name);
                 families
-                    .filter_map(|family| full_name(&face, index, family))
+                    .filter_map(|family| full_name(&font, index, family))
                     .collect()
             } else {
-                windows_names(&face, name_id::FULL_NAME)
+                windows_names(&font, NameId::FULL_NAME)
             };
             Some(Self {
-                style: FaceStyle::of(&face),
-                families: windows_names(&face, name_id::FAMILY),
+                style: FaceStyle::of(&font),
+                families: windows_names(&font, NameId::FAMILY_NAME),
                 full_names,
-                postscript: tables.cff.is_some() || is_installed && tables.cff2.is_some(),
+                postscript: font.cff().is_ok() || is_installed && font.cff2().is_ok(),
             })
         };
         let mut names = read(info.index).unwrap_or_default();
@@ -146,43 +147,14 @@ impl FaceNames {
     }
 }
 
-/// The names `id` in Windows name records. Records in a legacy encoding hold
-/// either UTF-16 or the raw legacy bytes, so both readings are returned.
-pub(super) fn windows_names(face: &Face<'_>, id: u16) -> Vec<String> {
-    face.names()
-        .into_iter()
-        .filter(|name| name.platform_id == PlatformId::Windows && name.name_id == id)
-        .flat_map(|name| {
-            let legacy = (2..=6)
-                .contains(&name.encoding_id)
-                .then(|| decode_name(name.encoding_id, name.name))
-                .flatten();
-            [utf16(name.name), legacy]
-        })
-        .flatten()
-        .collect()
-}
-
-fn utf16(bytes: &[u8]) -> Option<String> {
-    if bytes.len() % 2 != 0 {
-        return None;
-    }
-    let units = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
-    char::decode_utf16(units)
-        .collect::<Result<String, _>>()
-        .ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::find_font;
     use super::super::test_font::{build, build_with_cff2, Name};
-    use super::{windows_names, FaceInfo, FaceNames, FontDatabase, Source};
+    use super::{FaceInfo, FaceNames, FontDatabase, Source};
     use crate::pipeline::font_set::FontSet;
+    use read_fonts::{FontRef, TableProvider};
     use std::path::PathBuf;
-    use ttf_parser::{name_id, Face};
 
     fn utf16(name: &str) -> Vec<u8> {
         name.encode_utf16().flat_map(u16::to_be_bytes).collect()
@@ -199,26 +171,6 @@ mod tests {
         let ids: Vec<_> = fonts.database().faces().map(|face| face.id).collect();
         let id = find_font(&fonts, name, 400, false).ok()?;
         ids.iter().position(|face| *face == id)
-    }
-
-    #[test]
-    fn legacy_name_records_are_read_both_ways() {
-        let names = [
-            (3, 2, 1, &[0x9E, 0x97, 0x6D, 0x41][..]),
-            (3, 4, 4, &[0xA4, 0xE5, 0xB9, 0xA9][..]),
-            (3, 1, 1, &[0, b'P'][..]),
-            (1, 0, 1, b"Mac"),
-            (3, 2, 2, &[0x9E, 0x97][..]),
-            (3, 2, 1, &[0x9E][..]),
-        ];
-        let font = build(1, &[], &names);
-        let face = Face::parse(&font, 0).expect("font");
-        let families = windows_names(&face, name_id::FAMILY);
-        let is_family = |name: &str| families.iter().any(|family| family == name);
-        assert!(is_family("麗流") && is_family("P"), "{families:?}");
-        assert!(!is_family("Mac") && !is_family("麗"), "{families:?}");
-        let full_names = windows_names(&face, name_id::FULL_NAME);
-        assert!(full_names.iter().any(|name| name == "文鼎"));
     }
 
     #[test]
@@ -270,8 +222,7 @@ mod tests {
             (3, 1, 6, &utf16("Open-Regular")),
         ];
         let font = build_with_cff2(&names);
-        let face = Face::parse(&font, 0).expect("font");
-        assert!(face.tables().cff2.is_some());
+        assert!(FontRef::new(&font).expect("font").cff2().is_ok());
         let has_name = |names: &FaceNames, info: &FaceInfo, name| names.find(info, name).is_some();
         let mut database = FontDatabase::new();
         database.load_font_data(font.clone());
