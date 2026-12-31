@@ -12,6 +12,7 @@ use crate::pipeline::font_set::FontSet;
 use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline, TextData};
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
+use fontdb::Database as FontDatabase;
 use smallvec::{smallvec, SmallVec};
 
 mod drawing_cache;
@@ -49,6 +50,12 @@ impl SoftwareBackend {
             #[cfg(feature = "backend-metrics")]
             metrics: super::BackendMetrics::new(),
         })
+    }
+
+    /// Create a backend without fonts, which come with the context of each frame
+    pub(crate) fn without_fonts(width: u32, height: u32) -> Result<Self, RenderError> {
+        let fonts = FontDatabase::new();
+        Self::new(&RenderContext::with_font_database(width, height, fonts))
     }
 
     /// Draw frames of another size from now on
@@ -194,6 +201,15 @@ mod tests {
         assert_eq!(backend.fonts.id(), context.fonts().id());
         let shaped = |fonts: &FontSet| std::ptr::from_ref(fonts.shaped());
         assert_eq!(shaped(&backend.fonts), shaped(context.fonts()));
+    }
+
+    #[test]
+    fn the_fonts_of_the_context_replace_none() {
+        let mut backend = SoftwareBackend::without_fonts(8, 8).expect("backend");
+        assert!(backend.fonts.database().is_empty());
+        let context = RenderContext::new(8, 8);
+        backend.prepare(&context).expect("prepare");
+        assert_eq!(backend.fonts.id(), context.fonts().id());
     }
 
     #[test]

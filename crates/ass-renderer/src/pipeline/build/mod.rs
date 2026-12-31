@@ -1,5 +1,7 @@
 //! Fixed software pipeline implementation with proper style resolution
 
+use fontdb::Database as FontDatabase;
+
 use crate::pipeline::font_set::FontSet;
 
 mod animated;
@@ -21,7 +23,8 @@ use style_sheet::StyleSheet;
 
 /// Software rendering pipeline with proper style inheritance
 pub struct SoftwarePipeline {
-    /// Fonts of the last [`RenderContext`](crate::renderer::RenderContext)
+    /// Fonts of the last [`RenderContext`](crate::renderer::RenderContext), none
+    /// before the first events
     fonts: FontSet,
     /// Keeps simultaneous events clear of each other
     stacking: Stacking,
@@ -57,7 +60,7 @@ impl SoftwarePipeline {
     /// Create a new fixed software pipeline
     pub fn new() -> Self {
         Self {
-            fonts: FontSet::system(),
+            fonts: FontSet::new(FontDatabase::new()),
             stacking: Stacking::default(),
             cache: crate::cache::RenderCache::new(),
             styles: StyleSheet::default(),
