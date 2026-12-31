@@ -41,7 +41,8 @@ fn frames_of(lines: &[(&str, u32)]) -> Vec<Vec<u8>> {
 }
 
 /// The masks must not outlive the renderer: a player closes a video and expects
-/// its memory back.
+/// its memory back. It keeps them for the last frame and for others with the same
+/// text.
 #[test]
 fn masks_are_freed_with_the_renderer() {
     let source = script(r"{\pos(320,180)\shad0\blur2}Freed");
@@ -54,7 +55,7 @@ fn masks_are_freed_with_the_renderer() {
         RenderBitmap::Rgba { pixels, .. } => Arc::strong_count(pixels),
     };
     let again = renderer.render_frame_bitmaps(&script, 51).expect("render");
-    assert!(users(&bitmaps[0]) > 2, "the renderer keeps the mask");
+    assert!(users(&bitmaps[0]) > 3, "the renderer keeps the mask");
     drop((renderer, again));
     assert!(bitmaps.iter().all(|bitmap| users(bitmap) == 1));
 }

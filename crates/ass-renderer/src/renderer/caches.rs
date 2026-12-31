@@ -13,6 +13,7 @@ impl Renderer {
     pub fn set_cache_limits(&mut self, limits: CacheLimits) {
         self.cache_limits = limits;
         if self.mask_bytes().all > limits.masks {
+            self.frame_cache.clear();
             self.drop_unused_masks();
             self.drop_unused_masks();
         }
