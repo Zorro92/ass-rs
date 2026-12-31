@@ -32,9 +32,6 @@ fontdb = "0.24"
 # Safe SIMD (no unsafe in our code) for the A8 compositor, gated behind `simd`.
 wide = { version = "0.7", optional = true }
 
-# Parallelization
-rayon = { version = "1.10", optional = true }
-
 # GPU backend (wgpu hybrid compositor)
 wgpu = { version = "0.19", optional = true }
 pollster = { version = "0.3", optional = true }
@@ -71,7 +68,7 @@ full = ["analysis-integration", "software-backend", "backend-probing", "simd", "
 
 # Core features
 analysis-integration = ["ass-core/analysis"]
-software-backend = ["rayon", "dep:wide"]
+software-backend = ["dep:wide"]
 # Native hybrid GPU compositor: reuses the software backend's cached coverage/RGBA
 # tiles and composites them on the GPU via wgpu (offscreen render + readback).
 gpu = ["wgpu", "pollster", "bytemuck", "software-backend"]
