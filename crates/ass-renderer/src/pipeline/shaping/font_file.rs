@@ -5,7 +5,7 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use fontdb::{Database as FontDatabase, FaceInfo, Language, Source, Style, Weight, ID};
+use fontdb::{Database as FontDatabase, FaceInfo, Language, Source, Stretch, Style, Weight, ID};
 use ttf_parser::{fonts_in_collection, name::Name, name_id, Face, PlatformId};
 
 use super::face_names::windows_names;
@@ -63,9 +63,24 @@ fn face_info(source: &Source, face: &Face<'_>, index: u32) -> Option<FaceInfo> {
         post_script_name: post_script_name.unwrap_or_default(),
         style,
         weight: Weight(face.weight().to_number()),
-        stretch: face.width(),
+        stretch: stretch(face.width().to_number()),
         monospaced: face.is_monospaced(),
     })
+}
+
+/// How wide a font with this width class is, from 1 to 9.
+const fn stretch(class: u16) -> Stretch {
+    match class {
+        1 => Stretch::UltraCondensed,
+        2 => Stretch::ExtraCondensed,
+        3 => Stretch::Condensed,
+        4 => Stretch::SemiCondensed,
+        6 => Stretch::SemiExpanded,
+        7 => Stretch::Expanded,
+        8 => Stretch::ExtraExpanded,
+        9 => Stretch::UltraExpanded,
+        _ => Stretch::Normal,
+    }
 }
 
 /// The names `id` of `face` that are Unicode or ASCII.
