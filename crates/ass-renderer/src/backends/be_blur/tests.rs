@@ -36,7 +36,8 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use super::{blur, blur_tile, padding};
+use super::{blur, padding};
+use crate::backends::blur::blur_tile;
 use crate::backends::coverage::CoverageTile;
 
 #[cfg(feature = "nostd")]
@@ -181,7 +182,7 @@ fn blur_tile_pads_and_moves_the_offset() {
         height: 1,
         data: Arc::new(vec![255]),
     };
-    let (blurred, x, y) = blur_tile((tile, 10, 20), 1);
+    let (blurred, x, y) = blur_tile((tile, 10, 20), (0.0, 0.0), 1);
     assert_eq!((blurred.width, blurred.height, x, y), (3, 3, 9, 19));
     assert_eq!(*blurred.data, vec![15, 31, 15, 31, 63, 31, 15, 31, 15]);
 }
@@ -193,7 +194,7 @@ fn blur_tile_without_passes_is_unchanged() {
         height: 1,
         data: Arc::new(vec![1, 2]),
     };
-    let (same, x, y) = blur_tile((tile, 3, 4), 0);
+    let (same, x, y) = blur_tile((tile, 3, 4), (0.0, 0.0), 0);
     assert_eq!(
         (same.width, x, y, same.data.as_slice()),
         (2, 3, 4, &[1u8, 2][..])
@@ -223,7 +224,7 @@ fn blur_tile_pads_by_the_libass_padding() {
         height: 1,
         data: Arc::new(vec![255, 255]),
     };
-    let (blurred, x, y) = blur_tile((tile, 0, 0), 6);
+    let (blurred, x, y) = blur_tile((tile, 0, 0), (0.0, 0.0), 6);
     assert_eq!((blurred.width, blurred.height, x, y), (10, 9, -4, -4));
     assert_eq!(blurred.data.len(), 90);
     assert!(blurred.data[4 * 10 + 4] > 0 && blurred.data[0] == 0);

@@ -4,10 +4,9 @@
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
-use core::ops::RangeTo;
+use harfrust::{Feature, Tag};
 
-use rustybuzz::Feature;
-use ttf_parser::Tag;
+use super::TextLines;
 
 /// The weight of text that is not bold.
 pub(crate) const REGULAR: u16 = 400;
@@ -32,6 +31,8 @@ pub struct ShapeStyle {
     /// `Language` header. Without one it is the usual language of each writing
     /// system.
     pub language: Option<[u8; 2]>,
+    /// The lines along the text, which are a part of what its glyphs cover.
+    pub lines: TextLines,
 }
 
 impl Default for ShapeStyle {
@@ -42,25 +43,19 @@ impl Default for ShapeStyle {
             kerning: false,
             spaced: false,
             language: None,
+            lines: TextLines::default(),
         }
     }
 }
 
-/// Every cluster of a run, as a range the shaper treats like a part of it.
-/// rustybuzz leaves a right-to-left run in reverse order when kerning is off
-/// for the whole buffer (`..`) and the font has a `kern` table; kerning that
-/// is off for a range keeps the order.
-const ALL_CLUSTERS: RangeTo<usize> = ..(u32::MAX as usize - 1);
-
 impl ShapeStyle {
     /// The font features to shape with, including the vertical forms of an
-    /// `@` font when `vertical`. Characters that are shaped `apart` have no
-    /// kerning.
-    pub(super) fn features(self, vertical: bool, apart: bool) -> Vec<Feature> {
-        let feature = |tag, on| Feature::new(Tag::from_bytes(tag), u32::from(on), ..);
+    /// `@` font when `vertical`.
+    pub(super) fn features(self, vertical: bool) -> Vec<Feature> {
+        let feature = |tag, on| Feature::new(Tag::new(tag), u32::from(on), ..);
         let mut features = Vec::with_capacity(5);
-        if !self.kerning || apart {
-            features.push(Feature::new(Tag::from_bytes(b"kern"), 0, ALL_CLUSTERS));
+        if !self.kerning {
+            features.push(feature(b"kern", false));
         }
         if self.spaced {
             features.extend([feature(b"liga", false), feature(b"clig", false)]);
@@ -79,7 +74,7 @@ mod tests {
     /// Tags and values of the features `style` shapes with.
     fn features(style: ShapeStyle, vertical: bool) -> Vec<(String, u32)> {
         style
-            .features(vertical, style.spaced)
+            .features(vertical)
             .iter()
             .map(|feature| (feature.tag.to_string(), feature.value))
             .collect()
@@ -99,17 +94,16 @@ mod tests {
         assert_eq!(features(style, false), on_off(&[]));
     }
 
+    /// Its characters are shaped alone, but one can have several glyphs, which are
+    /// kerned.
     #[test]
-    fn spaced_text_has_no_kerning_or_ligatures() {
+    fn spaced_text_has_no_ligatures() {
         let style = ShapeStyle {
             kerning: true,
             spaced: true,
             ..ShapeStyle::default()
         };
-        assert_eq!(
-            features(style, false),
-            on_off(&[("kern", 0), ("liga", 0), ("clig", 0)])
-        );
+        assert_eq!(features(style, false), on_off(&[("liga", 0), ("clig", 0)]));
     }
 
     #[test]

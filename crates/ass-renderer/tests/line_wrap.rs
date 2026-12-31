@@ -51,3 +51,19 @@ fn a_space_before_a_long_word_makes_a_line() {
     let wrapped = render(&format!(r"{{\q0\fs200}} {long} next"));
     assert!(wrapped == render(&format!(r"{{\q2\fs200}} \N{long}\Nnext")));
 }
+
+/// Directions are worked out before a line breaks: between two Hebrew words, the
+/// exclamation marks at the end of the first line read right to left. A
+/// written break ends the paragraph, which puts them behind the word.
+#[test]
+fn a_line_keeps_the_directions_it_had_before_it_broke() {
+    let word = "אבגדהוזחטאבגדהוזחטאבגדהוזחטאבג";
+    let wrapped = render(&format!(r"{{\q1}}{word}!! {word}"));
+    let far_off = |text: String| {
+        let written = render(&text);
+        let pairs = wrapped.iter().zip(&written);
+        pairs.filter(|(a, b)| a.abs_diff(**b) > 99).count()
+    };
+    assert_eq!(far_off(format!(r"{{\q2}}!!{word}\N{word}")), 0);
+    assert!(far_off(format!(r"{{\q2}}{word}!!\N{word}")) > 1000);
+}

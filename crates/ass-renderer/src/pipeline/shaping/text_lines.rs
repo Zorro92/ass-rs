@@ -7,6 +7,8 @@ use alloc::vec::Vec;
 use tiny_skia::{Path, PathBuilder, PathSegment, Point};
 use ttf_parser::{Face, LineMetrics};
 
+use super::shaping_fonts::StyledFont;
+
 /// The lines drawn along a text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TextLines {
@@ -17,23 +19,24 @@ pub struct TextLines {
 }
 
 impl TextLines {
-    /// `outline` of a glyph of `face` with these lines, each a bar from the
-    /// glyph's origin to its `advance`. Place and thickness are the font's; a
-    /// font that puts a line on the wrong side of the baseline gets none.
-    /// The outline has y pointing down and `steps` units to a font unit; it is
-    /// `None` for a glyph without ink.
+    /// `outline` of a glyph of `font`, which is parsed as `face`, with these lines,
+    /// each a bar from the glyph's origin to its `advance`. Place and thickness
+    /// are the font's; a font that puts a line on the wrong side of the baseline
+    /// gets none.
+    /// The outline has y pointing down, and is `None` for a glyph without ink. A
+    /// font unit of the place and the thickness is `steps` of its units.
     pub(super) fn add_to(
         self,
         outline: Option<Path>,
-        face: &Face<'_>,
+        (face, font): (&Face<'_>, &StyledFont),
         advance: f32,
         steps: f64,
     ) -> Option<Path> {
-        let underline = face
-            .underline_metrics()
+        let underline = font
+            .underline(face)
             .filter(|line| self.underline && line.position <= 0);
-        let strikeout = face
-            .strikeout_metrics()
+        let strikeout = font
+            .strikeout(face)
             .filter(|line| self.strikeout && line.position >= 0);
         let bars: Vec<(f32, f32)> = [underline, strikeout]
             .into_iter()

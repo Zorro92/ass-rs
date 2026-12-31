@@ -8,8 +8,10 @@ use std::sync::Arc;
 
 use tiny_skia::Pixmap;
 
-use super::cascade_blur::{gaussian_blur, gaussian_blur_in_place};
-use super::coverage::{ops::Positioned, CoverageTile};
+use super::be_blur;
+use super::cascade_blur::{self, gaussian_blur, gaussian_blur_in_place, Reach};
+use super::coverage::ops::{pad, Positioned};
+use super::coverage::CoverageTile;
 
 /// The standard deviation of a `\blur` with `radius` in screen pixels
 /// (libass's `blur_radius_scale`, `2 / sqrt(ln 256)`).
@@ -29,8 +31,24 @@ const STEP_SCALE: f64 = 32.0;
 /// and widen as the difference between two blurs gets harder to see. Slowly
 /// animated blurs share their steps.
 pub(crate) fn blur_step(radius: f64) -> u32 {
-    let sigma = radius.max(0.0) * 2.0 / 256.0_f64.ln().sqrt();
-    ((sigma / STEP_SCALE).ln_1p() / PRECISION).round_ties_even() as u32
+    (relative_sigma(radius).ln_1p() / PRECISION).round_ties_even() as u32
+}
+
+/// The standard deviation of a `\blur` with `radius` over [`STEP_SCALE`].
+fn relative_sigma(radius: f64) -> f64 {
+    radius.max(0.0) * 2.0 / 256.0_f64.ln().sqrt() / STEP_SCALE
+}
+
+/// The place `offset` in pixels of a shadow with this blur `radius`, in 64ths of a
+/// pixel. As in libass (`quantize_blur`), it is a whole number of eighths, and
+/// of twice as much each time that the steps between two blurs have become
+/// twice as wide: nobody sees a strongly blurred shadow move by less.
+pub(crate) fn shadow_place(offset: f64, radius: f64) -> i32 {
+    let widened = 1.0 + relative_sigma(radius);
+    let doublings = (widened.to_bits() >> (f64::MANTISSA_DIGITS - 1)) - 1023;
+    let step = 8_i32 << doublings.min(20);
+    let place = (offset * 64.0).round_ties_even() as i32;
+    place.saturating_add(step / 2 - 1) & -step
 }
 
 /// The variance of the blur at `step`.
@@ -39,22 +57,45 @@ fn step_variance(step: u32) -> f64 {
     sigma * sigma
 }
 
+/// The reach of a `\blur` with the `radius` in screen pixels across and down, or
+/// `None` when it changes nothing.
+pub(crate) fn blur_reach(radius: (f64, f64)) -> Option<(Reach, Reach)> {
+    let (x, y) = (blur_step(radius.0), blur_step(radius.1));
+    ((x, y) != (0, 0)).then(|| (Reach::of(step_variance(x)), Reach::of(step_variance(y))))
+}
+
+/// Whether libass gives a mask of this width and height such a `\blur` at all.
+pub(crate) fn can_blur(size: (i64, i64), radius: (f64, f64)) -> bool {
+    let variance = |radius| step_variance(blur_step(radius));
+    cascade_blur::can_blur(size, variance(radius.0), variance(radius.1))
+}
+
 /// `tile` softened by a `\blur` with the `radius` in screen pixels across and
-/// down, and grown by as much as the blur spreads.
-pub(crate) fn blur_tile((tile, x, y): Positioned, radius: (f64, f64)) -> Positioned {
+/// down and by a `\be` with these `passes`, and grown by as much as they
+/// spread. libass makes room for the `\be` first (`ass_composite_construct`).
+pub(crate) fn blur_tile(tile: Positioned, radius: (f64, f64), passes: u32) -> Positioned {
     let steps = (blur_step(radius.0), blur_step(radius.1));
-    if steps == (0, 0) {
-        return (tile, x, y);
-    }
-    let (width, height) = (tile.width as usize, tile.height as usize);
-    let (r2x, r2y) = (step_variance(steps.0), step_variance(steps.1));
-    let blurred = gaussian_blur(&tile.data, width, height, r2x, r2y);
-    let tile = CoverageTile {
-        width: blurred.width as u32,
-        height: blurred.height as u32,
-        data: Arc::new(blurred.data),
+    let (mut tile, mut x, mut y) = match be_blur::padding(passes) {
+        0 => tile,
+        padding => pad(&tile, padding),
     };
-    (tile, x + blurred.left, y + blurred.top)
+    if steps != (0, 0) {
+        let (width, height) = (tile.width as usize, tile.height as usize);
+        let (r2x, r2y) = (step_variance(steps.0), step_variance(steps.1));
+        let blurred = gaussian_blur(&tile.data, width, height, r2x, r2y);
+        tile = CoverageTile {
+            width: blurred.width as u32,
+            height: blurred.height as u32,
+            data: Arc::new(blurred.data),
+        };
+        (x, y) = (x + blurred.left, y + blurred.top);
+    }
+    if passes > 0 {
+        let (width, height) = (tile.width as usize, tile.height as usize);
+        let data = Arc::make_mut(&mut tile.data);
+        be_blur::blur(data, width, height, 1, passes);
+    }
+    (tile, x, y)
 }
 
 /// Apply a Gaussian blur of standard deviation `sigma` (screen pixels) to a
@@ -107,7 +148,9 @@ pub(crate) fn gaussian_blur_channels(
 mod tests {
     use tiny_skia::Pixmap;
 
-    use super::{apply_gaussian_blur, blur_step, gaussian_blur_channels, step_variance};
+    use super::{
+        apply_gaussian_blur, blur_step, gaussian_blur_channels, shadow_place, step_variance,
+    };
 
     #[test]
     fn blurs_are_rounded_to_the_steps_of_libass() {
@@ -126,6 +169,24 @@ mod tests {
             let deviation = step_variance(step).sqrt();
             assert!((deviation - sigma).abs() < 1e-4, "{radius}: {deviation}");
         }
+    }
+
+    #[test]
+    fn a_shadow_is_placed_as_precisely_as_its_blur_shows() {
+        for (offset, place) in [
+            (0.0, 0),
+            (2.5, 160),
+            (-0.25, -16),
+            (0.0625, 0),
+            (0.08, 8),
+            (0.96, 64),
+            (-3.0, -192),
+        ] {
+            assert_eq!(shadow_place(offset, 0.0), place, "{offset}");
+        }
+        let places = [37.6, 37.7, 113.0, 113.1, 264.0].map(|radius| shadow_place(8.83, radius));
+        assert_eq!(places, [568, 560, 560, 576, 576]);
+        assert_eq!(shadow_place(f64::MAX, f64::MAX), i32::MAX & -(8 << 20));
     }
 
     #[test]

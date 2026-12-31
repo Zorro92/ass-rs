@@ -4,6 +4,7 @@
 use super::run_font::RunFont;
 use super::trim::has_visible_text;
 use super::types::TextDefaults;
+use super::Scales;
 use crate::pipeline::text_segmenter::TextSegment;
 
 /// Width, tallest ascent and deepest descent of a line's runs, and where the
@@ -15,6 +16,9 @@ pub(super) struct LineMeasure {
     pub(super) descent: f32,
     /// Whether nothing is drawn on the line.
     pub(super) is_blank: bool,
+    /// The leftmost start and the rightmost end of a letter or drawing, from the
+    /// start of the line.
+    pub(super) span: Option<(f32, f32)>,
     /// Where the line starts, in pixels from the left margin.
     pub(super) start: f64,
 }
@@ -25,7 +29,12 @@ impl LineMeasure {
         f64::from(self.ascent) + f64::from(self.descent)
     }
 
-    fn add_run(&mut self, width: f32, ascent: f32, descent: f32) {
+    /// Add a run that is as wide as `width` and has something in `span`, from its
+    /// own start.
+    fn add_run(&mut self, width: f32, span: Option<(f32, f32)>, ascent: f32, descent: f32) {
+        let placed = span.map(|(left, right)| (self.width + left, self.width + right));
+        let spans = self.span.into_iter().chain(placed);
+        self.span = spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
         self.width += width;
         self.ascent = self.ascent.max(ascent);
         self.descent = self.descent.max(descent);
@@ -42,18 +51,20 @@ impl super::super::SoftwarePipeline {
         &mut self,
         segments: &[TextSegment],
         defaults: &TextDefaults,
-        screen_scale: (f64, f64),
+        scales: &Scales,
     ) -> LineMeasure {
         let mut measure = LineMeasure::default();
         for seg in segments {
-            if let Some(shape) = self.drawing_shape(seg, defaults.scale(), screen_scale) {
-                measure.add_run(shape.advance, shape.ascent, shape.descent);
+            if let Some(shape) = self.drawing_shape(seg, defaults.scale(), scales) {
+                let span = Some((0.0, shape.width()));
+                measure.add_run(shape.width(), span, shape.ascent, shape.descent);
                 continue;
             }
-            let font = RunFont::resolve(&seg.tags, defaults, screen_scale);
+            let font = RunFont::resolve(&seg.tags, defaults, scales);
             if let Ok(shaped) = font.shape_run(seg, &self.fonts) {
                 measure.add_run(
                     font.width(&shaped),
+                    font.letter_span(&shaped),
                     shaped.baseline,
                     shaped.height - shaped.baseline,
                 );

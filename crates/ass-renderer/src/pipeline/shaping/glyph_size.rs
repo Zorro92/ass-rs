@@ -4,6 +4,9 @@
 /// The size that libass shapes text and loads the outlines of glyphs at.
 pub(super) const SHAPING_SIZE: i64 = 256;
 
+/// A [`GlyphSize`] as part of a cache key.
+pub(crate) type GlyphSizeKey = ([u64; 2], bool);
+
 /// How large glyphs are in pixels, as ASS gives font sizes: from the font's
 /// ascender to its descender. `\fscx` and `\fscy` make it differ across and
 /// down.
@@ -13,6 +16,10 @@ pub struct GlyphSize {
     pub across: f64,
     /// The size that heights go by.
     pub down: f64,
+    /// Whether the font size is 0. The font says how large the glyphs are then:
+    /// one of its units is a 64th of a pixel where the numbers above are
+    /// [`SHAPING_SIZE`].
+    of_font: bool,
 }
 
 impl From<f32> for GlyphSize {
@@ -22,18 +29,27 @@ impl From<f32> for GlyphSize {
         Self {
             across: size,
             down: size,
+            of_font: false,
         }
     }
 }
 
 impl GlyphSize {
     /// Glyphs of a font `size` in pixels with an `\fscx` and `\fscy` of these
-    /// percentages.
+    /// fractions.
     pub(crate) fn scaled(size: f64, (scale_x, scale_y): (f64, f64)) -> Self {
+        let of_font = size == 0.0;
+        let size = if of_font { SHAPING_SIZE as f64 } else { size };
         Self {
-            across: scale_x / 100.0 * size,
-            down: scale_y / 100.0 * size,
+            across: scale_x * size,
+            down: scale_y * size,
+            of_font,
         }
+    }
+
+    /// Whether the font size is 0.
+    pub(super) fn is_of_font(self) -> bool {
+        self.of_font
     }
 
     /// The width and height in pixels of a 64th of a pixel at the shaping
@@ -54,9 +70,10 @@ impl GlyphSize {
         at_size(length, self.down)
     }
 
-    /// The bits of the size, for a cache key.
-    pub(crate) fn key(self) -> [u64; 2] {
-        [self.across, self.down].map(f64::to_bits)
+    /// The size as part of a cache key.
+    pub(crate) fn key(self) -> GlyphSizeKey {
+        let size = [self.across, self.down].map(f64::to_bits);
+        (size, self.of_font)
     }
 }
 
@@ -72,11 +89,20 @@ mod tests {
 
     #[test]
     fn each_axis_is_rounded_at_its_own_size() {
-        let size = GlyphSize::scaled(60.0, (100.0, 250.0));
+        let size = GlyphSize::scaled(60.0, (1.0, 2.5));
         assert_eq!((size.across, size.down), (60.0, 150.0));
         assert_eq!(size.x(5 * 64), 75.0 / 64.0);
         assert_eq!(size.y(5 * 64), 188.0 / 64.0, "187.5 rounds to even");
         assert_eq!(size.x(-6 * 64), -90.0 / 64.0);
         assert_eq!(size.units(), (60.0 / 16_384.0, 150.0 / 16_384.0));
+    }
+
+    #[test]
+    fn a_size_of_zero_is_not_the_shaping_size() {
+        let zero = GlyphSize::scaled(0.0, (1.0, 2.5));
+        assert_eq!(zero.units(), (1.0 / 64.0, 2.5 / 64.0));
+        let same = GlyphSize::scaled(256.0, (1.0, 2.5));
+        assert_eq!((same.across, same.down), (zero.across, zero.down));
+        assert_ne!(zero.key(), same.key());
     }
 }

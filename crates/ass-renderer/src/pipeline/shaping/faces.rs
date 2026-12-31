@@ -7,20 +7,24 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::charmap::glyph_index;
 use super::instances::parse_face;
+use super::shaping_fonts::StyledFont;
 use crate::pipeline::font_set::FontSet;
 use crate::utils::{LimitedCache, RenderError};
 use fontdb::ID as FontId;
 
 /// The memory that font files may take. One with Chinese, Japanese and Korean
 /// has 20 MB and more.
-const MAX_BYTES: usize = 128 << 20;
+pub(super) const MAX_BYTES: usize = 128 << 20;
+
+/// The contents of a font file.
+pub(super) type FontData = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
 /// A face's font data, kept alive so faces can be parsed from it.
 #[derive(Clone)]
 pub(super) struct LoadedFace {
     /// The face's id in the font database.
     pub(super) id: FontId,
-    data: Arc<dyn AsRef<[u8]> + Send + Sync>,
+    data: FontData,
     index: u32,
 }
 
@@ -38,6 +42,12 @@ impl LoadedFace {
         Ok(Self { id, data, index })
     }
 
+    /// The font file and the index of the face in it.
+    #[cfg(feature = "hinting")]
+    pub(super) fn file(&self) -> (&FontData, u32) {
+        (&self.data, self.index)
+    }
+
     /// Parse the face for tables and outlines.
     pub(super) fn ttf(&self) -> Result<ttf_parser::Face<'_>, RenderError> {
         parse_face(self.data.as_ref().as_ref(), self.index)
@@ -50,9 +60,12 @@ impl LoadedFace {
             .is_ok_and(|face| glyph_index(&face, ch).is_some())
     }
 
-    /// Parse the face for shaping.
-    pub(super) fn shaper(&self) -> Result<rustybuzz::Face<'_>, RenderError> {
-        self.ttf().map(rustybuzz::Face::from_face)
+    /// What HarfBuzz shapes text with in this face of `fonts`.
+    pub(super) fn shaping_font(&self, fonts: &FontSet) -> Result<Arc<StyledFont>, RenderError> {
+        fonts
+            .shaping_fonts()
+            .get(self.id, &self.data, self.index)
+            .ok_or_else(|| RenderError::FontError("Failed to read font rules".to_string()))
     }
 }
 

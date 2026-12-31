@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use tiny_skia::{Path, PathBuilder, Point, Rect, Transform};
 
-use crate::backends::geometry::map_points;
+use crate::backends::whole_path::WholePath;
 
 /// The units in a pixel of a glyph at the size that libass loads its outline
 /// at, or in the unit of a drawing.
@@ -18,12 +18,12 @@ pub(crate) const UNITS: f64 = 64.0;
 pub struct SourceOutline {
     /// A number that no other outline has, for cache keys.
     id: u64,
-    path: Path,
+    whole: WholePath,
 }
 
 impl PartialEq for SourceOutline {
     fn eq(&self, other: &Self) -> bool {
-        self.path == other.path
+        self.whole == other.whole
     }
 }
 
@@ -31,10 +31,14 @@ impl SourceOutline {
     /// The outline `path`, which is in units, with its points moved to whole
     /// ones, or `None` when nothing is left of it.
     pub(crate) fn new(path: &Path) -> Option<Self> {
+        Self::of(WholePath::of(path, 1.0))
+    }
+
+    /// The outline `whole`, or `None` for an empty one.
+    pub(crate) fn of(whole: WholePath) -> Option<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let whole = |point: Point| Some(Point::from_xy(point.x.round(), point.y.round()));
-        Some(Self {
-            path: map_points(path, whole)?,
+        (!whole.is_empty()).then(|| Self {
+            whole,
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         })
     }
@@ -56,9 +60,14 @@ impl SourceOutline {
     }
 
     /// The outline in units.
+    pub(crate) const fn whole(&self) -> &WholePath {
+        &self.whole
+    }
+
+    /// The outline in units, as close as `f32` comes to them.
     #[must_use]
-    pub const fn path(&self) -> &Path {
-        &self.path
+    pub fn path(&self) -> Option<Path> {
+        self.whole.path()
     }
 }
 
@@ -75,15 +84,12 @@ pub(crate) struct GlyphPlace {
     pub(crate) ascent: f32,
 }
 
-/// An outline and where it goes.
+/// The outline of a glyph, unless it draws nothing, and where it goes.
 #[derive(Clone, Debug)]
 pub(crate) struct PlacedOutline {
-    pub(crate) outline: Arc<SourceOutline>,
+    pub(crate) outline: Option<Arc<SourceOutline>>,
     pub(crate) place: GlyphPlace,
 }
-
-/// A [`PlacedOutline`] as bits.
-pub(crate) type OutlineKey = (u64, [u64; 4], [u32; 3]);
 
 impl PlacedOutline {
     /// The outline in pixels from the start of the run.
@@ -97,33 +103,18 @@ impl PlacedOutline {
             place.pen.x + place.offset.0 as f32,
             place.pen.y + place.offset.1 as f32,
         );
-        self.outline.path().clone().transform(place)
+        self.outline.as_ref()?.path()?.transform(place)
     }
 
     /// The left and right edge in pixels from the start of the run.
-    pub(crate) fn columns(&self) -> (f32, f32) {
-        let bounds = self.outline.path().bounds();
+    pub(crate) fn columns(&self) -> Option<(f32, f32)> {
+        let [left, _, right, _] = self.outline.as_ref()?.whole().bounds()?;
         let place = &self.place;
-        let column = |units: f32| {
+        let column = |units: i32| {
             let from_pen = f64::from(units).mul_add(place.scale.0, place.offset.0);
             from_pen as f32 + place.pen.x
         };
-        (column(bounds.left()), column(bounds.right()))
-    }
-
-    /// The bits of all this, for a cache key.
-    pub(crate) fn key(&self) -> OutlineKey {
-        let GlyphPlace {
-            scale: (width, height),
-            offset: (x, y),
-            pen,
-            ascent,
-        } = self.place;
-        (
-            self.outline.id,
-            [width, height, x, y].map(f64::to_bits),
-            [pen.x, pen.y, ascent].map(f32::to_bits),
-        )
+        Some((column(left), column(right)))
     }
 }
 
@@ -138,14 +129,13 @@ mod tests {
         path.move_to(0.4, -7.6);
         path.quad_to(3.5, 1.0, 9.9, 2.2);
         let outline = SourceOutline::new(&path.finish().expect("path")).expect("outline");
-        let expected = [(0.0, -8.0), (4.0, 1.0), (10.0, 2.0)].map(|(x, y)| Point::from_xy(x, y));
-        assert_eq!(outline.path().points(), expected);
+        assert_eq!(outline.whole().points(), [(0, -8), (4, 1), (10, 2)]);
     }
 
     #[test]
     fn every_outline_has_its_own_number() {
         let square = SourceOutline::square().expect("square");
-        let copy = SourceOutline::new(square.path()).expect("outline");
+        let copy = SourceOutline::of(square.whole().clone()).expect("outline");
         assert_eq!(*square, copy);
         assert_ne!(square.id, copy.id);
         assert_eq!(square.id, SourceOutline::square().expect("square").id);
@@ -154,7 +144,7 @@ mod tests {
     #[test]
     fn the_scale_comes_before_the_offset_and_the_pen() {
         let placed = PlacedOutline {
-            outline: SourceOutline::square().expect("square"),
+            outline: SourceOutline::square(),
             place: GlyphPlace {
                 scale: (0.5, 0.25),
                 offset: (-2.0, -20.0),
@@ -163,8 +153,8 @@ mod tests {
             },
         };
         let bounds = placed.path().expect("path").bounds();
-        assert_eq!(placed.columns(), (98.0, 130.0));
-        assert_eq!((bounds.left(), bounds.right()), placed.columns());
+        assert_eq!(placed.columns(), Some((98.0, 130.0)));
+        assert_eq!((bounds.left(), bounds.right()), (98.0, 130.0));
         assert_eq!((bounds.top(), bounds.bottom()), (-10.0, 6.0));
     }
 }

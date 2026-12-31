@@ -33,7 +33,7 @@ impl super::SoftwarePipeline {
         let banner = matches!(transition, Some(Transition::Banner { .. }));
 
         // Clone the style to avoid borrow issues
-        let style = self.styles.of_event(event.style).clone();
+        let style = self.styles.of_event(event).clone();
         let segments = self.read_segments(event, &style, time, banner);
 
         // Process text segments with proper style inheritance
@@ -41,7 +41,7 @@ impl super::SoftwarePipeline {
     }
 
     /// The text of `event`, drawn in `style`, with its tags as they are at
-    /// `time`.
+    /// `time`. A null character ends it.
     fn read_segments(
         &self,
         event: &Event,
@@ -61,7 +61,8 @@ impl super::SoftwarePipeline {
                 Some(self.resolve_text_defaults(style).style_values())
             },
         };
-        segment_text_with_tags(event.text, &context, banner)
+        let text = event.text.split('\0').next().unwrap_or_default();
+        segment_text_with_tags(text, &context, banner)
     }
 }
 
@@ -124,20 +125,24 @@ impl Pipeline for super::SoftwarePipeline {
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
         self.fonts = context.fonts().clone();
 
-        // Draw by layer, and in script order within a layer, as libass does.
-        let layer_of = |event: &Event| parse_int_header(event.layer.trim());
-        let mut sorted_events = events.to_vec();
-        sorted_events.sort_by_key(|event| layer_of(event));
+        // Lay out in script order, which decides what fonts are added for text
+        // that others lack. Draw by layer, and in script order within a layer,
+        // as libass does.
+        let mut events_by_layer = Vec::with_capacity(events.len());
+        for event in events {
+            let layer = parse_int_header(event.layer.trim());
+            events_by_layer.push((layer, *event, self.process_event(event, time, context)?));
+        }
+        events_by_layer.sort_by_key(|(layer, ..)| *layer);
 
         self.stacking.set_frame(context);
-        let mut layouts = Vec::with_capacity(sorted_events.len());
+        let mut layouts = Vec::with_capacity(events_by_layer.len());
         let mut stacked = Vec::new();
-        for event in sorted_events {
-            let layout = self.process_event(event, time, context)?;
+        for (layer, event, layout) in events_by_layer {
             if let Some(bbox) = layout.room {
                 let positioned = PositionedEvent {
                     bbox,
-                    layer: layer_of(event),
+                    layer,
                     margin_v: 0,
                     margin_l: 0,
                     margin_r: 0,

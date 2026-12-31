@@ -2,7 +2,7 @@
 //! engine): the expected sizes, offsets and FNV-1a hashes below come from
 //! running libass's `ass_blur.c` and `c/c_blur.c` on the same images.
 
-use super::{gaussian_blur, gaussian_blur_in_place, Blurred};
+use super::{can_blur, gaussian_blur, gaussian_blur_in_place, Blurred};
 
 /// The test images: xorshift32 noise with about a third of the pixels empty.
 fn image(width: usize, height: usize, mut seed: u32) -> Vec<u8> {
@@ -128,4 +128,14 @@ fn in_place_blur_keeps_the_source_window() {
         assert_eq!(mask[y * 21..(y + 1) * 21], full.data[start..start + 21]);
     }
     assert_eq!(mask[10 * 21 + 10], 40);
+}
+
+/// This blur makes a picture 8 pixels wider and higher, and rows end at a
+/// multiple of 16.
+#[test]
+fn only_pictures_up_to_a_size_are_blurred() {
+    let is_blurred = |width, height| can_blur((width, height), 1.0, 1.0);
+    assert_eq!(i32::MAX / 4 / 16_016, 33_520);
+    assert!(is_blurred(16_000, 33_512) && !is_blurred(16_000, 33_513));
+    assert!(is_blurred(16_008, 33_512) && !is_blurred(16_009, 33_512));
 }

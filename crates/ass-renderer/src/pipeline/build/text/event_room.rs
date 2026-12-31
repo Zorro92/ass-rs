@@ -10,7 +10,9 @@ use crate::collision::BoundingBox;
 use crate::pipeline::text_segmenter::TextSegment;
 
 /// The room of an event whose `lines` have this `event_box` and are laid out
-/// from `origin`, in frame pixels. `None` when it has no area.
+/// from `origin`, in frame pixels. `None` without lines. It has no width or a
+/// negative one when letter spacing puts the end of the text at its start or
+/// before that.
 ///
 /// The box grows by the border of the first line on top, of the last line
 /// below, and by the widest one on both sides.
@@ -31,8 +33,18 @@ pub(super) fn event_room(
     let width = (event_box.right - event_box.left) * scales.aspect + 2.0 * side + 0.5;
     let height = event_box.bottom - event_box.top + above + below;
     let whole = |value: f64| value.trunc() as f32;
-    let room = BoundingBox::new(whole(left), whole(top), whole(width), whole(height));
-    (room.width > 0.0 && room.height > 0.0).then_some(room)
+    Some(BoundingBox::new(
+        whole(left),
+        whole(top),
+        whole(width),
+        whole(height),
+    ))
+}
+
+/// Whether the event with this `room` and others keep clear of each other. As in
+/// libass, one with a negative width does.
+pub(super) fn has_area(room: &BoundingBox) -> bool {
+    room.width != 0.0 && room.height != 0.0
 }
 
 /// The widest border of a line's runs per axis, in whole pixels. Empty runs

@@ -1,15 +1,16 @@
 //! Making the strokes of an outline heavier the way FreeType does. How it
-//! moves the points was learned by comparing the glyphs of two dozen fonts
+//! moves the points was learned by comparing the glyphs of 200 fonts
 //! before and after.
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
+use super::edge::{Edge, ONE};
 use super::glyph_outline::{GlyphOutline, OutlinePoint};
 
 /// The cosine between the edges at a corner from which on it is so sharp that
-/// it does not move away from them.
-const SHARPEST: f64 = -0.9375;
+/// it does not move away from them, in parts of [`ONE`].
+const SHARPEST: i64 = -ONE / 16 * 15;
 
 impl GlyphOutline {
     /// Move the edges outwards by half of `strength`, and all of the outline
@@ -22,7 +23,7 @@ impl GlyphOutline {
         if area == 0 {
             return;
         }
-        let reach = f64::from(half) * area.signum() as f64;
+        let reach = i64::from(half) * area.signum();
         for contour in &mut self.contours {
             let shifts: Vec<_> = (0..contour.len())
                 .map(|at| corner_shift(contour, at, reach))
@@ -53,47 +54,32 @@ impl GlyphOutline {
 /// How far point `at` moves when the edges of an anticlockwise `contour` move
 /// outwards by `reach`, or those of a clockwise one by `-reach`. `None` when
 /// all the points are at one place.
-fn corner_shift(contour: &[OutlinePoint], at: usize, reach: f64) -> Option<(i32, i32)> {
+fn corner_shift(contour: &[OutlinePoint], at: usize, reach: i64) -> Option<(i32, i32)> {
     let count = contour.len();
     let corner = contour[at];
     let from = (1..count).find_map(|back| Edge::new(contour[(at + count - back) % count], corner));
     let to = (1..count).find_map(|on| Edge::new(corner, contour[(at + on) % count]));
     let (from, to) = (from?, to?);
-    let cosine = from.x.mul_add(to.x, from.y * to.y);
+    let part = |a, b| share(a, b, ONE);
+    let cosine = part(from.x, to.x) + part(from.y, to.y);
     if cosine <= SHARPEST {
         return Some((0, 0));
     }
-    let mut length = reach / (1.0 + cosine);
-    let inwards = (from.y.mul_add(to.x, -(from.x * to.y))) * reach.signum();
-    if inwards > 0.0 {
-        let limit = from.length.min(to.length) / inwards;
-        length = length.clamp(-limit, limit);
-    }
-    let whole = |shift: f64| (shift + 0.5).floor() as i32;
-    Some((
-        whole((from.y + to.y) * length),
-        whole(-(from.x + to.x) * length),
-    ))
+    let inwards = (part(from.y, to.x) - part(from.x, to.y)) * reach.signum();
+    let (room, spread) = (from.length.min(to.length), ONE + cosine);
+    let (length, whole) = if part(reach.abs(), inwards) <= part(room, spread) {
+        (reach, spread)
+    } else {
+        (room * reach.signum(), inwards)
+    };
+    let shift = |parts| share(parts, length, whole) as i32;
+    Some((shift(from.y + to.y), shift(-(from.x + to.x))))
 }
 
-/// The direction and the length of the way between two points.
-struct Edge {
-    x: f64,
-    y: f64,
-    length: f64,
-}
-
-impl Edge {
-    /// `None` when the points are at the same place.
-    fn new(from: OutlinePoint, to: OutlinePoint) -> Option<Self> {
-        let (x, y) = (f64::from(to.x - from.x), f64::from(to.y - from.y));
-        let length = x.hypot(y);
-        (length > 0.0).then(|| Self {
-            x: x / length,
-            y: y / length,
-            length,
-        })
-    }
+/// `a / whole` of `b`, rounded to a whole number, halves away from zero.
+fn share(a: i64, b: i64, whole: i64) -> i64 {
+    let product = a * b;
+    product.signum() * ((product.abs() + whole / 2) / whole)
 }
 
 #[cfg(test)]
@@ -174,6 +160,56 @@ mod tests {
         spike.embolden(20);
         let expected = polygons(&[&[(0, 0), (1010, 13), (0, 26)]]);
         assert_eq!(spike, expected);
+    }
+
+    /// A notch from below, whose tip is so sharp that the lengths of its edges
+    /// limit how far it goes. That limit and the one for all corners are close
+    /// to each other: in whole units FreeType, whose points are expected here,
+    /// finds them the same.
+    #[test]
+    fn limits_are_compared_in_whole_units() {
+        let points = [
+            (0, 0),
+            (1000, 0),
+            (1000, 1824),
+            (1232, 1472),
+            (2400, 0),
+            (3000, 0),
+            (3000, 3000),
+            (0, 3000),
+        ];
+        let mut outline = polygons(&[&points]);
+        outline.embolden(256);
+        let tip = outline.contours[0][2];
+        assert_eq!((tip.x, tip.y), (1256, 1525));
+    }
+
+    /// The edge before the middle corner is 11.3 units long, which are 11 for
+    /// FreeType, whose points are expected here.
+    #[test]
+    fn edges_are_whole_units_long() {
+        let points = [
+            (0, 0),
+            (1000, 0),
+            (1000, 1000),
+            (992, 992),
+            (792, 982),
+            (0, 1000),
+        ];
+        let mut outline = polygons(&[&points]);
+        outline.embolden(256);
+        let corner = outline.contours[0][3];
+        assert_eq!((corner.x, corner.y), (1108, 1148));
+    }
+
+    /// The directions of the edges are not the nearest ones that fit in 65536ths
+    /// for FreeType, whose points are expected here.
+    #[test]
+    fn directions_are_as_close_as_those_of_freetype() {
+        let slope = [(0, 0), (250, 1), (130, 440)];
+        assert_emboldened(&[&slope], 256, &[&[(-43, -1), (545, 2), (263, 1036)]]);
+        let steep = [(0, 0), (110, 2), (160, 210)];
+        assert_emboldened(&[&steep], 256, &[&[(-134, -5), (339, 4), (555, 899)]]);
     }
 
     /// The notch of an L whose edges are shorter than the shift: the corner

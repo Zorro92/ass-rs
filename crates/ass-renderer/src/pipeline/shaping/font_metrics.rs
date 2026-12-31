@@ -2,6 +2,9 @@
 
 use ttf_parser::Face;
 
+use super::font_measures::Extent;
+use super::shaping_fonts::StyledFont;
+
 /// Font metrics with VSFilter compatibility
 #[derive(Debug, Clone)]
 pub struct FontMetrics {
@@ -25,40 +28,46 @@ impl FontMetrics {
     /// default ascender/descender, then the OS/2 typographic metrics, and finally
     /// the font's bounding box.
     pub fn from_face(face: &Face) -> Self {
-        let units_per_em = f32::from(face.units_per_em());
         let os2 = face.tables().os2;
+        let windows = os2.map(|os2| (os2.windows_ascender(), os2.windows_descender()));
+        let typographic = os2.map(|os2| (os2.typographic_ascender(), os2.typographic_descender()));
+        let own = (face.ascender(), face.descender());
+        Self::choose(face, windows, own, typographic)
+    }
 
-        if let Some(os2) = os2 {
-            let ascender = f32::from(os2.windows_ascender());
-            let descender = f32::from(os2.windows_descender());
-            if ascender - descender != 0.0 {
-                return Self {
-                    ascender,
-                    descender,
-                    line_gap: 0.0,
-                    units_per_em,
-                    uses_os2: true,
-                };
-            }
-        }
+    /// The same for `font`, which is parsed as `face`, in its style.
+    pub(super) fn of(face: &Face<'_>, font: &StyledFont) -> Self {
+        let windows = font.windows_extent(face);
+        let typographic = font.typographic_extent(face);
+        Self::choose(face, windows, font.extent(face), typographic)
+    }
 
-        let line_gap = f32::from(face.line_gap());
+    fn choose(
+        face: &Face<'_>,
+        windows: Option<Extent>,
+        own: Extent,
+        typographic: Option<Extent>,
+    ) -> Self {
+        let units_per_em = f32::from(face.units_per_em());
         let bbox = face.global_bounding_box();
-        let (ascender, descender) = [
-            Some((face.ascender(), face.descender())),
-            os2.map(|t| (t.typographic_ascender(), t.typographic_descender())),
-            Some((bbox.y_max, bbox.y_min)),
-        ]
-        .into_iter()
-        .flatten()
-        .map(|(a, d)| (f32::from(a), f32::from(d)))
-        .find(|(a, d)| a - d != 0.0)
-        .unwrap_or((units_per_em, 0.0));
-
+        let units = |(up, down): Extent| (f32::from(up), f32::from(down));
+        let has_height = |extent: &(f32, f32)| extent.0 - extent.1 != 0.0;
+        if let Some((ascender, descender)) = windows.map(units).filter(has_height) {
+            return Self {
+                ascender,
+                descender,
+                line_gap: 0.0,
+                units_per_em,
+                uses_os2: true,
+            };
+        }
+        let others = [Some(own), typographic, Some((bbox.y_max, bbox.y_min))];
+        let mut others = others.into_iter().flatten().map(units);
+        let (ascender, descender) = others.find(has_height).unwrap_or((units_per_em, 0.0));
         Self {
             ascender,
             descender,
-            line_gap,
+            line_gap: f32::from(face.line_gap()),
             units_per_em,
             uses_os2: false,
         }
@@ -69,18 +78,24 @@ impl FontMetrics {
         self.ascender - self.descender
     }
 
+    /// What a font size is the height of, in font units: the ascender minus the
+    /// descender, or the em if that is nothing.
+    pub(super) fn sized_height(&self) -> f32 {
+        let height = self.real_height();
+        if height > 0.0 {
+            height
+        } else {
+            self.units_per_em
+        }
+    }
+
     /// Em size in pixels for an ASS font size.
     ///
     /// ASS font sizes, as in VSFilter and libass, give the height of the
     /// ascender-to-descender box rather than the em, so fonts whose
     /// ascent plus descent differs from their em are scaled to fit.
     pub fn em_size(&self, font_size: f32) -> f32 {
-        let height = self.real_height();
-        if height > 0.0 {
-            font_size * self.units_per_em / height
-        } else {
-            font_size
-        }
+        font_size * self.units_per_em / self.sized_height()
     }
 
     /// Calculate line height at given font size.

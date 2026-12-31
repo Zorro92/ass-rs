@@ -27,6 +27,14 @@ impl Step<'_> {
         *current = current.map(|length| length.max(0.0));
     }
 
+    /// Move a scale, which is given in percent.
+    pub(super) fn scale(self, current: &mut Option<f64>, style: f64) {
+        *current = self.value.map(|value| {
+            let scale = c_atof(value) / 100.0;
+            self.between(current.unwrap_or(style), scale).max(0.0)
+        });
+    }
+
     /// Move a font size. A value with a sign is relative, in tenths of the
     /// current size, and a size that is not above 0 is the style's.
     pub(super) fn font_size(self, current: &mut Option<f64>, style: f64) {

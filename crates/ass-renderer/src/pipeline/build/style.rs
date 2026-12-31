@@ -16,7 +16,7 @@ use ass_core::Spans;
 
 use crate::layout::convert_ssa_alignment;
 use crate::pipeline::script_res::parse_int_header;
-use crate::pipeline::shaping::{BOLD, REGULAR};
+use crate::pipeline::tag_processor::Boldness;
 
 /// Owned style for storing in pipeline
 #[derive(Clone)]
@@ -28,8 +28,7 @@ pub(super) struct OwnedStyle {
     pub(super) secondary_colour: String,
     pub(super) outline_colour: String,
     pub(super) back_colour: String,
-    /// 400, or 700 if it is bold.
-    pub(super) weight: u16,
+    pub(super) bold: Boldness,
     pub(super) italic: String,
     pub(super) underline: String,
     pub(super) strikeout: String,
@@ -64,11 +63,7 @@ impl OwnedStyle {
             secondary_colour: style.secondary_colour.to_string(),
             outline_colour: style.outline_colour.to_string(),
             back_colour: style.back_colour.to_string(),
-            weight: if style_flag(style.bold) {
-                BOLD
-            } else {
-                REGULAR
-            },
+            bold: Boldness::of_style(style_flag(style.bold)),
             italic: style.italic.to_string(),
             underline: style.underline.to_string(),
             strikeout: style.strikeout.to_string(),
@@ -101,7 +96,7 @@ impl OwnedStyle {
             secondary_colour: "&H00FFFF00".into(),
             outline_colour: "&H00000000".into(),
             back_colour: "&H80000000".into(),
-            weight: 200,
+            bold: Boldness::BUILT_IN,
             italic: "0".into(),
             underline: "0".into(),
             strikeout: "0".into(),

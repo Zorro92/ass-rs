@@ -7,11 +7,11 @@ use tiny_skia::{PathBuilder, Point};
 use super::{RunEffects, Window};
 use crate::backends::coverage::ops::Positioned;
 use crate::backends::software::text::glyph_mask::GlyphMasks;
-use crate::backends::software::text::placement::{FirstGlyph, Placement};
+use crate::backends::software::text::placement::{Placement, RunGlyph};
 use crate::backends::software::text::run_masks::RunMasks;
+use crate::backends::software::text::run_projection::RunProjection;
 use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
-use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::TextEffect;
+use crate::pipeline::{RunView, TextEffect};
 
 const FRAME: (u32, u32) = (90, 60);
 
@@ -44,7 +44,7 @@ fn wheel() -> PlacedOutline {
     builder.push_circle(middle, middle, 30.0 * 64.0);
     let outline = SourceOutline::new(&builder.finish().expect("wheel")).expect("outline");
     PlacedOutline {
-        outline: Arc::new(outline),
+        outline: Some(Arc::new(outline)),
         place: GlyphPlace {
             scale: (1.0 / 64.0, 1.0 / 64.0),
             offset: (0.0, 0.0),
@@ -56,32 +56,24 @@ fn wheel() -> PlacedOutline {
 
 /// The masks of the wheel at `(x, y)` in a `frame`-sized picture, and the pixel
 /// they are placed from.
-fn masks((x, y): (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
+fn masks(origin: (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
     let run = effects();
-    let shaped = ShapedText {
-        glyphs: Vec::new(),
-        width: 800.0,
-        height: 800.0,
-        baseline: 0.0,
-        font_size: 800.0,
-        ascent: 0.0,
-        descent: 800.0,
-        ink_min: 0.0,
-        ink_max: 800.0,
+    let wheel = [RunGlyph {
+        glyph: wheel(),
+        backdrop: None,
+        starts_sweep: true,
+    }];
+    let view = RunView {
+        origin,
+        camera: 300.0,
+        ..RunView::default()
     };
-    let wheel = wheel();
-    let first = FirstGlyph::new(wheel.place, Some(&wheel.outline));
-    let placement = Placement::new(&run, &shaped, (x, y), 1.0, [Ok(first)]);
-    let placement = placement.expect("outlines").expect("a glyph that is drawn");
+    let projection = RunProjection::new(&view, 1.0, &run);
+    let mut kept = GlyphMasks::default();
+    let placement = Placement::new(&wheel, &projection, Some((9.0, 9.0)), &mut kept);
+    let placement = placement.expect("a glyph that is drawn");
     let window = Window::new(&run, placement.pixel, frame);
-    let masks = RunMasks::new(
-        &[wheel],
-        None,
-        &run,
-        &placement,
-        &window,
-        &mut GlyphMasks::default(),
-    );
+    let masks = RunMasks::new(&placement.shapes, &run, &window, &mut kept);
     (masks, placement.pixel)
 }
 
@@ -101,15 +93,22 @@ fn shown(mask: Option<&Positioned>, pixel: (i32, i32)) -> Vec<u8> {
         .collect()
 }
 
-/// One pixel may differ by more than rounding: the fill is cut out of a border
-/// where it is as dense, and only halved where the border is a hair denser.
 #[test]
 fn a_cut_mask_shows_what_the_whole_one_does() {
-    for (x, y) in [(-20, -30), (-355, -385), (40, 25), (-770, -300), (60, -790)] {
+    for (x, y) in [
+        (-20, -30),
+        (-355, -385),
+        (-771, -300),
+        (-300, -771),
+        (40, 25),
+        (-770, -300),
+        (60, -790),
+    ] {
         let place = (f64::from(x), f64::from(y));
         let (cut, pixel) = masks(place, FRAME);
         let (whole, _) = masks(place, (4000, 4000));
         assert!(cut.cut.is_some() && whole.cut.is_none());
+        let (cut, whole) = (cut.softened(&effects()), whole.softened(&effects()));
         for (kind, under_fill) in [
             ("fill", true),
             ("border", true),
@@ -119,7 +118,7 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
             let mask = |masks: &RunMasks| match kind {
                 "fill" => masks.fill.clone(),
                 "border" => masks.border(under_fill).cloned(),
-                _ => masks.shadow((25.5, -14.0), under_fill),
+                _ => masks.shadow((25 * 64 + 32, -14 * 64), under_fill),
             };
             let (got, want) = (mask(&cut), mask(&whole));
             let got_size = got.as_ref().map_or(0, |(tile, ..)| tile.data.len());
@@ -128,14 +127,9 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
                 "{kind} at {place:?}: {got_size} pixels"
             );
             let (got, want) = (shown(got.as_ref(), pixel), shown(want.as_ref(), pixel));
-            let differ = got
-                .iter()
-                .zip(&want)
-                .filter(|(a, b)| a.abs_diff(**b) > 2)
-                .count();
             assert!(
-                differ <= 1,
-                "{kind} at {place:?}, under the fill: {under_fill}: {differ} pixels differ"
+                got == want,
+                "{kind} at {place:?}, under the fill: {under_fill}"
             );
         }
     }
@@ -152,11 +146,28 @@ fn a_small_mask_is_whole_and_serves_every_window() {
     assert!(!window((x + 1, y)).shows(cut.cut));
 }
 
+/// The blur and the `\\be` spread equally far, but only the blur needs a mask
+/// that starts at the right pixel.
+#[test]
+fn a_mask_cut_for_soft_edges_does_not_serve_a_blur() {
+    let run = |effect| RunEffects::with(&[effect]);
+    let blur = run(TextEffect::Blur {
+        radius_x: 1.0,
+        radius_y: 1.0,
+    });
+    let edges = run(TextEffect::EdgeBlur { radius: 4.0 });
+    let window = |run: &RunEffects| Window::new(run, (0, 0), FRAME);
+    let (blurred, soft) = (window(&blur), window(&edges));
+    assert_eq!(blurred.cut.area, soft.cut.area);
+    assert!(blurred.shows(Some(blurred.cut)) && soft.shows(Some(soft.cut)));
+    assert!(!blurred.shows(Some(soft.cut)));
+}
+
 #[test]
 fn the_size_of_masks_counts_the_ones_made_later() {
     let (masks, _) = masks((0.0, 0.0), (4000, 4000));
     let most = masks.max_size();
-    let later = [masks.border(false).cloned(), masks.shadow((0.5, 0.5), true)];
+    let later = [masks.border(false).cloned(), masks.shadow((32, 32), true)];
     let made = [masks.fill.clone(), masks.border(true).cloned()];
     let all = made.iter().chain(&later).flatten();
     let bytes: usize = all.map(|(tile, ..)| tile.data.len()).sum();

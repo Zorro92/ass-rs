@@ -6,8 +6,7 @@ use alloc::vec::Vec;
 
 use core::ops::Range;
 
-use rustybuzz::Script as ShapedScript;
-use ttf_parser::Tag;
+use harfrust::{Script as ShapedScript, Tag};
 use unicode_script::{Script, UnicodeScript};
 
 /// A byte range of the text that is shaped as one script.
@@ -27,15 +26,20 @@ pub(super) fn script_runs(text: &str) -> Vec<ScriptRun> {
     runs_of(text, scripts_of(text))
 }
 
-/// Split `text`, a part of a longer one in which its first character has the
-/// script `first`, as [`script_runs`] does.
+/// Split `text`, a part of a longer one in which its first character belongs
+/// to the script `first` if many scripts use it, as [`script_runs`] does.
 pub(super) fn script_runs_from(text: &str, first: Script) -> Vec<ScriptRun> {
+    runs_of(text, scripts_from(text, first))
+}
+
+/// Like [`scripts_of`], of a `text` for [`script_runs_from`].
+fn scripts_from(text: &str, first: Script) -> Vec<(usize, Script)> {
     let mut chars = own_scripts(text);
-    if let Some((_, script)) = chars.first_mut() {
+    if let Some((_, script)) = chars.first_mut().filter(|(_, script)| is_shared(*script)) {
         *script = first;
     }
     inherit(chars.iter_mut().map(|(_, script)| script));
-    runs_of(text, chars)
+    chars
 }
 
 /// Where the characters of `text` start and the scripts they belong to.
@@ -91,8 +95,8 @@ fn shaped_script(script: Script) -> Option<ShapedScript> {
     if is_shared(script) || script == Script::Unknown {
         return None;
     }
-    let tag = Tag::from_bytes_lossy(script.short_name().as_bytes());
-    ShapedScript::from_iso15924_tag(tag)
+    let name = script.short_name().as_bytes().first_chunk()?;
+    ShapedScript::from_iso15924_tag(Tag::new(name))
 }
 
 #[cfg(test)]

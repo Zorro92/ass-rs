@@ -136,6 +136,9 @@ fn events_without_a_style_field_have_the_built_in_style() {
     for format in ["Start, End, Text", "Start, End, Text, Style"] {
         let events = format!("[Events]\nFormat: {format}\nDialogue: 0:00:00.00,0:00:10.00,First\n");
         assert!(frame(&[INFO, STYLES, &events]) == plain, "{format}");
+        let empty = SECOND.replace("Default", "");
+        let both = frame(&[INFO, STYLES, &events, EVENTS, &empty]);
+        assert!(both == frame(&[INFO, &built_in, EVENTS, FIRST, STYLES, EVENTS, SECOND]));
     }
 }
 
@@ -148,4 +151,44 @@ fn a_style_keeps_the_scale_of_its_own_format() {
         .map(|[first, second]| frame(&[INFO, first, second, EVENTS, &event]));
     assert!(before == after);
     assert!(before.iter().any(|&value| value > 0), "nothing is drawn");
+}
+
+/// An event takes the style that its name stands for when it is read. A reset
+/// finds every style.
+#[test]
+fn events_know_only_the_styles_before_them() {
+    let sign = STYLES.replace("Default,Arial,30", "Sign,Arial,40");
+    let event = FIRST.replace("Default", "Sign");
+    let unknown = frame(&[INFO, EVENTS, FIRST]);
+    assert!(unknown.iter().any(|&value| value > 0), "nothing is drawn");
+    assert!(frame(&[INFO, EVENTS, FIRST, STYLES]) == unknown);
+    assert!(frame(&[INFO, EVENTS, &event, STYLES, &sign]) == unknown);
+    assert!(is_plain(&[INFO, STYLES, EVENTS, &event, &sign], &[FIRST]));
+    assert!(is_plain(&[INFO, EVENTS, STYLES, EVENTS, FIRST], &[FIRST]));
+    let first = STYLES.replace("Default,Arial,30", "Sign,Arial,20");
+    let twice = [INFO, &first, EVENTS, &event, &sign];
+    assert!(frame(&twice) == frame(&[INFO, &first, EVENTS, &event]));
+    let reset = event.replace("First", "{\\rSign}First");
+    let late = frame(&[INFO, STYLES, EVENTS, &reset, &sign]);
+    assert!(late == frame(&[INFO, &sign, EVENTS, &event]));
+}
+
+/// libass takes it for the end of the script.
+#[test]
+fn nothing_counts_after_a_null_character() {
+    let cut = FIRST.replace("First", "First\0 and more");
+    assert!(is_plain(&[INFO, STYLES, EVENTS, &cut, SECOND], &[FIRST]));
+}
+
+#[test]
+fn events_in_graphics_count() {
+    let parts = [
+        INFO,
+        STYLES,
+        EVENTS,
+        FIRST,
+        "[Graphics]\nfilename: a.png\n1W&U\n\n",
+        SECOND,
+    ];
+    assert!(is_plain(&parts, &[FIRST, SECOND]));
 }

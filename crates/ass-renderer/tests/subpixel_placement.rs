@@ -118,3 +118,17 @@ fn a_turned_drawing_keeps_its_fraction() {
     let turned = sides(r"\pos(100.5,50)\org(110.5,60)\fry180");
     assert!(plain.0.abs_diff(turned.0) <= 2 && plain.1.abs_diff(turned.1) <= 2);
 }
+
+/// The drawing is about 7/9 as wide as without the tag, which makes it exactly
+/// 52.5 steps from the middle to its edges. libass works with fractions, not
+/// percentages, and comes out a last digit above that.
+#[test]
+fn a_moving_scale_is_worked_out_as_a_fraction() {
+    let drawn = |tags: &str| {
+        let text = format!(r"{{\an5\pos(160,90){tags}\p1}}m 0 0 l 16 0 16 16 0 16");
+        render(&text, 100)
+    };
+    let moving = drawn(r"\t(0,1500,\fscx59.375)");
+    assert!(moving == drawn(r"\fscx73"));
+    assert!(moving != drawn(r"\fscx72.9"));
+}

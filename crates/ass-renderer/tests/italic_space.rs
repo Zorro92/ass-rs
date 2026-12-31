@@ -85,6 +85,37 @@ fn spaces_after_the_last_italic_letter_move_along() {
     assert_near(left, spaced);
 }
 
+/// Characters without a width of their own are passed over, but not a space
+/// with a line along it.
+#[test]
+fn the_last_character_with_ink_gets_the_room() {
+    let f = shape("f", true).width;
+    let empty = r"{\p1}m 10 10{\p0}";
+    for unseen in ["\u{200b}", "\u{200c}", empty] {
+        let (left, _) = blue_columns(&format!(r"{{\i1}}f{unseen}{BLUE_H}"));
+        assert_near(left, h_at(f + overhang()));
+    }
+    let (left, _) = blue_columns(&format!(r"{{\i1}}f{{\u1}} {{\u0}}{BLUE_H}"));
+    assert_near(left, h_at(shape("f ", true).width));
+}
+
+/// An underline is as long as its letter is wide without the letter spacing.
+#[test]
+fn lined_letters_take_as_much_room_as_their_line() {
+    let width = |text| shape(text, true).width;
+    let (left, _) = blue_columns(&format!(r"{{\i1\u1\fsp-30}}a {{\u0\fsp0}}{BLUE_H}"));
+    assert_near(left, h_at(width("a ") - 30.0));
+    let (left, _) = blue_columns(&format!(r"{{\i1\s1\fsp-30}}aa{{\s0\fsp0}}{BLUE_H}"));
+    assert_near(left, h_at(width("aa") - 30.0));
+}
+
+/// A character that joined the letter before it is measured, but not placed.
+#[test]
+fn a_part_of_a_letter_keeps_the_room_from_it() {
+    let (left, _) = blue_columns(&format!("{{\\i1}}f\u{301}{BLUE_H}"));
+    assert_near(left, h_at(shape("f\u{301}", true).width));
+}
+
 #[test]
 fn letters_that_stay_in_their_room_get_no_more() {
     let (left, _) = blue_columns(&format!(r"{{\i1}}a{BLUE_H}"));

@@ -4,6 +4,7 @@
 #![cfg(all(feature = "software-backend", feature = "analysis-integration"))]
 
 use ass_core::parser::Script;
+use ass_renderer::backends::coverage::RenderBitmap;
 use ass_renderer::backends::BackendType;
 use ass_renderer::renderer::{RenderContext, Renderer};
 
@@ -13,16 +14,22 @@ const W: usize = 640;
 /// puts that back to the `\pos` point.
 const SHADOW: &str = r"\shad60\org(360,210)";
 
-/// Render `text` at (300, 150) with a white fill and a green shadow, 40 px
-/// Arial, no border.
-fn render(text: &str) -> Vec<u8> {
-    let script = format!(
+/// A script with `text` at (300, 150) with a white fill and a green shadow, 40
+/// px Arial, no border.
+fn script(text: &str) -> String {
+    format!(
         "[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H0000FF00,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{{\\an7\\pos(300,150)}}{text}\n"
-    );
-    let script = Script::parse(&script).expect("parse");
-    let mut renderer =
-        Renderer::new(BackendType::Software, RenderContext::new(640, 360)).expect("renderer");
-    renderer
+    )
+}
+
+fn renderer() -> Renderer {
+    Renderer::new(BackendType::Software, RenderContext::new(640, 360)).expect("renderer")
+}
+
+fn render(text: &str) -> Vec<u8> {
+    let source = script(text);
+    let script = Script::parse(&source).expect("parse");
+    renderer()
         .render_frame(&script, 100)
         .expect("render")
         .data()
@@ -90,4 +97,36 @@ fn stretched_and_underlined_text_keep_the_shadow_distance() {
             );
         }
     }
+}
+
+/// The right edge of the shadow of a square of `size` pixels, half a pixel away
+/// from it: across the middle of the square and in the last row with ink.
+fn shadow_edge(size: u32) -> [Vec<u8>; 2] {
+    let text = format!(r"{{\shad0.5\p1}}m 0 0 l {size} 0 {size} {size} 0 {size}");
+    let source = script(&text);
+    let script = Script::parse(&source).expect("parse");
+    let bitmaps = renderer().render_frame_bitmaps(&script, 100);
+    let bitmaps = bitmaps.expect("render");
+    let shadow = bitmaps.iter().find_map(|bitmap| match bitmap {
+        RenderBitmap::Coverage {
+            width,
+            coverage,
+            color: [_, _, 0, _],
+            ..
+        } => Some(coverage.chunks_exact(*width as usize)),
+        _ => None,
+    });
+    let rows: Vec<_> = shadow.expect("shadow").collect();
+    let ink = |row: &[u8]| row.iter().rposition(|&coverage| coverage > 0);
+    let last = rows.iter().rfind(|row| ink(row).is_some()).expect("ink");
+    [rows[8], last].map(|row| row[size as usize..=ink(row).expect("ink")].to_vec())
+}
+
+/// libass rounds the size of a mask up to a multiple of 16 pixels and moves a
+/// shadow within it. The mask of a square of 14 pixels has 16, and its last
+/// column has no other to pass coverage on to.
+#[test]
+fn a_shadow_stays_within_the_mask_of_libass() {
+    assert_eq!(shadow_edge(13), [vec![253, 128, 1], vec![126, 64]]);
+    assert_eq!(shadow_edge(14), [vec![253, 128], vec![126, 64]]);
 }

@@ -79,3 +79,52 @@ fn a_format_counts_until_the_next_one() {
     assert_eq!(starts, ["0:00:01.00", "0:00:02.00"]);
     assert_eq!(script.events_format(), Some(&["End", "Start", "Text"][..]));
 }
+
+#[test]
+fn a_header_with_spaces_in_its_brackets_is_unknown() {
+    let line = "Dialogue: 0:00:01.00,0:00:02.00,Two\n";
+    let content = format!("{EVENTS}[ Script Info ]\n{line}[Events ]\n{line}");
+    assert_eq!(
+        sections(&content),
+        [("Events", 1), ("Events", 1), ("Events", 1)]
+    );
+}
+
+/// The same setting without the space counts.
+#[test]
+fn a_setting_with_a_space_before_its_colon_is_unknown() {
+    let content = "[Script Info]\nPlayResX : 1280\n PlayResY: 720\n";
+    let script = Parser::new(content).parse();
+    let Some(Section::ScriptInfo(info)) = script.sections().first() else {
+        panic!("script info");
+    };
+    assert_eq!(info.get_field("PlayResX"), None);
+    assert_eq!(info.get_field("PlayResY"), Some("720"));
+}
+
+/// To libass, `[Graphics]` is unknown.
+#[test]
+fn lines_in_graphics_belong_to_the_section_before() {
+    let line = "Dialogue: 0:00:01.00,0:00:02.00,Two\n";
+    let content = format!("{EVENTS}[Graphics]\nfilename: a.png\n[W&U\n\n{line}[Fonts]\n");
+    let expected = [("Events", 1), ("Events", 1), ("Graphics", 1), ("Fonts", 0)];
+    assert_eq!(sections(&content), expected);
+    let content = format!("{EVENTS}[Graphics]\nfilename: a.png\n1W&U\n[W&U\n");
+    assert_eq!(sections(&content), [("Events", 1), ("Graphics", 1)]);
+    assert_eq!(Parser::new(&content).parse().issues(), []);
+}
+
+/// The rest of its line stays, for others to report it.
+#[test]
+fn no_line_counts_after_a_null_character() {
+    let line = "Dialogue: 0:00:01.00,0:00:02.00,Two";
+    let content = format!("{EVENTS}{line}\0 more\n{line}\n");
+    let script = Parser::new(&content).parse();
+    let Some(Section::Events(events)) = script.sections().last() else {
+        panic!("events");
+    };
+    let texts: Vec<_> = events.iter().map(|event| event.text).collect();
+    assert_eq!(texts, ["One", "Two\0 more"]);
+    assert_eq!(script.source(), content);
+    assert_eq!(script.issues().len(), 1);
+}

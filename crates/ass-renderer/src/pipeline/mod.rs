@@ -18,15 +18,20 @@ pub mod edge_blur;
 pub mod font_loader;
 pub mod font_set;
 pub mod outline;
+pub mod platform_fonts;
+mod run_view;
 pub mod script_res;
 pub mod shaping;
 pub mod tag_processor;
+mod text_part;
 pub mod text_segmenter;
 pub mod validation;
 
 mod build;
 pub(crate) use build::is_animated;
 pub use build::SoftwarePipeline;
+pub use run_view::{RunView, Shear};
+pub use text_part::TextPart;
 
 /// Pipeline trait for processing events
 pub trait Pipeline: Send + Sync {
@@ -79,7 +84,7 @@ pub enum IntermediateLayer {
     /// Vector graphics layer
     Vector(VectorData),
     /// Text layer
-    Text(TextData),
+    Text(Box<TextData>),
 }
 
 impl IntermediateLayer {
@@ -178,7 +183,7 @@ pub struct TextData {
     /// the event
     pub fill_pass: DrawPass,
     /// Text content
-    pub text: String,
+    pub text: TextPart,
     /// Font family
     pub font_family: String,
     /// Font size in pixels, scaled by `\fscx` and `\fscy`
@@ -189,13 +194,16 @@ pub struct TextData {
     pub x: f64,
     /// Y position, where the run is drawn and cut to its clips and the frame
     pub y: f64,
+    /// The place of the run's baseline and what the run is seen from, which
+    /// text is drawn by
+    pub view: RunView,
     /// How many pixels what is left of it is then moved down, or up if
     /// negative, to keep clear of other events
     pub shift: i32,
     /// The width of a pixel of the frame over its height, by which the run is
-    /// stretched sideways once it is turned. The run's place, its size and all
-    /// of its effects are in square pixels before that, except the offset of
-    /// the shadow, the blur and the clips, which are in the frame's.
+    /// stretched sideways once it is turned. The run's place and its size are
+    /// in square pixels before that. The border, the offset of the shadow, the
+    /// blur and the clips are in the frame's.
     pub pixel_aspect: f64,
     /// Text effects
     pub effects: SmallVec<[TextEffect; 3]>,
@@ -208,9 +216,19 @@ pub struct TextData {
     pub kerning: bool,
     /// The two-letter code of the script's `Language` header, if it has one.
     pub language: Option<[u8; 2]>,
-    /// The place of the text in its event, when the direction of the text is
-    /// worked out over the whole event (`Encoding` -1).
+    /// The place of the text in its event, if there is more text in that. With
+    /// the `Encoding` -1, its direction is worked out over the whole event.
     pub flow: Option<Box<shaping::TextFlow>>,
+    /// Whether this is more of the style run that the layer before is a piece
+    /// of. The pieces of a run read in different directions but are drawn as
+    /// one, in the look of the first one.
+    pub goes_on: bool,
+    /// Where the letter starts in the text that takes as much room as it covers,
+    /// because upright text follows its slant.
+    pub roomy_letter: Option<usize>,
+    /// Where the letters are in the text that come right after a karaoke tag. A
+    /// sweep starts at the leftmost point of those and of the first glyphs of others.
+    pub karaoke_letters: Vec<usize>,
     /// Whether the border covers the area under the fill. When `false`, the
     /// fill's coverage is cut out of the border so a translucent or fading fill
     /// shows what is behind the text rather than the border, as in libass.
@@ -237,12 +255,13 @@ impl TextData {
         Self {
             event: 0,
             fill_pass: pass,
-            text: String::new(),
+            text: TextPart::default(),
             font_family: String::new(),
             font_size: (shape.ascent + shape.descent).into(),
             color,
             x,
             y,
+            view: RunView::default(),
             shift: 0,
             pixel_aspect: 1.0,
             effects: SmallVec::new(),
@@ -251,6 +270,9 @@ impl TextData {
             kerning: false,
             language: None,
             flow: None,
+            goes_on: false,
+            roomy_letter: None,
+            karaoke_letters: Vec::new(),
             border_under_fill: true,
             shadow_under_fill: true,
             drawing: Some(Box::new(shape)),
@@ -269,6 +291,15 @@ impl TextData {
             strikeout: effects.any(|effect| matches!(effect, TextEffect::Strikethrough)),
         }
     }
+
+    /// How far the baseline climbs for every pixel to the right.
+    pub(crate) fn climb(&self) -> f64 {
+        let climb = self.effects.iter().find_map(|effect| match effect {
+            TextEffect::Shear(shear) => Some(shear.climb()),
+            _ => None,
+        });
+        climb.unwrap_or(0.0)
+    }
 }
 
 impl TextData {
@@ -278,7 +309,7 @@ impl TextData {
     pub fn approx_width(&self) -> f32 {
         self.drawing.as_ref().map_or_else(
             || self.text.chars().count() as f32 * self.font_size.across as f32 * 0.5,
-            |shape| shape.advance,
+            |shape| shape.width(),
         )
     }
 }
@@ -294,8 +325,8 @@ pub enum TextEffect {
     Underline,
     /// Strikethrough
     Strikethrough,
-    /// Outline with color and per-axis width (`\bord`/`\xbord`/`\ybord`). For the
-    /// common symmetric case `width_x == width_y`.
+    /// Outline with color and per-axis width (`\bord`/`\xbord`/`\ybord`) in
+    /// pixels of the frame. For the common symmetric case `width_x == width_y`.
     Outline {
         color: [u8; 4],
         width_x: f64,
@@ -316,24 +347,18 @@ pub enum TextEffect {
     /// Karaoke effect. The left part of the run, as wide as `progress` (0 to 1)
     /// of it, has the layer's `color` and the rest `secondary`: the sung and
     /// the unsung colour, or the other way round for text that reads from
-    /// the right.
+    /// the right. The `progress` is infinite before and after the run is sung,
+    /// when all of it has the same colour.
     Karaoke {
-        progress: f32,
+        progress: f64,
         style: u8,
         secondary: [u8; 4],
     },
-    /// 3D rotation (in degrees). `origin`, when set, is the rotation centre
-    /// (`\org`), in square pixels like the run's place; otherwise the text's
-    /// own centre is used. `camera` is the distance that the run is seen from.
-    Rotation {
-        x: f64,
-        y: f64,
-        z: f64,
-        origin: Option<(f64, f64)>,
-        camera: f64,
-    },
-    /// `\fax` and `\fay` for glyphs that have their `\fscx` and `\fscy`
-    Shear { x: f64, y: f64 },
+    /// 3D rotation (in degrees) about the point that the run's [`RunView`]
+    /// says.
+    Rotation { x: f64, y: f64, z: f64 },
+    /// `\fax` and `\fay`
+    Shear(Shear),
     /// Clip region
     Clip {
         x1: f32,

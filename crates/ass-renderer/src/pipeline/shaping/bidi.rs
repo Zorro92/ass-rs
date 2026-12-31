@@ -27,11 +27,11 @@ use std::vec::Vec;
 
 /// A piece of text with one direction.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct DirectionalRun {
+pub(crate) struct DirectionalRun {
     /// Byte range of the piece in the shaped text.
-    pub(super) range: Range<usize>,
+    pub(crate) range: Range<usize>,
     /// Whether the piece reads right to left.
-    pub(super) rtl: bool,
+    pub(crate) rtl: bool,
 }
 
 /// Unicode's bidi classes, without bracket pairs.
@@ -47,14 +47,75 @@ impl BidiDataSource for UnpairedBrackets {
     }
 }
 
-/// Split `text` into directional runs in display order (left to right on
-/// screen), resolving it with a left-to-right base direction. A number in
-/// Arabic digits is a run of its own.
-pub(super) fn visual_runs(text: &str) -> Vec<DirectionalRun> {
-    let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, Some(Level::ltr()));
-    let mut runs = Vec::new();
+/// Resolve `text`, whose paragraphs have the direction of `base`, for lines that
+/// are cut out of them later. As in libass, marks that only set the direction of
+/// others have the level of the character before them, even if that one is on
+/// another line. At the end of a line they are like spaces, and marks around
+/// isolated text are that only at the end of a paragraph.
+fn resolve(text: &str, base: Option<Level>) -> BidiInfo<'_> {
+    use BidiClass::{BN, FSI, LRE, LRI, LRO, ON, PDF, PDI, RLE, RLI, RLO, WS};
+    let mut info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, base);
     for paragraph in &info.paragraphs {
-        let (levels, level_runs) = info.visual_runs(paragraph, paragraph.range.clone());
+        let mut before = paragraph.level;
+        for at in paragraph.range.clone() {
+            let class = &mut info.original_classes[at];
+            if matches!(class, LRE | RLE | LRO | RLO | PDF | BN) {
+                *class = WS;
+                info.levels[at] = before;
+            }
+            before = info.levels[at];
+        }
+    }
+    let mut levels = Vec::with_capacity(text.len());
+    for paragraph in &info.paragraphs {
+        let range = paragraph.range.clone();
+        let resolved = info.reordered_levels(paragraph, range.clone());
+        levels.extend_from_slice(&resolved[range]);
+    }
+    info.levels = levels;
+    for class in &mut info.original_classes {
+        if matches!(class, FSI | LRI | RLI | PDI) {
+            *class = ON;
+        }
+    }
+    info
+}
+
+/// Split the line `line` of `text` into directional runs in display order (left
+/// to right on screen), resolving the text with a left-to-right base direction.
+/// A number in Arabic digits is a run of its own. As in libass, a run goes on after
+/// a newline that is in it.
+pub(super) fn visual_runs(text: &str, line: Range<usize>) -> Vec<DirectionalRun> {
+    let info = resolve(text, Some(Level::ltr()));
+    line_runs(&info, &line)
+}
+
+/// Split each of the `lines` of `text`, the whole text of an event, like
+/// [`visual_runs`]. Each paragraph has the direction of its first character that
+/// has one.
+pub(crate) fn visual_lines(text: &str, lines: &[Range<usize>]) -> Vec<Vec<DirectionalRun>> {
+    let info = resolve(text, None);
+    lines.iter().map(|line| line_runs(&info, line)).collect()
+}
+
+fn line_runs(info: &BidiInfo<'_>, line: &Range<usize>) -> Vec<DirectionalRun> {
+    let mut runs: Vec<DirectionalRun> = Vec::new();
+    let mut newline = None;
+    for paragraph in &info.paragraphs {
+        let range = &paragraph.range;
+        let line = range.start.max(line.start)..range.end.min(line.end);
+        if line.is_empty() {
+            continue;
+        }
+        let end = line.end;
+        let (levels, mut level_runs) = info.visual_runs(paragraph, line);
+        let goes_on = |run: &Range<usize>| newline == Some((run.start, levels[run.start]));
+        if level_runs.first().is_some_and(goes_on) {
+            if let Some(last) = runs.last_mut().filter(|run| !run.rtl) {
+                last.range.end = level_runs.remove(0).end;
+            }
+        }
+        newline = Some((end, levels[end - 1]));
         runs.extend(level_runs.into_iter().map(|range| DirectionalRun {
             rtl: levels[range.start].is_rtl(),
             range,
@@ -67,30 +128,14 @@ pub(super) fn visual_runs(text: &str) -> Vec<DirectionalRun> {
 /// in the order of the text. Each paragraph has the direction of its first
 /// character that has one.
 pub(super) fn level_runs(text: &str) -> Vec<(Range<usize>, u8)> {
-    let info = BidiInfo::new_with_data_source(&UnpairedBrackets, text, None);
-    let mut runs: Vec<(Range<usize>, u8)> = Vec::new();
-    for paragraph in &info.paragraphs {
-        let levels = info.reordered_levels(paragraph, paragraph.range.clone());
-        let mut start = paragraph.range.start;
-        for run in levels[paragraph.range.clone()].chunk_by(|a, b| a == b) {
-            runs.push((start..start + run.len(), run[0].number()));
-            start += run.len();
-        }
-    }
-    runs
-}
-
-/// The order in which to draw pieces of a line that have these embedding
-/// `levels`, from left to right.
-pub(crate) fn visual_order(levels: &[u8]) -> Vec<usize> {
-    let level = |&number: &u8| Level::new(number).unwrap_or(Level::ltr());
-    let levels: Vec<Level> = levels.iter().map(level).collect();
-    BidiInfo::reorder_visual(&levels)
-}
-
-/// Whether a new paragraph starts after `ch`.
-pub(crate) fn ends_paragraph(ch: char) -> bool {
-    UnpairedBrackets.bidi_class(ch) == BidiClass::B
+    let mut start = 0;
+    let info = resolve(text, None);
+    let runs = info.levels.chunk_by(|a, b| a == b).map(|run| {
+        let range = start..start + run.len();
+        start = range.end;
+        (range, run[0].number())
+    });
+    runs.collect()
 }
 
 /// Split `text` into its characters, each with its own direction.
@@ -107,10 +152,10 @@ pub(super) fn single_runs(text: &str) -> Vec<DirectionalRun> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ends_paragraph, single_runs, visual_order, visual_runs, DirectionalRun};
+    use super::{single_runs, visual_lines, visual_runs, DirectionalRun};
 
     fn pieces(text: &str) -> Vec<(&str, bool)> {
-        visual_runs(text)
+        visual_runs(text, 0..text.len())
             .into_iter()
             .map(|DirectionalRun { range, rtl }| (&text[range], rtl))
             .collect()
@@ -172,18 +217,49 @@ mod tests {
         );
     }
 
-    #[test]
-    fn pieces_of_a_line_are_ordered_by_their_levels() {
-        assert!(visual_order(&[]).is_empty());
-        assert_eq!(visual_order(&[0, 1, 0]), [0, 1, 2]);
-        assert_eq!(visual_order(&[1, 2, 1]), [2, 1, 0]);
-        assert_eq!(visual_order(&[1, 2, 2, 1]), [3, 1, 2, 0]);
-        assert_eq!(visual_order(&[0, 1, 1, 2]), [0, 3, 2, 1]);
+    /// The runs of the two parts of `text`, which is broken into lines at `|`.
+    fn broken(text: &str) -> [Vec<String>; 2] {
+        let first = text.find('|').expect("a break");
+        let text = text.replace('|', "");
+        [0..first, first..text.len()].map(|line| {
+            let runs = visual_runs(&text, line).into_iter();
+            runs.map(|run| text[run.range].to_string()).collect()
+        })
     }
 
     #[test]
-    fn only_separators_end_a_paragraph() {
-        assert!(['\n', '\u{1D}', '\u{85}', '\u{2029}'].map(ends_paragraph) == [true; 4]);
-        assert!([' ', 'a', '\u{2028}', '\u{1F}'].map(ends_paragraph) == [false; 4]);
+    fn marks_follow_the_character_before_them() {
+        let [_, line] = broken("אב |\u{202b}ab");
+        assert_eq!(line, ["ab", "\u{202b}"]);
+        let [line, _] = broken("אב\t\u{200b}גד| ab");
+        assert_eq!(line, ["אב", "\t", "\u{200b}גד"]);
+    }
+
+    #[test]
+    fn marks_at_the_end_of_a_line_are_spaces() {
+        let [line, _] = broken("אב \u{202b}|גד");
+        assert_eq!(line, ["אב", " \u{202b}"]);
+    }
+
+    #[test]
+    fn marks_around_isolated_text_are_no_spaces_within_paragraphs() {
+        let [line, _] = broken("אב \u{2067}|גד\u{2069} הו");
+        assert_eq!(line, ["אב \u{2067}"]);
+    }
+
+    #[test]
+    fn lines_read_in_the_direction_of_their_paragraph() {
+        let text = "אב ab, גד\nab אב";
+        let break_at = text.find('ג').expect("a letter");
+        let newline = text.find('\n').expect("a newline") + 1;
+        let lines = [0..break_at, break_at..newline, newline..text.len()];
+        let lines: Vec<Vec<&str>> = visual_lines(text, &lines)
+            .into_iter()
+            .map(|line| line.into_iter().map(|run| &text[run.range]).collect())
+            .collect();
+        assert_eq!(
+            lines,
+            [vec![", ", "ab", "אב "], vec!["גד\n"], vec!["ab ", "אב"]]
+        );
     }
 }

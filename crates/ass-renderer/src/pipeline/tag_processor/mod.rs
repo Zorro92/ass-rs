@@ -1,6 +1,7 @@
 //! Reading the override tags of events the way libass does (see `reader`).
 
 mod alignment;
+mod boldness;
 mod clip;
 mod colors;
 mod context;
@@ -16,6 +17,7 @@ mod timing;
 mod types;
 
 pub use alignment::{parse_alignment_tag, AlignmentTag};
+pub use boldness::Boldness;
 pub use clip::ClipDrawing;
 pub use context::{StyleValues, TagContext};
 pub(crate) use fade::faded;

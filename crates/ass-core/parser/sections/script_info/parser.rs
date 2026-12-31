@@ -57,6 +57,9 @@ impl<'a> ScriptInfoParser<'a> {
 
     /// Parse script info section content
     ///
+    /// A key goes right up to its colon. With a space in between it is another
+    /// one, as in libass.
+    ///
     /// Returns the parsed section and any issues encountered during parsing.
     /// Handles `ScriptType` field detection and version updating.
     ///
@@ -89,7 +92,7 @@ impl<'a> ScriptInfoParser<'a> {
             }
 
             if let Some(colon_pos) = line.find(':') {
-                let key = line[..colon_pos].trim();
+                let key = &line[..colon_pos];
                 let value = line[colon_pos + 1..].trim();
 
                 if key == "ScriptType" {

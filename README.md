@@ -191,7 +191,7 @@ cargo bench
 
 ### v0.2.0 - Rendering Pipeline (In Progress)
 - [x] Software rasterizer backend (tiny-skia)
-- [x] Text shaping via rustybuzz
+- [x] Text shaping via harfrust
 - [ ] WebGPU / Vulkan / Metal GPU backends (experimental)
 - [ ] Animation timeline evaluation
 

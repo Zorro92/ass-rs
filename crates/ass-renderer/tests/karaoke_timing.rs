@@ -125,6 +125,28 @@ fn a_line_break_ends_a_syllable() {
     assert!(is_sung_from(&format!(r"{{\k100}}{long}"), 100), "wrapped");
 }
 
+/// Tags that give a syllable no time belong to it only on its line.
+#[test]
+fn text_on_a_new_line_starts_when_the_tags_before_it_say() {
+    for (text, start) in [
+        (r"{\k50}ab\N{\k30\k0}cd", 80),
+        (r"{\k50}ab\N{\kt200}cd", 200),
+        (r"{\k50}ab\N {\k30\k0}cd{\k10}", 80),
+        (r"{\k50}ab\N{\k30\k0} cd{\k10}", 80),
+        (r"{\k50}ab{\k30\k0}\Ncd", 80),
+        (r"{\k50}ab\N{\k30\k0}c{\k20\k0}d{\k10}ef", 100),
+    ] {
+        assert!(is_sung_from(text, start), "{text}");
+    }
+}
+
+/// libass counts such a wait after the first syllable.
+#[test]
+fn a_wait_before_the_first_syllable_comes_after_it() {
+    assert!(is_sung_from(r"ab{\kt100}cd{\k50}ef{\k10}gh", 100));
+    assert!(is_sung_from(r"{\kt100}ab{\k50}cd{\k10}ef", 50));
+}
+
 #[test]
 fn a_leading_space_takes_the_syllable_with_it() {
     assert!(is_sung_from(r"{\k100} ab", 100));
@@ -164,4 +186,18 @@ fn a_syllable_sweeps_as_one_across_tags_that_change_nothing() {
     let split = render(r"{\kf100}wide{\i0}{\kt50}wide", 50);
     let whole = render(r"{\kf100}widewide", 50);
     assert_eq!(unsung_columns(&split), unsung_columns(&whole));
+}
+
+/// The dots are wider than the letter below them. Only next to the karaoke tag
+/// does a sweep start with them.
+#[test]
+fn a_sweep_does_not_start_at_the_marks_of_later_letters() {
+    let first_unsung = |text: &str| {
+        let frame = render(&format!(r"{{\fs300\kf100}}{text}"), 5);
+        unsung_columns(&frame).expect("an unsung part").0
+    };
+    assert_eq!(first_unsung("\u{a0}l\u{308}"), first_unsung("\u{a0}l"));
+    assert!(first_unsung("l\u{308}") < first_unsung("l"));
+    let after_later_tag = first_unsung("\u{a0}{\\kf0}l\u{308}");
+    assert!(after_later_tag < first_unsung("\u{a0}l"));
 }

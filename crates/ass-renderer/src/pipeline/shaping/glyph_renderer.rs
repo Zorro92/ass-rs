@@ -19,10 +19,6 @@ use super::{ShapedGlyph, ShapedText, SyntheticStyle, TextLines};
 /// Outlines kept before the cache is dropped, as many as libass keeps.
 const MAX_OUTLINES: usize = 10_000;
 
-/// The place of the glyph that a run is lined up by, and its outline if it draws
-/// something.
-type GlyphOutline = (GlyphPlace, Option<Arc<SourceOutline>>);
-
 /// Glyph rendering context for caching
 pub struct GlyphRenderer {
     /// The outlines, `None` for glyphs that draw nothing.
@@ -33,6 +29,8 @@ pub struct GlyphRenderer {
 struct GlyphKey {
     font_id: FontId,
     glyph_id: u32,
+    /// Whether the outline is in font units.
+    of_font: bool,
     turned: bool,
     synthetic: SyntheticStyle,
     lines: TextLines,
@@ -62,49 +60,30 @@ impl GlyphRenderer {
         spacing: f32,
         lines: TextLines,
     ) -> Result<Vec<Path>, RenderError> {
-        let outlines = self.outlines(shaped.pens(spacing, 0.0), fonts, lines)?;
-        let paths = outlines.iter().filter_map(PlacedOutline::path);
-        Ok(paths.collect())
+        let mut paths = Vec::with_capacity(shaped.glyphs.len());
+        for (glyph, pen) in shaped.pens(spacing, 0.0, 0.0) {
+            paths.extend(self.placed(glyph, pen, fonts, lines)?.path());
+        }
+        Ok(paths)
     }
 
-    /// The outlines of `glyphs`, each at the pen it comes with, with the
-    /// `lines` along them.
-    pub(crate) fn outlines<'a>(
+    /// The outline of `glyph` with the `lines` along it, where it goes when it
+    /// starts at `pen`.
+    pub(crate) fn placed(
         &mut self,
-        glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
+        glyph: &ShapedGlyph,
+        pen: Point,
         fonts: &FontSet,
         lines: TextLines,
-    ) -> Result<Vec<PlacedOutline>, RenderError> {
-        let mut outlines = Vec::with_capacity(glyphs.size_hint().1.unwrap_or(0));
-        for (glyph, pen) in glyphs {
-            let outline = self.outline(glyph, fonts, lines)?;
-            outlines.extend(outline.map(|outline| PlacedOutline {
-                outline,
-                place: glyph_place(glyph, pen),
-            }));
-        }
-        Ok(outlines)
-    }
-
-    /// The places and the outlines of these glyphs in the order of the text,
-    /// which is not the one from left to right in right-to-left text. Glyphs
-    /// that draw nothing are left out unless they are `boxed`.
-    pub(crate) fn in_text_order<'a>(
-        &'a mut self,
-        glyphs: impl Iterator<Item = (&'a ShapedGlyph, Point)>,
-        fonts: &'a FontSet,
-        lines: TextLines,
-        boxed: bool,
-    ) -> impl Iterator<Item = Result<GlyphOutline, RenderError>> + 'a {
-        let mut glyphs: Vec<_> = glyphs.collect();
-        glyphs.sort_by_key(|(glyph, _)| glyph.cluster);
-        let outlines = glyphs.into_iter().map(move |(glyph, pen)| {
-            let outline = self.outline(glyph, fonts, lines)?;
-            Ok((glyph_place(glyph, pen), outline))
-        });
-        outlines.filter(move |glyph| {
-            let is_empty = matches!(glyph, Ok((_, None)));
-            boxed || !is_empty
+    ) -> Result<PlacedOutline, RenderError> {
+        Ok(PlacedOutline {
+            outline: self.outline(glyph, fonts, lines)?,
+            place: GlyphPlace {
+                scale: glyph.size.units(),
+                offset: (0.0, 0.0),
+                pen,
+                ascent: glyph.ascent,
+            },
         })
     }
 
@@ -119,6 +98,7 @@ impl GlyphRenderer {
         let key = GlyphKey {
             font_id: glyph.font_id,
             glyph_id: glyph.glyph_id,
+            of_font: glyph.size.is_of_font(),
             turned: glyph.turned,
             synthetic: glyph.synthetic,
             lines,
@@ -127,7 +107,8 @@ impl GlyphRenderer {
             Some(outline) => outline.clone(),
             None => {
                 let face = LoadedFace::load(fonts, glyph.font_id)?;
-                let outline = source_outline(glyph, &face.ttf()?, lines).map(Arc::new);
+                let font = face.shaping_font(fonts)?;
+                let outline = source_outline(glyph, &face.ttf()?, &font, lines).map(Arc::new);
                 if self.glyph_cache.len() >= MAX_OUTLINES {
                     self.glyph_cache.clear();
                 }
@@ -139,21 +120,11 @@ impl GlyphRenderer {
     }
 }
 
-/// Where the outline of `glyph` goes when it starts at `pen`.
-fn glyph_place(glyph: &ShapedGlyph, pen: Point) -> GlyphPlace {
-    GlyphPlace {
-        scale: glyph.size.units(),
-        offset: (0.0, 0.0),
-        pen,
-        ascent: glyph.ascent,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{GlyphRenderer, TextLines, MAX_OUTLINES};
     use crate::pipeline::font_set::FontSet;
-    use crate::pipeline::shaping::shape_text;
+    use crate::pipeline::shaping::{shape_text, GlyphSize};
 
     #[test]
     fn an_animated_size_needs_one_outline() {
@@ -169,6 +140,21 @@ mod tests {
         let (small, large) = (width(20.0), width(80.0));
         assert!((large - 4.0 * small).abs() < 1e-3, "{small} and {large}");
         assert_eq!(renderer.glyph_cache.len(), 1);
+    }
+
+    #[test]
+    fn outlines_at_a_size_of_zero_are_others() {
+        let fonts = FontSet::system();
+        let mut renderer = GlyphRenderer::new();
+        let mut width = |size: GlyphSize| {
+            let shaped = shape_text("i", "Arial", size, &fonts).expect("shape");
+            let glyph = &shaped.glyphs[0];
+            let outline = renderer.outline(glyph, &fonts, TextLines::default());
+            let outline = outline.expect("render").expect("ink");
+            let [left, _, right, _] = outline.whole().bounds().expect("bounds");
+            right - left
+        };
+        assert!(width(20.0.into()) > 2 * width(GlyphSize::scaled(0.0, (1.0, 1.0))));
     }
 
     #[test]

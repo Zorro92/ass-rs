@@ -11,8 +11,6 @@
 #[cfg(feature = "nostd")]
 use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{sync::Arc, vec::Vec};
-
 use tiny_skia::Point;
 
 use super::clip_shape::level_unit;
@@ -24,10 +22,12 @@ use crate::utils::to_64ths;
 /// A drawing ready to render in place of a run's shaped glyphs.
 #[derive(Clone, Debug, Default)]
 pub struct DrawingShape {
-    /// What is drawn: nothing for a drawing that only takes up room.
+    /// The drawing, which has no outline if it only takes up room, or the boxes.
     parts: Vec<PlacedOutline>,
     /// Horizontal advance: the scaled bounding-box width.
     pub advance: f32,
+    /// Room besides that, where upright text follows an italic drawing.
+    pub room: f32,
     /// Height above the baseline.
     pub ascent: f32,
     /// Depth below the baseline, from `\pbo`.
@@ -58,20 +58,19 @@ impl DrawingShape {
         let mut shape = Self {
             parts: Vec::new(),
             advance: to_64ths(advance) as f32,
+            room: 0.0,
             ascent: to_64ths(ascent) as f32,
             descent: to_64ths(descent * scale_y) as f32,
         };
-        if let Some(outline) = &outline.outline {
-            shape.parts.push(PlacedOutline {
-                outline: Arc::clone(outline),
-                place: GlyphPlace {
-                    scale: (scale_x / UNITS, scale_y / UNITS),
-                    offset: (0.0, -ascent),
-                    pen: Point::zero(),
-                    ascent: shape.ascent,
-                },
-            });
-        }
+        shape.parts.push(PlacedOutline {
+            outline: outline.outline.clone(),
+            place: GlyphPlace {
+                scale: (scale_x / UNITS, scale_y / UNITS),
+                offset: (0.0, -ascent),
+                pen: Point::zero(),
+                ascent: shape.ascent,
+            },
+        });
         shape
     }
 
@@ -82,23 +81,27 @@ impl DrawingShape {
         (advance, ascent, descent): (f32, f32, f32),
     ) -> Self {
         let square = SourceOutline::square();
-        let part = |glyph: GlyphBox| {
-            Some(PlacedOutline {
-                outline: Arc::clone(square.as_ref()?),
-                place: GlyphPlace {
-                    scale: (glyph.size.0 / UNITS, glyph.size.1 / UNITS),
-                    offset: glyph.corner,
-                    pen: glyph.pen,
-                    ascent: glyph.ascent,
-                },
-            })
+        let part = |glyph: GlyphBox| PlacedOutline {
+            outline: square.clone(),
+            place: GlyphPlace {
+                scale: (glyph.size.0 / UNITS, glyph.size.1 / UNITS),
+                offset: glyph.corner,
+                pen: glyph.pen,
+                ascent: glyph.ascent,
+            },
         };
         Self {
-            parts: boxes.into_iter().filter_map(part).collect(),
+            parts: boxes.into_iter().map(part).collect(),
             advance,
+            room: 0.0,
             ascent,
             descent,
         }
+    }
+
+    /// The width the drawing takes up on its line.
+    pub(crate) fn width(&self) -> f32 {
+        self.advance + self.room
     }
 
     /// What is drawn.
@@ -125,7 +128,7 @@ impl DrawingShape {
 
     /// Left and right edge of what is drawn, from the pen.
     pub(crate) fn ink(&self) -> (f32, f32) {
-        let columns = self.parts.iter().map(PlacedOutline::columns);
+        let columns = self.parts.iter().filter_map(PlacedOutline::columns);
         columns
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
             .unwrap_or_default()

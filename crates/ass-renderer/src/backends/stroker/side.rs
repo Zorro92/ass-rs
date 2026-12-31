@@ -1,11 +1,7 @@
 //! One of the two outlines that a border is made of.
 
-use tiny_skia::{Path, PathBuilder};
-
 use super::vector::Place;
-
-/// The largest coordinate that an outline may have, as in libass.
-pub(crate) const MAX_PLACE: i32 = (1 << 28) - 1;
+use super::{WholePath, MAX_PLACE};
 
 /// What leads from a point of an outline to the next one, as the number of
 /// points it takes with the first.
@@ -19,7 +15,7 @@ pub(super) enum Segment {
 /// An outline that grows contour by contour.
 #[derive(Default)]
 pub(super) struct Side {
-    done: PathBuilder,
+    done: WholePath,
     /// The points of the current contour, whose last segment ends at the first.
     points: Vec<Place>,
     segments: Vec<Segment>,
@@ -52,26 +48,18 @@ impl Side {
     pub(super) fn close(&mut self) {
         let point = |index: usize| {
             let place = self.points[index % self.points.len()];
-            (place.x as f32, place.y as f32)
+            (place.x, place.y)
         };
         let mut at = 0;
         for &segment in &self.segments {
             if at == 0 {
-                let (x, y) = point(0);
-                self.done.move_to(x, y);
+                self.done.move_to(point(0));
             }
             let end = at + segment as usize;
-            let (x, y) = point(end);
             match segment {
-                Segment::Line => self.done.line_to(x, y),
-                Segment::Quadratic => {
-                    let (cx, cy) = point(at + 1);
-                    self.done.quad_to(cx, cy, x, y);
-                }
-                Segment::Cubic => {
-                    let ((ax, ay), (bx, by)) = (point(at + 1), point(at + 2));
-                    self.done.cubic_to(ax, ay, bx, by, x, y);
-                }
+                Segment::Line => self.done.line_to(point(end)),
+                Segment::Quadratic => self.done.quad_to(point(at + 1), point(end)),
+                Segment::Cubic => self.done.cubic_to(point(at + 1), point(at + 2), point(end)),
             }
             at = end;
         }
@@ -83,7 +71,7 @@ impl Side {
     }
 
     /// The outline, unless it is empty or too large.
-    pub(super) fn finish(self) -> Option<Path> {
-        self.done.finish().filter(|_| !self.is_too_large)
+    pub(super) fn finish(self) -> Option<WholePath> {
+        (!self.is_too_large && !self.done.is_empty()).then_some(self.done)
     }
 }

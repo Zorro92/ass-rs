@@ -5,22 +5,17 @@ use super::OwnedStyle;
 use crate::pipeline::script_res::parse_int_header;
 use crate::utils::c_atof;
 
-/// The font size of a style without one, in script pixels.
-const DEFAULT_SIZE: f64 = 48.0;
-
 impl OwnedStyle {
     /// The font size, which is drawn as large below zero as above. At a size of
-    /// zero libass still draws the text, in small letters.
+    /// zero the font says how large its text is.
     pub(super) fn font_size(&self) -> f64 {
-        match c_atof(&self.fontsize) {
-            0.0 => DEFAULT_SIZE,
-            size => size,
-        }
+        c_atof(&self.fontsize)
     }
 
-    /// `ScaleX` and `ScaleY` in percent.
+    /// `ScaleX` and `ScaleY`, 1 for 100 percent.
     pub(super) fn scale(&self) -> (f64, f64) {
-        (not_below_zero(&self.scale_x), not_below_zero(&self.scale_y))
+        let fraction = |percent| not_below_zero(percent) / 100.0;
+        (fraction(&self.scale_x), fraction(&self.scale_y))
     }
 
     pub(super) fn letter_spacing(&self) -> f64 {

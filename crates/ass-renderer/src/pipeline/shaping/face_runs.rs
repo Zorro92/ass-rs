@@ -18,36 +18,35 @@ pub(super) struct FaceRun {
 
 /// Split `text` into face runs. Characters the primary face has, and control
 /// characters, use it; invisible format characters stay with the face before
-/// them, or use the primary face when each character is a run of its own
-/// (`spaced`). Any other character uses the first fallback face already chosen for
-/// an earlier character that has it (`has` tells), as libass tries the faces
-/// it added before looking further; else `fallback`'s face, or the primary
-/// face (drawn as its missing-glyph box) when no font has it.
+/// them, or use the primary face where a run of its own begins (`is_apart`, given
+/// the place of the character). Any other character uses `fallback`'s face, or the primary face
+/// (drawn as its missing-glyph box) when no font has it. The character `before`
+/// the text, if any, is the one that invisible characters at its start stay with.
 pub(super) fn face_runs(
     text: &str,
-    spaced: bool,
+    before: Option<char>,
+    is_apart: impl Fn(usize) -> bool,
     primary: FontId,
     primary_has: impl Fn(char) -> bool,
-    has: impl Fn(FontId, char) -> bool,
     mut fallback: impl FnMut(char) -> Option<FontId>,
 ) -> Vec<FaceRun> {
+    let mut face_of = |ch: char| {
+        if u32::from(ch) < 0x20 || primary_has(ch) {
+            primary
+        } else {
+            fallback(ch).unwrap_or(primary)
+        }
+    };
+    let mut previous = before.map_or(primary, &mut face_of);
     let mut runs: Vec<FaceRun> = Vec::new();
-    let mut added: Vec<FontId> = Vec::new();
     for (start, ch) in text.char_indices() {
         let end = start + ch.len_utf8();
-        let previous = runs.last().map(|run| run.face);
-        let face = if is_ignorable(ch) {
-            previous.filter(|_| !spaced).unwrap_or(primary)
-        } else if u32::from(ch) < 0x20 || primary_has(ch) {
-            primary
-        } else if let Some(face) = added.iter().copied().find(|&face| has(face, ch)) {
-            face
-        } else if let Some(face) = fallback(ch) {
-            added.push(face);
-            face
-        } else {
-            primary
+        let face = match is_ignorable(ch) {
+            true if is_apart(start) => primary,
+            true => previous,
+            false => face_of(ch),
         };
+        previous = face;
         match runs.last_mut() {
             Some(run) if run.face == face => run.range.end = end,
             _ => runs.push(FaceRun {
@@ -61,7 +60,7 @@ pub(super) fn face_runs(
 
 /// Characters HarfBuzz treats as default-ignorable, which libass leaves out
 /// of font selection.
-fn is_ignorable(ch: char) -> bool {
+pub(super) fn is_ignorable(ch: char) -> bool {
     matches!(
         u32::from(ch),
         0x00AD
@@ -86,10 +85,10 @@ mod tests {
     use core::ops::Range;
     use fontdb::ID;
 
-    /// Ids of three faces: the primary and two fallbacks.
-    fn ids() -> [ID; 3] {
+    /// Ids of two faces: the primary and a fallback.
+    fn ids() -> [ID; 2] {
         let mut db = fontdb::Database::new();
-        for name in ["Primary", "A", "B"] {
+        for name in ["Primary", "A"] {
             db.push_face_info(fontdb::FaceInfo {
                 id: ID::dummy(),
                 source: fontdb::Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
@@ -103,25 +102,25 @@ mod tests {
             });
         }
         let ids: Vec<ID> = db.faces().map(|face| face.id).collect();
-        [ids[0], ids[1], ids[2]]
+        [ids[0], ids[1]]
     }
 
     /// Runs of `text` where the primary face has ASCII only and fallback A
     /// has the characters `a_has` accepts.
     fn runs(text: &str, a_has: fn(char) -> bool) -> Vec<(Range<usize>, ID)> {
-        let [primary, a, _] = ids();
-        runs_with(text, false, a_has)
+        let [primary, a] = ids();
+        runs_with(text, &[], a_has)
     }
 
-    /// Like `runs`, with letter spacing if `spaced`.
-    fn runs_with(text: &str, spaced: bool, a_has: fn(char) -> bool) -> Vec<(Range<usize>, ID)> {
-        let [primary, a, _] = ids();
+    /// Like `runs`, where a run of its own begins at the places `apart`.
+    fn runs_with(text: &str, apart: &[usize], a_has: fn(char) -> bool) -> Vec<(Range<usize>, ID)> {
+        let [primary, a] = ids();
         let found = face_runs(
             text,
-            spaced,
+            None,
+            |start| apart.contains(&start),
             primary,
             |ch| ch.is_ascii() || ch == '\u{200D}',
-            |face, ch| face == a && a_has(ch),
             |ch| a_has(ch).then_some(a),
         );
         found.into_iter().map(|run| (run.range, run.face)).collect()
@@ -135,14 +134,14 @@ mod tests {
 
     #[test]
     fn missing_characters_use_the_fallback_face() {
-        let [primary, a, _] = ids();
+        let [primary, a] = ids();
         let expected = [(0..3, primary), (3..11, a), (11..14, primary)];
         assert_eq!(runs("ab שלום 12", |_| true), expected);
     }
 
     #[test]
     fn ignorable_characters_stay_with_the_previous_face() {
-        let [primary, a, _] = ids();
+        let [primary, a] = ids();
         assert_eq!(
             runs("é\u{200D}\u{FE0F}x", |ch| ch == 'é'),
             [(0..8, a), (8..9, primary)]
@@ -151,9 +150,9 @@ mod tests {
     }
 
     #[test]
-    fn spaced_ignorable_characters_use_the_primary_face() {
-        let [primary, a, _] = ids();
-        let runs = runs_with("é\u{200D}é", true, |ch| ch == 'é');
+    fn ignorable_characters_that_are_apart_use_the_primary_face() {
+        let [primary, a] = ids();
+        let runs = runs_with("é\u{200D}é", &[2, 5], |ch| ch == 'é');
         assert_eq!(runs, [(0..2, a), (2..5, primary), (5..7, a)]);
     }
 
@@ -165,37 +164,9 @@ mod tests {
 
     #[test]
     fn control_characters_never_fall_back_but_spaces_do() {
-        let [primary, a, _] = ids();
-        let runs = face_runs(
-            "\u{1} ",
-            false,
-            primary,
-            |_| false,
-            |_, _| true,
-            |_| Some(a),
-        );
+        let [primary, a] = ids();
+        let runs = face_runs("\u{1} ", None, |_| false, primary, |_| false, |_| Some(a));
         let runs: Vec<_> = runs.into_iter().map(|run| (run.range, run.face)).collect();
         assert_eq!(runs, [(0..1, primary), (1..2, a)]);
-    }
-
-    #[test]
-    fn faces_chosen_earlier_are_tried_first() {
-        let [primary, a, b] = ids();
-        let pick = |ch| Some(if ch == 'é' { a } else { b });
-        let split = |a_has_u: bool| {
-            let runs = face_runs(
-                "éü",
-                false,
-                primary,
-                |_| false,
-                |f, ch| f == a && (ch == 'é' || a_has_u),
-                pick,
-            );
-            runs.into_iter()
-                .map(|run| (run.range, run.face))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(split(true), [(0..4, a)]);
-        assert_eq!(split(false), [(0..2, a), (2..4, b)]);
     }
 }

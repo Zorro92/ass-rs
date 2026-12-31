@@ -6,14 +6,11 @@ use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use tiny_skia::{PathBuilder, Rect};
+use tiny_skia::Rect;
 
 use super::tokens::{tokenize, Place, Token, TokenKind};
+use crate::backends::whole_path::{WholePath, MAX_PLACE};
 use crate::pipeline::outline::SourceOutline;
-
-/// The furthest a point can be from the origin, in 64ths of a drawing unit.
-/// A drawing that goes further is not drawn at all.
-const FURTHEST: i64 = (1 << 28) - 1;
 
 /// What a `\p` drawing or a drawing `\clip` looks like.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,27 +24,17 @@ pub struct DrawingOutline {
     pub bounds: Rect,
 }
 
-impl Default for DrawingOutline {
-    fn default() -> Self {
-        Self {
-            outline: None,
-            bounds: Rect::from_xywh(0.0, 0.0, 0.0, 0.0).expect("an empty rectangle is valid"),
-        }
-    }
-}
-
 impl DrawingOutline {
     /// Read a drawing's `commands`. Whatever libass cannot read is left out.
+    /// `None` when a point is too far away: the drawing then takes up no room.
     #[must_use]
-    pub fn parse(commands: &str) -> Self {
+    pub fn parse(commands: &str) -> Option<Self> {
         let tokens = tokenize(commands);
         let mut contours = Contours::default();
-        if contours.add_all(&tokens).is_none() {
-            return Self::default();
-        }
-        bounds(&tokens).map_or_else(Self::default, |bounds| Self {
+        contours.add_all(&tokens)?;
+        Some(Self {
             outline: contours.finish(),
-            bounds,
+            bounds: bounds(&tokens)?,
         })
     }
 }
@@ -73,7 +60,7 @@ fn units(length: i64) -> f32 {
 /// The contours drawn so far.
 #[derive(Default)]
 struct Contours {
-    builder: PathBuilder,
+    done: WholePath,
     /// Where the next contour starts.
     pen: Place,
     /// Whether a contour is open.
@@ -94,8 +81,7 @@ impl Contours {
                 TokenKind::MoveOpen => self.pen = token.place,
                 TokenKind::Line => {
                     self.open(self.pen)?;
-                    let (x, y) = place(token.place)?;
-                    self.builder.line_to(x, y);
+                    self.done.line_to(near(token.place)?);
                 }
                 TokenKind::Curve => {
                     self.add_curve(four(tokens, index.checked_sub(1)?)?)?;
@@ -118,8 +104,7 @@ impl Contours {
     /// Start a contour at `start` unless one is open.
     fn open(&mut self, start: Place) -> Option<()> {
         if !self.is_open {
-            let (x, y) = place(start)?;
-            self.builder.move_to(x, y);
+            self.done.move_to(near(start)?);
             self.is_open = true;
         }
         Some(())
@@ -127,7 +112,7 @@ impl Contours {
 
     fn close(&mut self) {
         if self.is_open {
-            self.builder.close();
+            self.done.close();
             self.is_open = false;
         }
     }
@@ -136,20 +121,20 @@ impl Contours {
     /// start, if there is one.
     fn add_curve(&mut self, [start, a, b, end]: [Place; 4]) -> Option<()> {
         self.open(start)?;
-        let ((ax, ay), (bx, by), (x, y)) = (place(a)?, place(b)?, place(end)?);
-        self.builder.cubic_to(ax, ay, bx, by, x, y);
+        self.done.cubic_to(near(a)?, near(b)?, near(end)?);
         Some(())
     }
 
     fn finish(self) -> Option<Arc<SourceOutline>> {
-        SourceOutline::new(&self.builder.finish()?).map(Arc::new)
+        SourceOutline::of(self.done).map(Arc::new)
     }
 }
 
-/// A place in 64ths of a drawing unit, unless it is too far away.
-fn place((x, y): Place) -> Option<(f32, f32)> {
-    let (x, y) = (i64::from(x), i64::from(y));
-    (x.abs().max(y.abs()) <= FURTHEST).then_some((x as f32, y as f32))
+/// A place in 64ths of a drawing unit, unless it is too far away. A drawing
+/// that goes further is not drawn at all.
+fn near((x, y): Place) -> Option<Place> {
+    let furthest = x.unsigned_abs().max(y.unsigned_abs());
+    (furthest <= MAX_PLACE.unsigned_abs()).then_some((x, y))
 }
 
 /// The places of the four points from `start` on.

@@ -42,7 +42,7 @@ const PREFERRED: &[&str] = &[
 
 /// The first family with an outline glyph for `ch` (any outline font when
 /// `ch` is `None`), in [`fallback_order`].
-pub(super) fn system_family(db: &FontDatabase, ch: Option<char>) -> Option<String> {
+pub(crate) fn system_family(db: &FontDatabase, ch: Option<char>) -> Option<String> {
     fallback_order(db)
         .into_iter()
         .find(|(_, id)| super::font_select::has_glyph(db, *id, ch))

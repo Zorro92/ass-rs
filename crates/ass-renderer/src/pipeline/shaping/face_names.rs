@@ -88,7 +88,9 @@ struct FaceNames {
     style: FaceStyle,
     families: Vec<String>,
     full_names: Vec<String>,
-    /// Whether the outlines are `PostScript` ones.
+    /// Whether the outlines are `PostScript` ones to libass. It asks the system
+    /// about installed fonts and `FreeType` about embedded ones, which does not
+    /// count `CFF2` outlines.
     postscript: bool,
 }
 
@@ -98,8 +100,10 @@ impl FaceNames {
     /// Windows family has four styles, counts for installed fonts too, as
     /// with fontconfig. An embedded font has it only if it has no other.
     fn of(data: &[u8], info: &FaceInfo) -> Self {
+        let is_installed = !matches!(info.source, Source::Binary(_));
         let read = |index| {
             let face = parse_face(data, index)?;
+            let tables = face.tables();
             let full_names = if is_instance(index) {
                 let families = info.families.iter().map(|(name, _)| name);
                 families
@@ -112,11 +116,10 @@ impl FaceNames {
                 style: FaceStyle::of(&face),
                 families: windows_names(&face, name_id::FAMILY),
                 full_names,
-                postscript: face.tables().cff.is_some() || face.tables().cff2.is_some(),
+                postscript: tables.cff.is_some() || is_installed && tables.cff2.is_some(),
             })
         };
         let mut names = read(info.index).unwrap_or_default();
-        let is_installed = !matches!(info.source, Source::Binary(_));
         if is_installed || is_instance(info.index) {
             names.style = FaceStyle::listed(info);
         }
@@ -175,8 +178,8 @@ fn utf16(bytes: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::super::find_font;
-    use super::super::test_font::{build, Name};
-    use super::{windows_names, FontDatabase};
+    use super::super::test_font::{build, build_with_cff2, Name};
+    use super::{windows_names, FaceInfo, FaceNames, FontDatabase, Source};
     use crate::pipeline::font_set::FontSet;
     use std::path::PathBuf;
     use ttf_parser::{name_id, Face};
@@ -255,6 +258,31 @@ mod tests {
         assert_eq!(found(&fonts, "open light italic"), Some(1));
         assert_eq!(found(&fonts, "Open"), Some(0));
         assert_eq!(found(&fonts, "Open-LightItalic"), Some(0));
+    }
+
+    /// The name that counts for a font with `CFF2` outlines depends on who tells
+    /// libass about it: `FreeType` for embedded fonts and the system for others.
+    #[test]
+    fn embedded_cff2_fonts_are_found_by_their_full_names() {
+        let names: [Name<'_>; 3] = [
+            (3, 1, 1, &utf16("Open")),
+            (3, 1, 4, &utf16("Open Regular")),
+            (3, 1, 6, &utf16("Open-Regular")),
+        ];
+        let font = build_with_cff2(&names);
+        let face = Face::parse(&font, 0).expect("font");
+        assert!(face.tables().cff2.is_some());
+        let has_name = |names: &FaceNames, info: &FaceInfo, name| names.find(info, name).is_some();
+        let mut database = FontDatabase::new();
+        database.load_font_data(font.clone());
+        let mut info = database.faces().next().expect("face").clone();
+        let names = FaceNames::of(&font, &info);
+        assert!(has_name(&names, &info, "Open Regular"));
+        assert!(!has_name(&names, &info, "Open-Regular"));
+        info.source = Source::File(PathBuf::new());
+        let names = FaceNames::of(&font, &info);
+        assert!(!has_name(&names, &info, "Open Regular"));
+        assert!(has_name(&names, &info, "Open-Regular"));
     }
 
     /// Fonts of which the last one is a file with the family `Open Light` and

@@ -2,9 +2,9 @@
 //! names and simple layout.
 
 /// A character map: platform id, encoding id, and `(code, glyph)` pairs.
-pub(super) type Cmap<'a> = (u16, u16, &'a [(u16, u16)]);
+pub(crate) type Cmap<'a> = (u16, u16, &'a [(u16, u16)]);
 /// A name record: platform id, encoding id, name id and raw bytes.
-pub(super) type Name<'a> = (u16, u16, u16, &'a [u8]);
+pub(crate) type Name<'a> = (u16, u16, u16, &'a [u8]);
 
 /// Build a font with `glyphs` empty glyphs whose advances are 100, 200, …,
 /// and the given format-4 character maps and name records.
@@ -34,7 +34,7 @@ pub(super) fn build_with_style(names: &[Name<'_>], weight: u16, selection: u16) 
 
 /// Like [`build_with_charset`], where glyph `i` is a rectangle with corners
 /// `boxes[i]` (`x_min, y_min, x_max, y_max`) when that box is not empty.
-pub(super) fn build_with_boxes(
+pub(crate) fn build_with_boxes(
     glyphs: u16,
     cmaps: &[Cmap<'_>],
     names: &[Name<'_>],
@@ -44,14 +44,54 @@ pub(super) fn build_with_boxes(
     assemble(&tables(glyphs, cmaps, names, charset, boxes))
 }
 
-/// A variable font with one empty glyph and one axis, which has a tag and a
-/// least, default and greatest value. Its `styles` are the ids of their names
-/// and their places on the axis.
+/// A font whose glyph 1 has one contour with these points `(x, y)`, which are
+/// on the curve or control points.
+pub(super) fn build_with_points(points: &[(i16, i16, bool)]) -> Vec<u8> {
+    let header = [1, 0, 0, 1000, 1000, points.len() as i16 - 1, 0];
+    let mut glyf: Vec<u8> = header.iter().flat_map(|word| word.to_be_bytes()).collect();
+    glyf.extend(points.iter().map(|(_, _, on)| u8::from(*on)));
+    let (columns, rows): (Vec<_>, Vec<_>) = points.iter().map(|&(x, y, _)| (x, y)).unzip();
+    for places in [columns, rows] {
+        let before = core::iter::once(&0).chain(&places);
+        let steps = places.iter().zip(before);
+        glyf.extend(steps.flat_map(|(to, from)| (to - from).to_be_bytes()));
+    }
+    glyf.resize(glyf.len().next_multiple_of(2), 0);
+    let end = (glyf.len() / 2) as u16;
+    let mut tables = tables(2, &[], &[], None, &[]);
+    for (tag, table) in &mut tables {
+        match &*tag {
+            b"glyf" => table.clone_from(&glyf),
+            b"loca" => *table = [0, 0, end].iter().flat_map(|at| at.to_be_bytes()).collect(),
+            _ => {}
+        }
+    }
+    assemble(&tables)
+}
+
+/// A font without glyphs, whose table for their outlines is a `CFF2` one.
+pub(super) fn build_with_cff2(names: &[Name<'_>]) -> Vec<u8> {
+    let mut tables = tables(1, &[], names, None, &[]);
+    tables.retain(|(tag, _)| !matches!(tag, b"glyf" | b"loca"));
+    let mut cff2 = vec![2, 0, 5, 0, 2, 139 + 11, 17];
+    cff2.resize(15, 0);
+    tables.insert(0, (*b"CFF2", cff2));
+    assemble(&tables)
+}
+
+/// A variable font with one empty glyph, whose axis and `styles` are those of
+/// its [`fvar`] table.
 pub(super) fn build_variable(
     names: &[Name<'_>],
-    (tag, values): ([u8; 4], [i16; 3]),
+    axis: ([u8; 4], [i16; 3]),
     styles: &[(u16, i16)],
 ) -> Vec<u8> {
+    with_tables(&build(1, &[], names), &[(*b"fvar", fvar(axis, styles))])
+}
+
+/// A table with one axis, which has a tag and a least, default and greatest
+/// value. The `styles` are the ids of their names and their places on it.
+pub(super) fn fvar((tag, values): ([u8; 4], [i16; 3]), styles: &[(u16, i16)]) -> Vec<u8> {
     let mut fvar: Vec<u8> = [1, 0, 16, 2, 1, 20, styles.len() as u16, 8]
         .iter()
         .flat_map(|word| word.to_be_bytes())
@@ -65,10 +105,36 @@ pub(super) fn build_variable(
     for (name, value) in styles {
         fvar.extend([name.to_be_bytes(), [0; 2], value.to_be_bytes(), [0; 2]].concat());
     }
-    let mut tables = tables(1, &[], names, None, &[]);
-    tables.push((*b"fvar", fvar));
+    fvar
+}
+
+/// `font` with these tables added, or in place of those that it has.
+pub(super) fn with_tables(font: &[u8], added: &[Table]) -> Vec<u8> {
+    let count = usize::from(font[5]);
+    let mut tables = added.to_vec();
+    for record in font[12..].chunks_exact(16).take(count) {
+        let [start, length] = [8, 12].map(|at| {
+            let word = record[at..at + 4].try_into().expect("word");
+            u32::from_be_bytes(word) as usize
+        });
+        let tag = record[..4].try_into().expect("tag");
+        if added.iter().all(|(other, _)| *other != tag) {
+            tables.push((tag, font[start..start + length].to_vec()));
+        }
+    }
     tables.sort_unstable_by_key(|(tag, _)| *tag);
     assemble(&tables)
+}
+
+/// Make the glyph of `font` that is a box from (0, 0) to (7, 7) consist of
+/// glyph 0, with these `flags` for the part.
+pub(super) fn make_composite(font: &mut [u8], flags: i16) {
+    let words = |words: &[i16]| -> Vec<u8> { words.iter().flat_map(|w| w.to_be_bytes()).collect() };
+    let glyph = words(&[1, 0, 0, 7, 7, 3, 0]);
+    let place = font.windows(glyph.len()).position(|bytes| bytes == glyph);
+    let place = place.expect("glyph");
+    let composite = words(&[-1, 0, 0, 7, 7, 3 | flags, 0, 0, 0]);
+    font[place..place + composite.len()].copy_from_slice(&composite);
 }
 
 /// A font with two glyphs besides the empty one, whose `map` leads to the
@@ -132,7 +198,17 @@ pub(super) fn build_with_forms(
     assemble(&tables)
 }
 
-type Table = ([u8; 4], Vec<u8>);
+/// Give `font` this ascender instead of 800.
+pub(super) fn set_ascender(font: &mut [u8], ascender: i16) {
+    let is_record = |bytes: &[u8]| bytes == b"hhea";
+    let record = font.windows(4).position(is_record).expect("hhea");
+    let offset = font[record + 8..record + 12].try_into().expect("offset");
+    let at = u32::from_be_bytes(offset) as usize + 4;
+    font[at..at + 2].copy_from_slice(&ascender.to_be_bytes());
+}
+
+/// A table of a font: its tag and its contents.
+pub(super) type Table = ([u8; 4], Vec<u8>);
 
 fn tables(
     glyphs: u16,
@@ -153,7 +229,13 @@ fn tables(
     let mut maxp = vec![0, 0, 0x50, 0];
     maxp.extend(glyphs.to_be_bytes());
     let hmtx: Vec<u8> = (1..=glyphs)
-        .flat_map(|g| [(g * 100).to_be_bytes(), [0, 0]].concat())
+        .zip(
+            boxes
+                .iter()
+                .map(|edges| edges[0])
+                .chain(core::iter::repeat(0)),
+        )
+        .flat_map(|(g, left)| [(g * 100).to_be_bytes(), left.to_be_bytes()].concat())
         .collect();
     let (glyf, loca) = outlines(glyphs, boxes);
     let mut os2 = vec![0u8; 78];

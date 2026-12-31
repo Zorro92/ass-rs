@@ -6,16 +6,14 @@
 
 use std::sync::Arc;
 
-use tiny_skia::Path;
-
-use crate::backends::coverage::{ops::Positioned, PixelArea};
+use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
 use crate::backends::stroker::border_outlines;
+use crate::backends::whole_path::WholePath;
 use crate::pipeline::outline::SourceOutline;
 use crate::utils::LimitedCache;
 
 use super::glyph_map::Extent;
 use super::step_map::StepMap;
-use super::window::rasterize;
 
 /// The memory that the masks may take, as in libass.
 const MAX_BYTES: usize = 128 << 20;
@@ -31,7 +29,7 @@ pub(super) type BorderSteps = ((i32, i32), (i32, i32));
 type BorderKey = (u64, BorderSteps);
 
 /// The outlines of the two sides of a border.
-type Sides = [Option<Path>; 2];
+type Sides = [Option<WholePath>; 2];
 
 /// The masks and the borders made last.
 pub(super) struct GlyphMasks {
@@ -64,8 +62,9 @@ impl Outlines {
     ) -> Self {
         let key = (outline.id(), steps);
         let sides = kept.borders.get(&key).unwrap_or_else(|| {
-            let sides = Arc::new(border_outlines(outline.path(), steps.0, steps.1));
-            let points = sides.iter().flatten().map(Path::len).sum::<usize>();
+            let sides = Arc::new(border_outlines(outline.whole(), steps.0, steps.1));
+            let points = sides.iter().flatten().map(|side| side.points().len());
+            let points = points.sum::<usize>();
             let size = size_of_val(&key) + size_of_val(&*sides) + points * POINT_BYTES;
             kept.borders.store(key, Arc::clone(&sides), size);
             sides
@@ -73,9 +72,9 @@ impl Outlines {
         Self::Border(key, sides)
     }
 
-    fn paths(&self) -> impl Iterator<Item = &Path> {
+    fn paths(&self) -> impl Iterator<Item = &WholePath> {
         let paths = match self {
-            Self::Glyph(outline) => [Some(outline.path()), None],
+            Self::Glyph(outline) => [Some(outline.whole()), None],
             Self::Border(_, sides) => [sides[0].as_ref(), sides[1].as_ref()],
         };
         paths.into_iter().flatten()
@@ -91,8 +90,8 @@ impl Outlines {
 const POINT_BYTES: usize = 9;
 
 /// Everything a mask depends on.
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct MaskKey {
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct MaskKey {
     outline: u64,
     border: Option<BorderSteps>,
     map: StepMap,
@@ -126,23 +125,29 @@ impl GlyphShape {
 
     /// The pixels that the shape may cover.
     pub(super) fn area(&self) -> PixelArea {
-        let (left, top, right, bottom) = self.map.projection(self.extent).area();
+        let area = self.map.projection(self.extent, self.part).area();
+        let (left, top, right, bottom) = area;
         let (x, y) = self.pixel;
-        (x + left, y + top, x + right + 1, y + bottom + 1)
+        (x + left, y + top, x + right, y + bottom)
     }
 
-    /// The mask of the shape, from the `kept` ones or rasterized now.
-    pub(super) fn mask(&self, kept: &mut GlyphMasks) -> Option<Positioned> {
+    /// Everything the mask of the shape depends on, but for its pixel.
+    pub(super) fn key(&self) -> MaskKey {
         let (outline, border) = match &self.outlines {
             Outlines::Glyph(outline) => (outline.id(), None),
             Outlines::Border((outline, steps), _) => (*outline, Some(*steps)),
         };
-        let key = MaskKey {
+        MaskKey {
             outline,
             border,
             map: self.map,
             part: self.part,
-        };
+        }
+    }
+
+    /// The mask of the shape, from the `kept` ones or rasterized now.
+    pub(super) fn mask(&self, kept: &mut GlyphMasks) -> Option<Positioned> {
+        let key = self.key();
         let mask = kept.masks.get(&key).unwrap_or_else(|| {
             let mask = Arc::new(self.rasterized(None));
             let pixels = mask
@@ -165,11 +170,21 @@ impl GlyphShape {
         Some((tile, left + x, top + y))
     }
 
-    /// The outlines on the screen from the pixel of the middle.
-    pub(super) fn drawn(&self) -> impl Iterator<Item = Path> + '_ {
-        let projection = self.map.projection(self.extent);
+    /// The outlines on the screen in 64ths from the pixel of the middle.
+    pub(super) fn drawn(&self) -> impl Iterator<Item = WholePath> + '_ {
+        let projection = self.map.projection(self.extent, self.part);
         let sides = self.outlines.paths();
-        sides.filter_map(move |side| projection.outline(side, self.part))
+        sides.filter_map(move |side| projection.outline(side))
+    }
+
+    /// The pixels of libass's whole mask, or `None` for one that it does not
+    /// make.
+    pub(super) fn whole(&self) -> Option<PixelArea> {
+        let mut outlines = self.drawn();
+        let first = outlines.next()?;
+        let area = CoverageTile::area(&first, outlines.next().as_ref())?;
+        let ((left, top, right, bottom), (x, y)) = (area, self.pixel);
+        Some((x + left, y + top, x + right, y + bottom))
     }
 
     /// The mask from the pixel of the middle, or the part of it in the area
@@ -177,7 +192,7 @@ impl GlyphShape {
     fn rasterized(&self, cut: Option<PixelArea>) -> Option<Positioned> {
         let mut outlines = self.drawn();
         let first = outlines.next()?;
-        rasterize(&first, outlines.next().as_ref(), cut)
+        CoverageTile::rasterize_pair(&first, outlines.next().as_ref(), cut)
     }
 }
 

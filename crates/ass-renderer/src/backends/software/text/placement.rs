@@ -1,302 +1,186 @@
-//! Where a run's glyphs go around its anchor, the pen's start on the baseline:
-//! they get their size, which is where the border grows, are sheared by
-//! `\fax`/`\fay` one by one, each around its own origin, and then turned
-//! together by `\frx`, `\fry` and `\frz` in front of a camera. The picture
-//! this makes is stretched sideways last, if the frame's pixels are not
-//! square.
+//! The places and shapes of a run's glyphs on the screen, in the steps that
+//! libass keeps them in.
 //!
-//! As in libass, every glyph starts at a whole 64th of a pixel of the screen,
-//! once the run is stretched but before it is turned. Then
-//! (`quantize_transform`) the middle of the run's first glyph that can be drawn
-//! is moved to the nearest eighth of a pixel on the screen, and the other glyphs
-//! are whole eighths away from it. So of the place on the screen only the part
-//! of a pixel counts, and a run that moves comes back to the same placements.
+//! The middle of the first glyph that is drawn is moved to the nearest eighth
+//! of a pixel, and the other glyphs, all borders and boxes are whole eighths
+//! away from it. So of the place on the screen only the part of a pixel counts,
+//! and a run that moves comes back to the same shapes.
+//!
+//! Ported from libass's `ass_render.c` (`get_bitmap_glyph`), which has this
+//! notice:
+//!
+//! Copyright (C) 2006 Evgeniy Stepanov <eugeni.stepanov@gmail.com>
+//!
+//! Permission to use, copy, modify, and distribute this software for any
+//! purpose with or without fee is hereby granted, provided that the above
+//! copyright notice and this permission notice appear in all copies.
+//!
+//! THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+//! WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+//! MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+//! ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+//! WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+//! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+//! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use std::sync::Arc;
+use crate::pipeline::outline::PlacedOutline;
 
-use crate::backends::stroker::{MAX_PLACE, PRECISION};
-use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
-use crate::pipeline::shaping::ShapedText;
-use crate::utils::{to_64ths, RenderError};
-
-use super::effects::{Rotation, RunEffects};
-use super::glyph_map::{Extent, GlyphMap, MAX_STEPS, STEPS};
-use super::glyph_mask::{GlyphMasks, GlyphShape, Outlines};
+use super::glyph_map::GlyphMap;
+use super::glyph_mask::{GlyphMasks, GlyphShape, MaskKey, Outlines};
 use super::matrix::Matrix;
+use super::run_projection::RunProjection;
+
+/// A glyph of a run and the box behind it, if it has one.
+#[derive(Clone)]
+pub(super) struct RunGlyph {
+    pub(super) glyph: PlacedOutline,
+    pub(super) backdrop: Option<PlacedOutline>,
+    /// Whether a karaoke sweep may start at this glyph.
+    pub(super) starts_sweep: bool,
+}
+
+impl RunGlyph {
+    /// Move the glyph this many pixels to the right and down.
+    pub(super) fn move_by(&mut self, (right, down): (f32, f32)) {
+        let outlines = [Some(&mut self.glyph), self.backdrop.as_mut()];
+        for outline in outlines.into_iter().flatten() {
+            outline.place.pen.x += right;
+            outline.place.pen.y += down;
+        }
+    }
+}
 
 /// What is drawn of a glyph, from the pixel of its run's [`Placement`].
 pub(super) struct GlyphShapes {
-    pub(super) fill: GlyphShape,
+    pub(super) fill: Option<GlyphShape>,
+    /// The bordered glyph, or its box.
     pub(super) border: Option<GlyphShape>,
 }
 
-/// The glyph that a run is lined up by. The default one is at the start of the
-/// run and has no outline.
-#[derive(Clone, Copy, Default)]
-pub(super) struct FirstGlyph {
-    extent: Extent,
-    place: GlyphPlace,
-}
+/// Everything that the masks of a glyph depend on, and their pixels.
+pub(super) type ShapesKey = [Option<(MaskKey, (i32, i32))>; 2];
 
-impl FirstGlyph {
-    /// The glyph at `place` with this `outline`, or without one, such as a
-    /// space.
-    pub(super) fn new(place: GlyphPlace, outline: Option<&SourceOutline>) -> Self {
-        let extent = outline.and_then(|outline| Extent::of([outline.path()]));
-        Self {
-            extent: extent.unwrap_or_default(),
-            place,
+impl GlyphShapes {
+    fn shapes(&self) -> [Option<&GlyphShape>; 2] {
+        [self.fill.as_ref(), self.border.as_ref()]
+    }
+
+    /// The shapes as a part of a cache key.
+    pub(super) fn key(&self) -> ShapesKey {
+        self.shapes()
+            .map(|shape| shape.map(|shape| (shape.key(), shape.pixel)))
+    }
+
+    fn move_back(&mut self, pixel: (i32, i32)) {
+        for shape in [&mut self.fill, &mut self.border].into_iter().flatten() {
+            shape.pixel = (shape.pixel.0 - pixel.0, shape.pixel.1 - pixel.1);
         }
     }
 }
 
-/// The way from a run's shaped glyphs to their shapes on the screen.
+/// The shapes of a run's glyphs, in the order of the text.
 pub(super) struct Placement {
-    /// The pixel that the middle of the first glyph lies in, which the shapes
-    /// are placed from.
+    /// The pixel that the shapes are placed from.
     pub(super) pixel: (i32, i32),
-    /// How many eighths of a pixel this middle is from the pixel's corner.
-    eighths: (i32, i32),
-    /// The column of the screen that this middle belongs at.
-    column: f64,
-    /// How far right the run starts of a whole 32nd of a pixel, in pixels.
-    part: f64,
-    /// The width of the frame's pixels over their height.
-    aspect: f64,
-    /// Where the `view` shows this middle.
-    first: (f64, f64),
-    /// The shear of the glyphs to the right.
-    fax: f64,
-    /// The shear of the glyphs.
-    shear: Matrix,
-    /// The turn of the run, up to a move on the screen.
-    view: Matrix,
+    /// The glyphs that are drawn.
+    pub(super) shapes: Vec<GlyphShapes>,
 }
-
-/// A [`Placement`] without its pixel, as bits.
-pub(super) type PlacementKey = ([[[u64; 3]; 3]; 2], (i32, i32), [u64; 2]);
 
 impl Placement {
-    /// The placement of a run with its anchor at `anchor`, in a frame whose
-    /// pixels are `aspect` times as wide as high. It is lined up by the first of
-    /// the `glyphs`, in the order of the text, that is not too far away or too
-    /// large to be drawn. Without such a glyph there is nothing to place.
+    /// The shapes that the `projection` makes of `glyphs`, or `None` when it
+    /// makes none. Glyphs without a box have a border if it has a `width`
+    /// across and down, in pixels of the frame. Borders come from the `kept`
+    /// ones if they can.
     pub(super) fn new(
-        run: &RunEffects,
-        shaped: &ShapedText,
-        anchor: (f64, f64),
-        aspect: f64,
-        glyphs: impl IntoIterator<Item = Result<FirstGlyph, RenderError>>,
-    ) -> Result<Option<Self>, RenderError> {
-        let (fax, fay) = run.shear;
-        let (column, part) = split_column(anchor.0 * aspect, aspect);
-        let row = to_64ths(anchor.1);
-        let mut placement = Self {
-            pixel: (0, 0),
-            eighths: (0, 0),
-            column,
-            part,
-            aspect,
-            first: (0.0, 0.0),
-            fax,
-            shear: Matrix::shear(fax, fay),
-            view: view(run.rotation, shaped, anchor, aspect),
-        };
-        let first = glyphs.into_iter().find_map(|glyph| {
-            let shown = |glyph| Some((glyph, placement.middle(&glyph, (column, row))?));
-            glyph.map(shown).transpose()
-        });
-        let Some((first, from_anchor)) = first.transpose()? else {
-            return Ok(None);
-        };
-        placement.column += from_anchor.0;
-        let eighths = (
-            nearest_eighth(placement.column),
-            nearest_eighth(row + from_anchor.1),
-        );
-        placement.pixel = (eighths.0 >> 3, eighths.1 >> 3);
-        placement.eighths = (eighths.0 & 7, eighths.1 & 7);
-        let Matrix([across, down, depth]) = &mut placement.view;
-        if (depth[0], depth[1]) == (0.0, 0.0) {
-            across[2] = 0.0;
-            down[2] = 0.0;
-        }
-        let matrix = placement.matrix(&first.place);
-        placement.first = matrix.point(first.extent.middle);
-        Ok(Some(placement))
-    }
-
-    /// Where the view shows the middle of `glyph`, or `None` when a run with its
-    /// anchor at `anchor` has it too far away or too large to be drawn.
-    fn middle(&self, glyph: &FirstGlyph, anchor: (f64, f64)) -> Option<(f64, f64)> {
-        let map = GlyphMap::new(&self.matrix(&glyph.place), glyph.extent)?;
-        let middle = map.centre();
-        let is_near = |anchor: f64, way: f64| ((anchor + way) * STEPS).abs() < MAX_STEPS;
-        let is_drawn = is_near(anchor.0, middle.0) && is_near(anchor.1, middle.1);
-        (is_drawn && map.steps().is_some()).then_some(middle)
-    }
-
-    /// The way from the outline of a glyph at `place` to the view. The line at
-    /// the glyph's ascent stays in place when it is sheared.
-    fn matrix(&self, place: &GlyphPlace) -> Matrix {
-        let start = f64::from(place.pen.x);
-        let lean = self.fax * f64::from(place.ascent);
-        let pen = (start + lean, place.pen.y.into());
-        let sized = Matrix::scale(place.scale, place.offset);
-        let placed = self.shear.then(&Matrix::translation(pen));
-        let stretched = start * self.aspect;
-        let nudge = to_64ths(self.part + stretched) - stretched;
-        let turned = sized.then(&placed).then(&self.view);
-        turned.then(&Matrix::translation((nudge, 0.0)))
-    }
-
-    /// The column of the screen that a karaoke sweep starts at if the run
-    /// starts `left` pixels from the middle of its first glyph.
-    pub(super) fn sweep_start(&self, left: f64) -> f64 {
-        to_64ths(self.column + left)
-    }
-
-    /// How far right of the middle of the run's first glyph the `glyph` starts
-    /// before anything is rounded, in pixels.
-    pub(super) fn left(&self, glyph: &PlacedOutline) -> f64 {
-        let matrix = self.matrix(&glyph.place);
-        let points = glyph.outline.path().points().iter();
-        let columns = points.map(|point| matrix.point((point.x.into(), point.y.into())).0);
-        columns.fold(f64::INFINITY, f64::min) - self.first.0
-    }
-
-    /// The shape of the `glyph`, with a border if it has one of this width
-    /// across and down. The border grows before the glyph is sheared and
-    /// turned. It comes from the `kept` ones if it can.
-    pub(super) fn shapes(
-        &self,
-        glyph: &PlacedOutline,
-        border: Option<(f64, f64)>,
+        glyphs: &[RunGlyph],
+        projection: &RunProjection,
+        width: Option<(f64, f64)>,
         kept: &mut GlyphMasks,
-    ) -> Option<GlyphShapes> {
-        let matrix = self.matrix(&glyph.place);
-        let outlines = Outlines::Glyph(Arc::clone(&glyph.outline));
-        let map = GlyphMap::new(&matrix, outlines.extent()?)?;
-        let fill = self.shape(outlines, &map)?;
-        let border = border.and_then(|width| {
-            let scale = glyph.place.scale;
-            let width = (width.0 / scale.0, width.1 / scale.1);
-            let powers = map.border_powers(width);
-            let steps = (steps(width.0, powers.0)?, steps(width.1, powers.1)?);
-            if steps == (0, 0) {
-                return Some(fill.clone());
-            }
-            let outlines = Outlines::border(&glyph.outline, (powers, steps), kept);
-            let smaller = |power: i32| 2.0_f64.powi(-power);
-            let unit = (smaller(powers.0), smaller(powers.1));
-            let matrix = Matrix::scale(unit, (0.0, 0.0)).then(&matrix);
-            let map = GlyphMap::new(&matrix, outlines.extent()?)?;
-            self.shape(outlines, &map)
-        });
-        Some(GlyphShapes { fill, border })
-    }
-
-    /// The shape of `outlines` with this `map`.
-    fn shape(&self, outlines: Outlines, map: &GlyphMap) -> Option<GlyphShape> {
-        let place = self.place(map)?;
-        Some(GlyphShape::new(outlines, map.extent(), map.steps()?, place))
-    }
-
-    /// The eighths of a pixel from the corner of the pixel to the middle of a
-    /// glyph with this `map`, or `None` when it is too far away to be drawn.
-    fn place(&self, map: &GlyphMap) -> Option<(i32, i32)> {
-        let along = |eighths: i32, middle: f64, first: f64| {
-            let place = (f64::from(eighths) + (middle - first) * STEPS).round_ties_even();
-            (place.abs() < f64::from(i32::MAX)).then_some(place as i32)
+    ) -> Option<Self> {
+        let mut placer = Placer {
+            projection,
+            width,
+            kept,
+            rest: (0.0, 0.0),
         };
-        let middle = map.centre();
-        Some((
-            along(self.eighths.0, middle.0, self.first.0)?,
-            along(self.eighths.1, middle.1, self.first.1)?,
-        ))
-    }
-
-    /// The bits of everything the outlines depend on, for a cache key.
-    pub(super) fn key(&self) -> PlacementKey {
-        let maps = [self.shear.key(), self.view.key()];
-        let start = [self.part, self.aspect].map(f64::to_bits);
-        (maps, self.eighths, start)
+        let mut shapes: Vec<GlyphShapes> = Vec::with_capacity(glyphs.len());
+        for glyph in glyphs {
+            shapes.extend(placer.place(glyph, shapes.is_empty()));
+        }
+        let [fill, border] = shapes.first()?.shapes();
+        let pixel = fill.or(border)?.pixel;
+        for glyph in &mut shapes {
+            glyph.move_back(pixel);
+        }
+        Some(Self { pixel, shapes })
     }
 }
 
-/// A border `width` units wide in steps of the stroker, whose units are smaller
-/// by this `power` of two, or `None` when it is too wide to be drawn.
-fn steps(width: f64, power: i32) -> Option<i32> {
-    let width = width * 2.0_f64.powi(power);
-    (width < f64::from(MAX_PLACE)).then(|| (width / f64::from(PRECISION)).round_ties_even() as i32)
+/// Places the glyphs of a run one after the other.
+struct Placer<'a> {
+    projection: &'a RunProjection,
+    width: Option<(f64, f64)>,
+    kept: &'a mut GlyphMasks,
+    /// How far the first glyph was from the eighth of a pixel that it is moved
+    /// to, in eighths.
+    rest: (f64, f64),
 }
 
-/// The turn of a run around its anchor in front of the camera, as in libass
-/// (`calc_transform_matrix`): about Z, X and Y, then the division by the
-/// distance from the camera. A rotation without an origin turns the run about
-/// its own middle.
-fn view(
-    rotation: Option<Rotation>,
-    shaped: &ShapedText,
-    anchor: (f64, f64),
-    aspect: f64,
-) -> Matrix {
-    let stretched = |[across, down, depth]: [[f64; 3]; 3]| {
-        Matrix([across.map(|value| value * aspect), down, depth])
-    };
-    let Some(Rotation {
-        x,
-        y,
-        z,
-        origin,
-        camera,
-    }) = rotation
-    else {
-        return stretched(Matrix::translation((0.0, 0.0)).0);
-    };
-    let (cx, cy) = origin.map_or_else(
-        || {
-            let middle = shaped.height / 2.0 - shaped.baseline;
-            (f64::from(shaped.width / 2.0), f64::from(middle))
-        },
-        |(x, y)| (x - anchor.0, y - anchor.1),
-    );
-    let turn = |degrees: f64| degrees.to_radians().sin_cos();
-    let ((sin_x, cos_x), (sin_y, cos_y), (sin_z, cos_z)) = (turn(x), turn(y), turn(z));
-    let flat = Matrix([[cos_z, sin_z, 0.0], [-sin_z, cos_z, 0.0], [0.0, 0.0, 1.0]]);
-    let depth = [sin_y / camera, -sin_x * cos_y / camera, 1.0];
-    let seen = |centre: f64, way: [f64; 2]| {
-        [
-            centre * depth[0] + way[0],
-            centre * depth[1] + way[1],
-            centre,
-        ]
-    };
-    let tilted = stretched([
-        seen(cx, [cos_y, sin_x * sin_y]),
-        seen(cy, [0.0, cos_x]),
-        depth,
-    ]);
-    Matrix::translation((-cx, -cy)).then(&flat).then(&tilted)
-}
-
-/// The screen's `column` that a run starts at as whole 32nds of a pixel, which
-/// do not change what its glyphs are rounded to, and the rest. In a frame of
-/// square pixels all glyphs are whole 64ths from the start, so a run with the
-/// same shape has the same rest unless it starts halfway between two of them.
-fn split_column(column: f64, aspect: f64) -> (f64, f64) {
-    let steps = column.clamp(-1e9, 1e9) * 64.0;
-    let is_half = steps - steps.floor() == 0.5;
-    if aspect == 1.0 && !is_half {
-        return (steps.round() / 64.0, 0.0);
+impl Placer<'_> {
+    /// The shapes of a glyph, if any of it is drawn. All glyphs are the first
+    /// one until then.
+    fn place(&mut self, run_glyph: &RunGlyph, is_first: bool) -> Option<GlyphShapes> {
+        let glyph = &run_glyph.glyph;
+        let matrix = self.projection.matrix(&glyph.place);
+        let outlines = glyph.outline.clone().map(Outlines::Glyph);
+        let extent = outlines.as_ref().and_then(Outlines::extent);
+        let map = GlyphMap::new(&matrix, extent.unwrap_or_default())?;
+        let rest = if is_first { (0.0, 0.0) } else { self.rest };
+        let (place, steps) = (map.place(rest)?, map.steps()?);
+        if is_first {
+            self.rest = map.rest(place);
+        }
+        let outlines = outlines.filter(|_| steps.is_visible());
+        let fill = outlines.map(|fill| GlyphShape::new(fill, map.extent(), steps, place));
+        let border = match &run_glyph.backdrop {
+            Some(PlacedOutline { outline, place }) => outline.clone().and_then(|outline| {
+                let matrix = self.projection.matrix(place);
+                self.shape(Outlines::Glyph(outline), &matrix)
+            }),
+            None => self.border(glyph, &matrix, &map, fill.as_ref()),
+        };
+        (fill.is_some() || border.is_some()).then_some(GlyphShapes { fill, border })
     }
-    let whole = (steps / 2.0).floor() * 2.0;
-    (whole / 64.0, (steps - whole) / 64.0)
-}
 
-/// The nearest whole eighth of a pixel.
-fn nearest_eighth(place: f64) -> i32 {
-    (place * STEPS).round_ties_even() as i32
+    /// The shape that `matrix` makes of `outlines`.
+    fn shape(&self, outlines: Outlines, matrix: &Matrix) -> Option<GlyphShape> {
+        let map = GlyphMap::new(matrix, outlines.extent()?)?;
+        let (place, steps) = (map.place(self.rest)?, map.steps()?);
+        Some(GlyphShape::new(outlines, map.extent(), steps, place))
+    }
+
+    /// The shape of `glyph`, which has this `matrix` and `map`, with its border.
+    /// The border grows before the glyph is sheared and turned. One that is too
+    /// thin to be seen leaves the glyph's own shape, its `fill`.
+    fn border(
+        &mut self,
+        glyph: &PlacedOutline,
+        matrix: &Matrix,
+        map: &GlyphMap,
+        fill: Option<&GlyphShape>,
+    ) -> Option<GlyphShape> {
+        let (width, outline) = (self.width?, glyph.outline.as_ref()?);
+        let scale = glyph.place.scale;
+        let across = width.0 / scale.0 / self.projection.aspect();
+        let (powers, steps) = map.border_steps((across, width.1 / scale.1))?;
+        if steps == (0, 0) {
+            return fill.cloned();
+        }
+        let outlines = Outlines::border(outline, (powers, steps), self.kept);
+        let smaller = |power: i32| 2.0_f64.powi(-power);
+        let unit = (smaller(powers.0), smaller(powers.1));
+        self.shape(outlines, &matrix.sized(unit, (0.0, 0.0)))
+    }
 }
 
 #[cfg(test)]

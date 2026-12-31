@@ -16,7 +16,7 @@ impl super::super::SoftwarePipeline {
         TextDefaults {
             font_name: &style.fontname,
             font_size_base: style.font_size(),
-            weight: style.weight,
+            bold: style.bold,
             italic: style_flag(&style.italic),
             underline: style_flag(&style.underline),
             strikeout: style_flag(&style.strikeout),
@@ -38,7 +38,7 @@ impl super::super::SoftwarePipeline {
 }
 
 impl TextDefaults<'_> {
-    /// The style's ScaleX and ScaleY, in percent.
+    /// The style's ScaleX and ScaleY, 1 for 100 percent.
     pub(super) fn scale(&self) -> (f64, f64) {
         (self.scale_x, self.scale_y)
     }

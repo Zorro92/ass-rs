@@ -14,7 +14,6 @@ use crate::utils::RenderError;
 use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, ID as FontId};
 
-use super::aliases::with_aliases;
 use super::face_names::NameMatch;
 use super::instances::parse_face;
 
@@ -101,14 +100,14 @@ fn search_face(
     ch: Option<char>,
 ) -> Option<FontId> {
     let family = family.strip_prefix('@').unwrap_or(family);
-    let in_family = |name: &str| select(fonts, &with_aliases(name), weight, italic, ch);
+    let in_family = |name: &str| select(fonts, &fonts.substitutes(name), weight, italic, ch);
     Some(family)
         .filter(|name| !name.is_empty())
         .and_then(in_family)
         .or_else(|| in_family(DEFAULT_FAMILY))
         .or_else(|| {
-            let name = super::fallback::system_family(fonts.database(), ch)?;
-            select(fonts, &[name.as_str()], weight, italic, ch)
+            let name = fonts.fallback(family, ch)?;
+            in_family(&name)
         })
 }
 
@@ -116,7 +115,7 @@ fn search_face(
 /// `find_font`: a family member scored by style, or the face with that name.
 fn select(
     fonts: &FontSet,
-    names: &[&str],
+    names: &[String],
     weight: u16,
     italic: bool,
     ch: Option<char>,
@@ -160,6 +159,7 @@ pub(super) fn has_glyph(db: &FontDatabase, id: FontId, ch: Option<char>) -> bool
 mod tests {
     use super::super::test_font::{build_with_boxes, build_with_style};
     use super::{find_font, find_font_for_char, FontSet, FoundFaces};
+    use crate::pipeline::platform_fonts::PlatformFonts;
 
     #[test]
     fn a_face_is_searched_once() {
@@ -185,27 +185,70 @@ mod tests {
         assert!(find(&fonts).is_some());
     }
 
+    /// A font with the letters A and B called `family`.
+    fn font(family: &str) -> Vec<u8> {
+        let wide: Vec<u8> = family.bytes().flat_map(|byte| [0, byte]).collect();
+        let names = [(3, 1, 1, &wide[..]), (1, 0, 6, family.as_bytes())];
+        let boxes = [[0; 4], [0, 0, 100, 100]];
+        build_with_boxes(2, &[(3, 1, &[(0x41, 1), (0x42, 1)])], &names, None, &boxes)
+    }
+
+    fn load(fonts: &mut FontSet, family: &str) {
+        fonts.database_mut().load_font_data(font(family));
+    }
+
+    /// The name of the font that draws `ch` when a script asks for `name`.
+    fn family(fonts: &FontSet, name: &str, ch: char) -> Option<String> {
+        let id = find_font_for_char(fonts, name, 400, false, ch)?;
+        let face = fonts.database().face(id)?;
+        Some(face.post_script_name.clone())
+    }
+
+    #[cfg(not(any(windows, target_vendor = "apple")))]
     #[test]
     fn a_missing_family_is_replaced_by_its_copy() {
-        let load = |fonts: &mut FontSet, family: &str| {
-            let wide: Vec<u8> = family.bytes().flat_map(|byte| [0, byte]).collect();
-            let names = [(3, 1, 1, &wide[..]), (1, 0, 6, family.as_bytes())];
-            let boxes = [[0; 4], [0, 0, 100, 100]];
-            let font = build_with_boxes(2, &[(3, 1, &[(0x41, 1)])], &names, None, &boxes);
-            fonts.database_mut().load_font_data(font);
-        };
         let mut fonts = FontSet::new(fontdb::Database::new());
         ["Arial", "Standard Symbols PS", "Tinos"]
             .iter()
             .for_each(|family| load(&mut fonts, family));
-        let family = |name: &str| {
-            let id = find_font_for_char(&fonts, name, 400, false, 'A')?;
-            let face = fonts.database().face(id)?;
-            Some(face.post_script_name.clone())
-        };
-        assert_eq!(family("Symbol").as_deref(), Some("Standard Symbols PS"));
-        assert_eq!(family("serif").as_deref(), Some("Tinos"));
-        assert_eq!(family("Unknown").as_deref(), Some("Arial"));
+        assert_eq!(
+            family(&fonts, "Symbol", 'A').as_deref(),
+            Some("Standard Symbols PS")
+        );
+        assert_eq!(family(&fonts, "serif", 'A').as_deref(), Some("Tinos"));
+        assert_eq!(family(&fonts, "Unknown", 'A').as_deref(), Some("Arial"));
+    }
+
+    /// Says that `A` is drawn in Wanted, and that Other is a name of it.
+    struct Platform;
+
+    impl PlatformFonts for Platform {
+        fn substitutes(&self, family: &str) -> Vec<String> {
+            let name = if family == "Other" { "Wanted" } else { family };
+            vec![name.into()]
+        }
+
+        fn fallback(&self, family: &str, ch: Option<char>) -> Option<String> {
+            assert_eq!(family, "Missing");
+            ch.filter(|ch| *ch == 'A').map(|_| "Wanted".into())
+        }
+    }
+
+    #[test]
+    fn the_platform_picks_the_font_for_what_others_lack() {
+        let mut fonts = FontSet::new(fontdb::Database::new());
+        for family in ["First", "Wanted"] {
+            load(&mut fonts, family);
+        }
+        let platform = fonts.with_platform(Platform);
+        assert_ne!(platform.id(), fonts.id());
+        assert_eq!(family(&fonts, "Missing", 'A').as_deref(), Some("First"));
+        for fonts in [&platform, &platform.with_files_first([font("Embedded")])] {
+            assert_eq!(family(fonts, "Missing", 'A').as_deref(), Some("Wanted"));
+            assert_eq!(family(fonts, "Missing", 'B'), None);
+            assert_eq!(family(fonts, "Other", 'A').as_deref(), Some("Wanted"));
+            assert_eq!(family(fonts, "First", 'A').as_deref(), Some("First"));
+        }
     }
 
     /// Which of the embedded fonts of a family is used for a weight. The fonts

@@ -3,27 +3,26 @@
 use ttf_parser::GlyphId;
 
 use super::sized_face::SizedFace;
-use super::source::glyph_path;
-use super::vertical::Turn;
+use super::source::Source;
 use super::{ShapedGlyph, SyntheticStyle};
 
 /// Left and right edge of the outline of `glyph` in pixels from its own
-/// position, or `None` when it has no ink.
+/// position, or `None` when it has no ink. It has the style that `synthetic`
+/// makes and the lines along the text.
 pub(super) fn glyph_ink(
     face: &SizedFace<'_>,
     glyph: GlyphId,
     turned: bool,
     synthetic: SyntheticStyle,
 ) -> Option<(f32, f32)> {
-    let is_plain = !turned && synthetic == SyntheticStyle::default();
-    if is_plain {
-        let bbox = face.ttf.glyph_bounding_box(glyph)?;
-        let column = |units: i16| face.size.x(face.advances.exact(units.into()));
-        return Some((column(bbox.x_min), column(bbox.x_max)));
-    }
-    let turn = turned.then(|| Turn::of(&face.ttf, glyph, face.advances));
-    let outline = glyph_path(&face.ttf, glyph, face.advances, synthetic, turn.as_ref())?;
-    let bounds = outline.bounds();
+    let source = Source {
+        face: &face.ttf,
+        font: &face.font,
+        advances: face.advances,
+        synthetic,
+        lines: face.lines,
+    };
+    let bounds = source.outline(glyph, turned)?.bounds();
     let column = |units: f32| face.size.x(units.round() as i64);
     Some((column(bounds.left()), column(bounds.right())))
 }

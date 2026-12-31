@@ -13,7 +13,7 @@ use tiny_skia::Point;
 use super::border::RunBorder;
 use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::shaping::ShapedText;
-use crate::pipeline::{TextData, TextEffect};
+use crate::pipeline::TextData;
 
 /// A run to put boxes behind.
 pub(super) struct BoxedRun<'a> {
@@ -50,7 +50,8 @@ impl BoxedRun<'_> {
     /// least, so that they leave no gaps.
     fn box_shape(&self) -> DrawingShape {
         let (scale_x, scale_y) = self.font_scale;
-        let grow_x = (self.border.width.0 * scale_x).max(1.0);
+        let across = self.border.width.0 / self.text.pixel_aspect;
+        let grow_x = (across * scale_x).max(1.0);
         let grow_y = (self.border.width.1 * scale_y).max(1.0);
         let boxes = self.cells().into_iter().map(|cell| {
             let height = f64::from(cell.ascent + cell.descent) * scale_y;
@@ -59,7 +60,7 @@ impl BoxedRun<'_> {
                 ascent: cell.ascent,
                 corner: (-grow_x, -grow_y - f64::from(cell.ascent)),
                 size: (
-                    f64::from(cell.width).mul_add(scale_x, 2.0 * grow_x),
+                    f64::from(cell.width) * scale_x + 2.0 * grow_x,
                     height + 2.0 * grow_y,
                 ),
             }
@@ -73,23 +74,21 @@ impl BoxedRun<'_> {
         DrawingShape::of_boxes(boxes, room)
     }
 
-    /// The cells of the run's glyphs; a drawing is one glyph.
+    /// The cells of the run's glyphs; a drawing is one glyph, or none if it
+    /// cannot be read.
     fn cells(&self) -> Vec<Cell> {
         if let Some(drawing) = &self.text.drawing {
-            return Vec::from([Cell {
+            let cell = |_| Cell {
                 pen: Point::zero(),
                 width: drawing.advance,
                 ascent: drawing.ascent,
                 descent: drawing.descent,
-            }]);
+            };
+            return drawing.outlines().iter().map(cell).collect();
         }
         let spacing = self.text.spacing;
-        let fay = self.text.effects.iter().find_map(|effect| match effect {
-            TextEffect::Shear { y, .. } => Some(*y),
-            _ => None,
-        });
         self.shaped
-            .pens(spacing, fay.unwrap_or(0.0))
+            .pens(spacing, self.text.climb(), self.text.view.pen.1)
             .map(|(glyph, pen)| Cell {
                 pen,
                 width: glyph.x_advance + spacing,

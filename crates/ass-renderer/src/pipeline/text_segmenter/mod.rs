@@ -1,6 +1,7 @@
 //! Text segmentation for handling inline formatting changes
 
 use core::mem;
+use core::ops::Range;
 
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
@@ -8,28 +9,44 @@ use alloc::{string::String, vec::Vec};
 use std::{string::String, vec::Vec};
 
 use super::shaping::TextFlow;
-use super::tag_processor::{KaraokeData, ProcessedTags, TagContext, TagReader};
+use super::tag_processor::{ProcessedTags, TagContext, TagReader};
+use super::TextPart;
+
+/// The place of a run in the text of its event, or that of a piece of a run where
+/// the text is cut where its direction changes.
+#[derive(Debug, Clone)]
+pub struct FlowPiece {
+    /// What the text around it says about it.
+    pub flow: TextFlow,
+    /// The number of the style run that it is or belongs to.
+    pub run: usize,
+    /// Where the text that it was cut out of starts in the event's text.
+    pub start: usize,
+    /// Whether the baseline of a sheared run starts over here.
+    pub starts_over: bool,
+}
 
 /// A text segment with its own formatting
 #[derive(Debug, Clone)]
 pub struct TextSegment {
     /// The plain text content
-    pub text: String,
+    pub text: TextPart,
     /// Starting position in original text
     pub start: usize,
     /// Ending position in original text  
     pub end: usize,
     /// Active tags for this segment
     pub tags: ProcessedTags,
-    /// Whether upright text follows the last letter, which is italic, so that
-    /// the letter needs room for its slant.
-    pub ends_italics: bool,
+    /// Where the letter is in `text` that takes as much room as it covers,
+    /// because upright text follows its slant.
+    pub roomy_letter: Option<usize>,
     /// Where in `text` a fade starts and its alpha. As in libass, the text
     /// on the same line still looks like the start of the segment.
     pub later_fade: Option<(usize, i32)>,
-    /// The place of `text` in the event's text, when the direction is worked
-    /// out over all of it.
-    pub flow: Option<TextFlow>,
+    /// Where in `text` lines start that would not fit on the one before.
+    pub breaks: Vec<usize>,
+    /// The place of `text` in the event's text, if there is more than this run.
+    pub piece: Option<FlowPiece>,
 }
 
 impl TextSegment {
@@ -39,11 +56,9 @@ impl TextSegment {
     }
 
     /// Drop the first `len` bytes of the text. As in libass, the rest is a run
-    /// of its own, which the karaoke syllable of the start does not include
-    /// and a fade does that started in the part dropped.
+    /// of its own, which a fade includes that started in the part dropped.
     pub(crate) fn cut_start(&mut self, len: usize) {
-        self.text.drain(..len);
-        self.tags.karaoke = self.tags.karaoke.map(KaraokeData::followed);
+        self.drop_start(len);
         if let Some((at, fade)) = self.later_fade.take() {
             if at <= len {
                 self.tags.fade = Some(fade);
@@ -53,8 +68,35 @@ impl TextSegment {
         }
     }
 
+    fn drop_start(&mut self, len: usize) {
+        self.text.cut_start(len);
+        self.roomy_letter = self.roomy_letter.and_then(|at| at.checked_sub(len));
+    }
+
+    /// Drop the text from the byte `at` on.
+    pub(crate) fn cut_end(&mut self, at: usize) {
+        self.text.cut_end(at);
+        self.roomy_letter = self.roomy_letter.filter(|&letter| letter < at);
+    }
+
+    /// The bytes `range` of the text, which look the same and are shaped as before.
+    pub(crate) fn part(&self, range: Range<usize>) -> Self {
+        let mut part = self.clone();
+        part.cut_end(range.end);
+        part.drop_start(range.start);
+        part
+    }
+
+    /// Whether this is a piece of the same style run as `other`, cut out where
+    /// the direction of its text changes.
+    pub(crate) fn is_of_run(&self, other: &Self) -> bool {
+        let run = |segment: &Self| segment.piece.as_ref().map(|piece| piece.run);
+        self.piece.is_some() && run(self) == run(other)
+    }
+
     /// Cut the run in two at the byte `at` of its text and return the second
-    /// part, which goes on with what the first one is at on its last line.
+    /// part, which goes on with what the first one is at on its last line. Each
+    /// is shaped on its own.
     pub(crate) fn split_off(&mut self, at: usize) -> Self {
         let mut rest = self.clone();
         let line_start = self.text[..at].rfind('\n').map_or(0, |end| end + 1);
@@ -62,21 +104,16 @@ impl TextSegment {
             rest.cut_start(line_start);
         }
         let len = at - line_start;
-        rest.text.drain(..len);
+        rest.drop_start(len);
         if let Some((fade_start, _)) = &mut rest.later_fade {
             *fade_start = fade_start.saturating_sub(len);
         }
-        self.text.truncate(at);
+        self.cut_end(at);
         self.later_fade = self.later_fade.filter(|&(start, _)| start < at);
-        rest
-    }
-
-    /// Start a new line at the byte `at` of the text.
-    pub(crate) fn break_line(&mut self, at: usize) {
-        self.text.insert(at, '\n');
-        if let Some((fade_start, _)) = &mut self.later_fade {
-            *fade_start += usize::from(*fade_start >= at);
+        for part in [&mut *self, &mut rest] {
+            part.text = TextPart::from(&*part.text);
         }
+        rest
     }
 
     /// Take the text of `next`, which looks the same but for a fade, into
@@ -85,7 +122,7 @@ impl TextSegment {
         if self.tags.fade.is_none() && self.later_fade.is_none() {
             self.later_fade = next.tags.fade.map(|fade| (self.text.len(), fade));
         }
-        self.text.push_str(&next.text);
+        self.text.append(&next.text);
         self.end = next.end;
     }
 }
@@ -130,13 +167,14 @@ pub fn segment_text_with_tags(
             if block.contains('\\') {
                 if !current_text.is_empty() {
                     segments.push(TextSegment {
-                        text: mem::take(&mut current_text),
+                        text: mem::take(&mut current_text).into(),
                         start: segment_start,
                         end: pos,
                         tags: reader.tags.clone(),
-                        ends_italics: false,
+                        roomy_letter: None,
                         later_fade: None,
-                        flow: None,
+                        breaks: Vec::new(),
+                        piece: None,
                     });
                     reader.tags.karaoke = None;
                 }
@@ -151,9 +189,10 @@ pub fn segment_text_with_tags(
                 start: pos,
                 end,
                 tags: reader.tags.clone(),
-                ends_italics: false,
+                roomy_letter: None,
                 later_fade: None,
-                flow: None,
+                breaks: Vec::new(),
+                piece: None,
             });
             reader.tags.karaoke = None;
             pos = end;
@@ -169,13 +208,14 @@ pub fn segment_text_with_tags(
         .is_some_and(|segment| segment.end == text.len());
     if !ends_in_segment {
         segments.push(TextSegment {
-            text: current_text,
+            text: current_text.into(),
             start: segment_start,
             end: text.len(),
             tags: last_tags.clone(),
-            ends_italics: false,
+            roomy_letter: None,
             later_fade: None,
-            flow: None,
+            breaks: Vec::new(),
+            piece: None,
         });
     }
 
@@ -225,7 +265,7 @@ mod tests {
     use super::{segment_text_with_tags, TagContext, TextSegment};
 
     fn run(text: &str, later_fade: Option<(usize, i32)>) -> TextSegment {
-        let segments = segment_text_with_tags(r"{\k50}a", &TagContext::default(), false);
+        let segments = segment_text_with_tags("a", &TagContext::default(), false);
         TextSegment {
             text: text.into(),
             later_fade,
@@ -233,22 +273,17 @@ mod tests {
         }
     }
 
-    /// The text of a part, how far it is faded, where a fade starts in it and
-    /// whether it belongs to the karaoke syllable of the run.
-    fn state(part: &TextSegment) -> (&str, Option<i32>, Option<(usize, i32)>, bool) {
-        let karaoke = part
-            .tags
-            .karaoke
-            .is_some_and(|karaoke| karaoke.duration_ms > 0);
-        (&part.text, part.tags.fade, part.later_fade, karaoke)
+    /// The text of a part, how far it is faded and where a fade starts in it.
+    fn state(part: &TextSegment) -> (&str, Option<i32>, Option<(usize, i32)>) {
+        (&part.text, part.tags.fade, part.later_fade)
     }
 
     #[test]
     fn a_run_goes_on_after_a_cut_in_its_line() {
         let mut start = run("abcd", None);
         let end = start.split_off(3);
-        assert_eq!(state(&start), ("abc", None, None, true));
-        assert_eq!(state(&end), ("d", None, None, true));
+        assert_eq!(state(&start), ("abc", None, None));
+        assert_eq!(state(&end), ("d", None, None));
     }
 
     #[test]
@@ -271,9 +306,9 @@ mod tests {
             (start, end)
         };
         let (start, end) = parts(1);
-        assert_eq!(state(&start), ("a\nb", None, Some((1, 9)), true));
-        assert_eq!(state(&end), ("cd", Some(9), None, false));
+        assert_eq!(state(&start), ("a\nb", None, Some((1, 9))));
+        assert_eq!(state(&end), ("cd", Some(9), None));
         let (_, end) = parts(4);
-        assert_eq!(state(&end), ("cd", None, Some((1, 9)), false));
+        assert_eq!(state(&end), ("cd", None, Some((1, 9))));
     }
 }

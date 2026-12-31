@@ -2,7 +2,7 @@
 name = "ass-renderer"
 version = "0.1.2"
 edition = "2021"
-rust-version.workspace = true
+rust-version = "1.85"
 authors = ["ass-rs contributors"]
 description = "High-performance ASS subtitle renderer with modular backends"
 license = "MIT OR Apache-2.0"
@@ -18,10 +18,14 @@ categories = ["multimedia::video", "graphics", "rendering"]
 ass-core = { path = "../ass-core", version = "0.1.2" }
 
 # Text shaping and rendering
-rustybuzz = "0.20"
+harfrust = "0.16.2"
+# The outlines of glyphs. It has to be the version that harfrust reads fonts with.
+read-fonts = { version = "0.47", default-features = false }
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
 unicode-script = "0.5"
 encoding_rs = { version = "0.8.35", optional = true }
+# Before 0.47 some fonts keep its auto-hinter busy forever.
+skrifa = { version = "0.50", optional = true }
 tiny-skia = "0.11"
 fontdb = "0.23"
 ttf-parser = "0.25"
@@ -60,11 +64,11 @@ pretty_assertions = "1.4"
 env_logger = "0.11"
 
 [features]
-default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings"]
+default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "hinting"]
 
 # Main feature sets
 minimal = ["nostd", "analysis-integration"]
-full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings"]
+full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "hinting"]
 
 # Core features
 analysis-integration = ["ass-core/analysis"]
@@ -99,6 +103,11 @@ libass-compare = []
 # Fonts whose only Windows character map uses a legacy East Asian encoding
 # (Shift-JIS, GBK, Big5, Wansung), as libass reads them.
 legacy-encodings = ["dep:encoding_rs"]
+
+# The sizes of glyphs as FreeType's hinters make them. Without this they are
+# rounded, which leaves some letters of fonts without hinting code, and some
+# marks, a pixel off at the size of 256 that libass lays text out at.
+hinting = ["dep:skrifa"]
 
 # Unicode wrapping support
 unicode-wrap = ["ass-core/unicode-wrap"]

@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::utils::{LimitedCache, RenderError};
 
-use super::{ShapeStyle, ShapedGlyph, ShapedText, TextFlow};
+use super::shaped_run::ShapedRun;
+use super::{GlyphSizeKey, ShapeStyle, ShapedGlyph, TextFlow};
 
 /// The memory that the texts may take.
 const MAX_BYTES: usize = 16 << 20;
@@ -13,10 +14,10 @@ const MAX_BYTES: usize = 16 << 20;
 #[derive(PartialEq, Eq, Hash)]
 pub(super) struct ShapeKey {
     pub(super) text: String,
-    /// What is around the text.
+    /// The place of the text in its event.
     pub(super) flow: Option<TextFlow>,
     pub(super) family: String,
-    pub(super) size: [u64; 2],
+    pub(super) size: GlyphSizeKey,
     pub(super) style: ShapeStyle,
 }
 
@@ -24,13 +25,13 @@ impl ShapeKey {
     /// The memory that the text takes with its `glyphs`, in bytes.
     fn size(&self, glyphs: &[ShapedGlyph]) -> usize {
         let names = self.text.len() + self.family.len();
-        size_of::<Self>() + names + size_of::<ShapedText>() + size_of_val(glyphs)
+        size_of::<Self>() + names + size_of::<ShapedRun>() + size_of_val(glyphs)
     }
 }
 
 /// The texts that were shaped with a font set. The backend draws what the
 /// pipeline shaped for the layout, and most texts come back in the next frame.
-pub(crate) struct ShapedTexts(Mutex<LimitedCache<ShapeKey, ShapedText>>);
+pub(crate) struct ShapedTexts(Mutex<LimitedCache<ShapeKey, ShapedRun>>);
 
 impl Default for ShapedTexts {
     fn default() -> Self {
@@ -43,24 +44,29 @@ impl ShapedTexts {
     pub(super) fn get_or_shape(
         &self,
         key: ShapeKey,
-        shape: impl FnOnce() -> Result<ShapedText, RenderError>,
-    ) -> Result<ShapedText, RenderError> {
+        shape: impl FnOnce() -> Result<ShapedRun, RenderError>,
+    ) -> Result<Arc<ShapedRun>, RenderError> {
         let texts = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(shaped) = texts().get(&key) {
-            return Ok(shaped.as_ref().clone());
+            return Ok(shaped.clone());
         }
-        let shaped = shape()?;
-        let size = key.size(&shaped.glyphs);
-        texts().store(key, Arc::new(shaped.clone()), size);
+        let shaped = Arc::new(shape()?);
+        let size = key.size(&shaped.whole.glyphs);
+        texts().store(key, shaped.clone(), size);
         Ok(shaped)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{RenderError, ShapeKey, ShapeStyle};
+    use super::super::shape::shape_run;
+    use super::{RenderError, ShapeKey, ShapeStyle, ShapedRun};
     use crate::pipeline::font_set::FontSet;
-    use crate::pipeline::shaping::shape_text;
+
+    fn shape(text: &str, fonts: &FontSet) -> Result<ShapedRun, RenderError> {
+        let (size, style) = (40.0.into(), ShapeStyle::default());
+        shape_run(&text.into(), "Arial", size, style, fonts)
+    }
 
     /// How often a text is shaped that is asked for once in each of `sets`.
     fn times_shaped(sets: &[&FontSet]) -> usize {
@@ -70,15 +76,15 @@ mod tests {
                 text: "one".to_string(),
                 flow: None,
                 family: "Arial".to_string(),
-                size: [0, 0],
+                size: ([0, 0], false),
                 style: ShapeStyle::default(),
             };
-            let shape = || {
+            let shape_one = || {
                 count += 1;
-                shape_text("one", "Arial", 40.0, fonts)
+                shape("one", fonts)
             };
-            let shaped = fonts.shaped().get_or_shape(key, shape).expect("shape");
-            assert_eq!(shaped.glyphs.len(), 3);
+            let shaped = fonts.shaped().get_or_shape(key, shape_one).expect("shape");
+            assert_eq!(shaped.whole.glyphs.len(), 3);
         }
         count
     }
@@ -102,12 +108,12 @@ mod tests {
             text: String::new(),
             flow: None,
             family: String::new(),
-            size: [0, 0],
+            size: ([0, 0], false),
             style: ShapeStyle::default(),
         };
         let fail = || Err(RenderError::InvalidDimensions);
         assert!(fonts.shaped().get_or_shape(key(), fail).is_err());
-        let shape = || shape_text("a", "Arial", 40.0, &fonts);
+        let shape = || shape("a", &fonts);
         assert!(fonts.shaped().get_or_shape(key(), shape).is_ok());
     }
 }

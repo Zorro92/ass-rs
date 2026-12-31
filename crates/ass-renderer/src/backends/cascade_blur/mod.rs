@@ -46,7 +46,7 @@ mod resize;
 #[cfg(test)]
 mod tests;
 
-use coeff::find_best_method;
+use coeff::{find_best_method, Method};
 use filters::{blur_horz, blur_vert};
 use plane::{pack, unpack};
 use resize::{expand_horz, expand_vert, shrink_horz, shrink_vert};
@@ -65,6 +65,51 @@ pub struct Blurred {
     pub top: i32,
     /// `width * height` coverage bytes.
     pub data: Vec<u8>,
+}
+
+/// How the pixels of a blurred line depend on the ones around them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Reach {
+    /// How many pixels away one counts at most.
+    pub(crate) spread: i32,
+    /// How many pixels a picture can be moved by for the same result: it is
+    /// halved a few times, and dithered in squares of two.
+    pub(crate) period: i32,
+}
+
+impl Reach {
+    /// The reach of a blur of the variance `r2`.
+    pub(crate) fn of(r2: f64) -> Self {
+        let method = find_best_method(r2);
+        Self {
+            spread: spread(&method),
+            period: 1 << method.level.clamp(1, 30),
+        }
+    }
+}
+
+/// The most pixels that a picture may have once it is blurred.
+const MAX_PIXELS: i64 = i32::MAX as i64 / 4;
+
+/// The rows of blurred pictures are a multiple of this many pixels long, as in
+/// libass with AVX2.
+const ROW_STEP: i64 = 16;
+
+/// Whether libass blurs a picture of this width and height at all. It leaves
+/// larger ones as they are.
+pub(crate) fn can_blur((width, height): (i64, i64), r2x: f64, r2y: f64) -> bool {
+    let grown = |length: i64, r2: f64| {
+        let method = find_best_method(r2);
+        let room = ((2 * method.radius as i64 + 9) << method.level) - 5;
+        ((length + room) & (-1 << method.level)) - 4
+    };
+    let row = (grown(width, r2x) + ROW_STEP - 1) & -ROW_STEP;
+    row * grown(height, r2y) <= MAX_PIXELS
+}
+
+/// How far the picture grows on each side.
+fn spread(method: &Method) -> i32 {
+    i32::try_from(((method.radius + 4) << method.level) - 4).unwrap_or(i32::MAX)
 }
 
 /// Blur a `width * height` A8 bitmap with libass's cascade approximation of
@@ -105,14 +150,11 @@ pub fn gaussian_blur(src: &[u8], width: usize, height: usize, r2x: f64, r2y: f64
         plane = expand_vert(&plane);
     }
 
-    let spread = |method: coeff::Method| {
-        i32::try_from(((method.radius + 4) << method.level) - 4).unwrap_or(i32::MAX)
-    };
     Blurred {
         width: plane.width,
         height: plane.height,
-        left: -spread(blur_x),
-        top: -spread(blur_y),
+        left: -spread(&blur_x),
+        top: -spread(&blur_y),
         data: pack(&plane),
     }
 }

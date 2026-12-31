@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # ass-renderer depends on std-only crates (fontdb, tiny-skia, rustybuzz),
+        # ass-renderer depends on std-only crates (fontdb, tiny-skia, harfrust),
         # so the no_std-flavored combos are scoped to the no_std-capable crates,
         # matching the dedicated nostd build job below. The renderer is still
         # fully linted by the `full` / `full,simd-full` (--workspace) combos.
@@ -65,7 +65,7 @@ jobs:
           - full
           - minimal,nostd
           - full,simd-full
-        # ass-renderer is std-only (fontdb, tiny-skia, rustybuzz), so the
+        # ass-renderer is std-only (fontdb, tiny-skia, harfrust), so the
         # no_std-flavored feature combos are scoped to the no_std-capable
         # crates. `full` combos still exercise the whole workspace.
         include:
@@ -149,11 +149,20 @@ jobs:
   msrv:
     name: Minimum Supported Rust Version
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - rust: "1.82"
+            scope: "-p ass-core -p ass-editor"
+          - rust: "1.85"
+            scope: "--workspace"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.82
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
       - uses: Swatinem/rust-cache@v2
       # Curated feature set (the supported, working API surface): excludes the
       # broken libass-compare stub and the GTK-dependent gui-dev deps.
       - name: Check MSRV
-        run: cargo check --workspace --no-default-features --features full,analysis,plugins,simd,serde,unicode-wrap
+        run: cargo check ${{ matrix.scope }} --no-default-features --features full,analysis,plugins,simd,serde,unicode-wrap

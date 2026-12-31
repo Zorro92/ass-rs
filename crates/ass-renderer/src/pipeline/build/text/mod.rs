@@ -18,9 +18,11 @@ use crate::renderer::RenderContext;
 use crate::utils::{to_64ths, EventTimes, FrameTime, RenderError};
 
 mod border;
+mod characters;
 mod clip;
 mod colors;
 mod defaults;
+mod directed_lines;
 mod directions;
 mod effects;
 mod event_room;
@@ -41,15 +43,15 @@ mod wrap;
 
 use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};
-use directions::{cut_directions, order_line, AUTOMATIC};
-use event_room::event_room;
-use italic_end::mark_italic_ends;
-use karaoke::karaoke_effect;
+use directed_lines::DirectedLines;
+use directions::{cut_directions, in_text_order, place_runs, Climb, AUTOMATIC};
+use event_room::{event_room, has_area};
+use karaoke::{karaoke_effect, KaraokeTags};
 use line_measure::LineMeasure;
 use opaque_box::BoxedRun;
 use position::{align_lines, baselines, EventBox, EventPlace};
 use reset_style::segment_style;
-use rotation_origin::set_rotation_centre;
+use rotation_origin::EventCentre;
 use run_font::RunFont;
 use shadow_box::{drop_shadow, ShadowBox};
 use style_runs::join_runs;
@@ -79,7 +81,6 @@ impl super::SoftwarePipeline {
 
         // Events are laid out in square pixels.
         let scales = self.scales(context);
-        let scale = scales.square;
 
         // Resolve the style-derived defaults (font/size/colours/formatting) once.
         let defaults = self.resolve_text_defaults(style);
@@ -117,29 +118,37 @@ impl super::SoftwarePipeline {
 
         segments.retain(|segment| !segment.text.is_empty());
 
-        let mut segments = join_runs(segments, style, &reset_styles, &defaults);
+        let mut karaoke = KaraokeTags::default();
+        let mut segments = join_runs(segments, style, &reset_styles, &defaults, &mut karaoke);
         if is_flowing {
             segments = cut_directions(segments);
+            self.add_faces(&segments, &defaults, &scales)?;
+        } else {
+            place_runs(&mut segments);
         }
-        mark_italic_ends(&mut segments, &defaults);
+        self.mark_italic_ends(&mut segments, &defaults, &scales)?;
 
         // The room between the margins.
         let right = scales.play_res.0 - f64::from(margins.right);
         let room = scales.column(right) - scales.column(margins.left.into());
         if event_wrap_style != 2 {
             let balance = event_wrap_style != 1;
-            self.wrap_lines(&mut segments, &defaults, scale, room, balance)?;
+            self.wrap_lines(&mut segments, &defaults, &scales, room, balance)?;
         }
 
+        let directed = is_flowing.then(|| DirectedLines::new(&segments));
         let mut logical_lines = split_into_logical_lines(segments);
         logical_lines.iter_mut().for_each(trim_spaces);
-        if is_flowing {
-            logical_lines.iter_mut().for_each(order_line);
+        karaoke.time(&mut logical_lines);
+        if let Some(directed) = directed {
+            for (number, line) in logical_lines.iter_mut().enumerate() {
+                directed.order(number, line);
+            }
         }
 
         let mut measures: Vec<LineMeasure> = logical_lines
             .iter()
-            .map(|line| self.measure_line(line, &defaults, scale))
+            .map(|line| self.measure_line(line, &defaults, &scales))
             .collect();
         // The lines of a banner are lined up with the widest one.
         let room = match transition {
@@ -171,32 +180,35 @@ impl super::SoftwarePipeline {
             clip_shape,
         };
 
+        let centre = EventCentre::new(origin, &event_box, event_alignment, org, &scales);
         let first_baseline = to_64ths(origin.1);
         let steps = baselines(&measures);
         for ((line_segments, measure), step) in logical_lines.into_iter().zip(measures).zip(steps) {
-            let baseline = first_baseline + step;
             if measure.is_blank {
                 continue;
             }
             let mut pen_x = measure.start;
+            let mut climb = Climb::default();
+            let mut line_layers = Vec::with_capacity(line_segments.len());
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
+                climb.reach(&segment);
                 let tags = segment.tags.clone();
-                let line_text = &segment.text;
+                let karaoke_letters = karaoke.letters_of(&segment);
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
                 // Shape the text first to get dimensions for proper alignment
-                let font = RunFont::resolve(&tags, &defaults, scale);
-                let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x) / 100.0;
-                let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y) / 100.0;
+                let font = RunFont::resolve(&tags, &defaults, &scales);
+                let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
+                let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
 
-                let drawing = self.drawing_shape(&segment, defaults.scale(), scale);
+                let drawing = self.drawing_shape(&segment, defaults.scale(), &scales);
                 let shaped = match &drawing {
                     Some(shape) => shape.shaped(),
                     None => font.shape_run(&segment, &self.fonts)?,
                 };
                 // As in libass, letter spacing does not apply to drawings.
                 let (font_size, spacing, run_width) = match &drawing {
-                    Some(shape) => (shaped.height.into(), 0.0, shape.advance),
+                    Some(shape) => (shaped.height.into(), 0.0, shape.width()),
                     None => (font.size, font.spacing, font.width(&shaped)),
                 };
                 // The next run on the line starts where this one ends, even
@@ -214,16 +226,25 @@ impl super::SoftwarePipeline {
                     karaoke_effect(run, now_ms, rotation_z, &mut colors)
                 });
 
+                let border = RunBorder::resolve(
+                    &tags,
+                    segment_style,
+                    &defaults,
+                    &run_ctx,
+                    (colors.outline, colors.shadow),
+                );
+
                 // Create text layer
                 let mut layer = TextData {
                     event: 0,
                     fill_pass: DrawPass::Fill,
-                    text: line_text.to_string(),
+                    text: segment.text.clone(),
                     font_family: font.family.to_string(),
                     font_size,
                     color: colors.fill,
                     x: origin.0 + run_x,
-                    y: baseline - f64::from(shaped.baseline),
+                    y: first_baseline + step - f64::from(shaped.baseline),
+                    view: centre.run_view((run_x, step), &border, &scales),
                     shift: 0,
                     pixel_aspect: scales.aspect,
                     effects: SmallVec::new(),
@@ -233,27 +254,30 @@ impl super::SoftwarePipeline {
                     language: defaults.language,
                     border_under_fill: colors.border_under_fill,
                     shadow_under_fill: colors.shadow_under_fill,
-                    flow: segment.flow.clone().map(Box::new),
+                    flow: segment
+                        .piece
+                        .as_ref()
+                        .map(|piece| Box::new(piece.flow.clone())),
+                    goes_on: false,
+                    roomy_letter: segment.roomy_letter,
+                    karaoke_letters,
                     drawing: drawing.map(Box::new),
                     boxes: None,
                 };
 
                 // Add effects (formatting, outline/shadow/blur, rotation, shear,
                 // scale, clip).
-                let border = RunBorder::resolve(
-                    &tags,
-                    segment_style,
-                    &defaults,
-                    &run_ctx,
-                    (colors.outline, colors.shadow),
-                );
                 self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
+                climb.lift(&mut layer, &shaped);
                 if border.boxed {
                     let run = BoxedRun {
                         text: &layer,
                         shaped: &shaped,
                         border: &border,
-                        font_scale: (font_scale_x, font_scale_y),
+                        font_scale: match layer.drawing {
+                            Some(_) => (font_scale_x, font_scale_y),
+                            None => font.scale,
+                        },
                     };
                     layer.boxes = run.boxes().map(Box::new);
                     // Boxes and their shadows show through the text.
@@ -263,27 +287,24 @@ impl super::SoftwarePipeline {
 
                 layer.effects.extend(karaoke);
 
-                all_layers.push(IntermediateLayer::Text(layer));
+                line_layers.push((segment.piece, Box::new(layer)));
             }
+            let layers = in_text_order(line_layers);
+            all_layers.extend(layers.map(IntermediateLayer::Text));
         }
 
-        let centre = match org {
-            Some((x, y)) => (scales.column(x), scales.row(y)),
-            None => {
-                let (x, y) = event_box.point(event_alignment);
-                (origin.0 + x, origin.1 + y)
-            }
-        };
-        set_rotation_centre(&mut all_layers, centre, origin);
         if let Some(shadow_box) = shadow_box {
             all_layers.iter_mut().for_each(drop_shadow);
             let layer = room.and_then(|room| shadow_box.layer(&room, context));
-            all_layers.splice(0..0, layer.map(IntermediateLayer::Text));
+            all_layers.splice(
+                0..0,
+                layer.map(|layer| IntermediateLayer::Text(Box::new(layer))),
+            );
         }
         Ok(EventLayout {
             layers: all_layers,
             alignment: event_alignment,
-            room: room.filter(|_| !is_pinned && transition.is_none()),
+            room: room.filter(|room| !is_pinned && transition.is_none() && has_area(room)),
         })
     }
 }

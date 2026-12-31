@@ -7,7 +7,7 @@
 pub struct StyleValues {
     /// Font size
     pub font_size: f64,
-    /// Horizontal and vertical scale in percent
+    /// Horizontal and vertical scale, 1 for 100 percent
     pub scale: (f64, f64),
     /// Letter spacing
     pub spacing: f64,
@@ -25,7 +25,7 @@ impl Default for StyleValues {
     fn default() -> Self {
         Self {
             font_size: 48.0,
-            scale: (100.0, 100.0),
+            scale: (1.0, 1.0),
             spacing: 0.0,
             angle: 0.0,
             border: 2.0,

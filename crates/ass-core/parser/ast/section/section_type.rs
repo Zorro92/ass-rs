@@ -59,8 +59,9 @@ impl SectionType {
 
     /// Get the section type for the name in a section header
     ///
-    /// The name can be in any case, as in libass, and styles of all script
-    /// versions are of the same type. Returns `None` for unknown sections.
+    /// The name can be in any case, but has no spaces around it, as in libass.
+    /// Styles of all script versions are of the same type. Returns `None` for
+    /// unknown sections.
     ///
     /// # Examples
     ///
@@ -68,11 +69,11 @@ impl SectionType {
     /// # use ass_core::parser::ast::SectionType;
     /// assert_eq!(SectionType::from_header_name("events"), Some(SectionType::Events));
     /// assert_eq!(SectionType::from_header_name("V4 Styles"), Some(SectionType::Styles));
+    /// assert_eq!(SectionType::from_header_name(" Events "), None);
     /// assert_eq!(SectionType::from_header_name("Aegisub Project Garbage"), None);
     /// ```
     #[must_use]
     pub fn from_header_name(name: &str) -> Option<Self> {
-        let name = name.trim();
         let is_named = |known: &str| name.eq_ignore_ascii_case(known);
         if ["V4 Styles", "V4++ Styles"].into_iter().any(is_named) {
             return Some(Self::Styles);

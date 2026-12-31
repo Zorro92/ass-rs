@@ -3,6 +3,7 @@
 use super::alignment::AlignmentTag;
 use super::clip::ClipDrawing;
 use super::karaoke::KaraokeData;
+use super::Boldness;
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
@@ -75,7 +76,9 @@ pub struct ColorOverrides {
 pub struct FontOverrides {
     pub name: Option<String>,
     pub size: Option<f64>,
+    /// `\fscx` as a fraction, 1 for 100 percent
     pub scale_x: Option<f64>,
+    /// `\fscy` as a fraction, 1 for 100 percent
     pub scale_y: Option<f64>,
     pub spacing: Option<f64>,
     pub rotation_x: Option<f64>, // \frx
@@ -86,8 +89,7 @@ pub struct FontOverrides {
 #[derive(Debug, Clone, Default)]
 /// Text formatting override settings
 pub struct FormattingOverrides {
-    /// Font weight: 400 for `\b0`, 700 for `\b1`
-    pub weight: Option<u16>,
+    pub bold: Option<Boldness>,
     pub italic: Option<bool>,
     pub underline: Option<bool>,
     pub strikeout: Option<bool>,

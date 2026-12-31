@@ -58,16 +58,6 @@ impl KaraokeData {
         self.skip_ms = self.skip_ms.wrapping_add(self.duration_ms);
         self.duration_ms = milliseconds(value, 100.0);
     }
-
-    /// The karaoke of text that follows this syllable without a tag of its
-    /// own: it starts when the syllable ends and takes no time.
-    pub(crate) fn followed(self) -> Self {
-        Self {
-            skip_ms: self.skip_ms.wrapping_add(self.duration_ms),
-            duration_ms: 0,
-            ..self
-        }
-    }
 }
 
 /// A tag's time in centiseconds, or `default` without one, in milliseconds.
@@ -121,12 +111,5 @@ mod tests {
         assert!(karaoke.from_event_start);
         let karaoke = read(&[("kt", "50"), ("kt", "")]);
         assert_eq!((karaoke.skip_ms, karaoke.style), (0, None));
-    }
-
-    #[test]
-    fn text_after_a_syllable_starts_at_its_end() {
-        let after = read(&[("kt", "20"), ("kf", "30")]).followed();
-        assert_eq!((after.skip_ms, after.duration_ms), (500, 0));
-        assert_eq!(after, after.followed());
     }
 }

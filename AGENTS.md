@@ -21,7 +21,7 @@ same instructions.
 - Fuzzing: `cargo +nightly fuzz run tokenizer`
 
 > **IMPORTANT — do not use `--all-features` on this workspace.** `ass-renderer`
-> is std-only (it links `fontdb`, `tiny-skia`, `rustybuzz`, `rayon`), so its
+> is std-only (it links `fontdb`, `tiny-skia`, `harfrust`, `rayon`), so its
 > `nostd` feature is mutually exclusive with `software-backend`/`web-backend`.
 > `--all-features` turns both on at once and fails to compile — this is by
 > design, not a regression. Use the scoped feature matrix below (it mirrors
@@ -57,8 +57,9 @@ cargo build -p ass-core --no-default-features --features minimal,nostd
 cargo build -p ass-editor --no-default-features --features minimal,nostd
 # Docs (warnings are errors) — curated, working feature surface:
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features --features full,analysis,plugins,simd,serde,unicode-wrap
-# MSRV (1.82):
-cargo check --workspace --no-default-features --features full,analysis,plugins,simd,serde,unicode-wrap
+# MSRV (1.82 for core and editor, 1.85 for the renderer):
+cargo +1.82 check -p ass-core -p ass-editor --no-default-features --features full,analysis,plugins,simd,serde,unicode-wrap
+cargo +1.85 check --workspace --no-default-features --features full,analysis,plugins,simd,serde,unicode-wrap
 # Coverage (scope to a working combo, not --all-features):
 cargo tarpaulin --workspace --no-default-features --features full
 ```

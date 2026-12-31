@@ -9,11 +9,7 @@
 //! spreads further is cut off, as in libass.
 
 #[cfg(feature = "nostd")]
-use alloc::{sync::Arc, vec, vec::Vec};
-#[cfg(not(feature = "nostd"))]
-use std::sync::Arc;
-
-use crate::backends::coverage::ops::{pad, Positioned};
+use alloc::vec;
 
 /// Pixels of padding libass adds on each side of a bitmap before blurring it
 /// with `passes` passes: the pass count up to 3, then 4 up to 7, then 5.
@@ -72,22 +68,6 @@ fn blur_pass(buf: &mut [u8], rows: &mut [u16], stride: usize, channels: usize) {
         let total = up + 2 * rows[index] + down;
         *value = u8::try_from(total >> 4).unwrap_or(u8::MAX);
     }
-}
-
-/// Pad a positioned coverage tile by [`padding`]`(passes)` on every side and
-/// blur it with `passes` passes. The returned offset is moved up and left by
-/// the padding so the tile still lines up with the unblurred one. With zero
-/// passes the tile is returned unchanged.
-#[must_use]
-pub fn blur_tile(tile: Positioned, passes: u32) -> Positioned {
-    if passes == 0 {
-        return tile;
-    }
-    let (mut tile, x, y) = pad(&tile, padding(passes));
-    let (width, height) = (tile.width as usize, tile.height as usize);
-    let data = Arc::make_mut(&mut tile.data);
-    blur(data, width, height, 1, passes);
-    (tile, x, y)
 }
 
 #[cfg(test)]

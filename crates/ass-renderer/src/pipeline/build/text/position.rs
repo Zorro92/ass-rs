@@ -24,10 +24,13 @@ pub(super) struct EventBox {
 }
 
 impl EventBox {
-    /// The box of `lines`, as high as all of them and as wide as those with
-    /// something on them.
+    /// The box of `lines`, as high as all of them and as wide as the letters on
+    /// those that have any.
     pub(super) fn around(lines: &[LineMeasure]) -> Self {
-        let sides = |line: &LineMeasure| (line.start, line.start + f64::from(line.width));
+        let sides = |line: &LineMeasure| {
+            let (left, right) = line.span.unwrap_or((0.0, line.width));
+            (line.start + f64::from(left), line.start + f64::from(right))
+        };
         let height: f64 = lines.iter().map(LineMeasure::height).sum();
         let top = lines.first().map_or(0.0, |line| -f64::from(line.ascent));
         let (left, right) = lines
@@ -150,14 +153,11 @@ impl EventPlace<'_> {
                 scales.row(bottom - shift) - event.top
             }
             (_, Some((_, y))) => scales.row(y) - event.point(self.alignment).1,
-            _ => {
-                let row = match self.alignment {
-                    7..=9 => margin,
-                    4..=6 => height / 2.0,
-                    _ => height - margin,
-                };
-                scales.row(row) - event.point(self.alignment).1
-            }
+            _ => match self.alignment {
+                7..=9 => scales.row(margin) - event.top,
+                4..=6 => scales.row(height / 2.0) - event.point(5).1,
+                _ => scales.row(height - margin) - (event.bottom - event.top) - event.top,
+            },
         }
     }
 }
@@ -173,7 +173,7 @@ mod tests {
             ascent: 30.0,
             descent: 10.0,
             is_blank,
-            start: 0.0,
+            ..LineMeasure::default()
         }
     }
 
@@ -220,6 +220,12 @@ mod tests {
         let event = EventBox::around(&lines);
         assert_eq!((event.left, event.right), (8.0, 10.0));
         assert_eq!((event.top, event.bottom), (-30.0, 90.0));
+        lines[2].span = Some((-0.5, 3.0));
+        let event = EventBox::around(&lines);
+        assert_eq!((event.left, event.right), (8.0, 12.0));
+        lines[0].span = Some((0.25, 1.5));
+        let event = EventBox::around(&lines);
+        assert_eq!((event.left, event.right), (8.25, 12.0));
     }
 
     #[test]

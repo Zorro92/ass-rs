@@ -7,6 +7,7 @@ use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
+use super::scale::Scales;
 use crate::cache::DrawingCacheKey;
 use crate::pipeline::{
     drawing::{ClipShape, DrawingOutline, DrawingShape},
@@ -17,30 +18,31 @@ use crate::utils::to_64ths;
 
 impl super::SoftwarePipeline {
     /// The drawing of a `run` in `\p` mode, scaled by its `\fscx`/`\fscy`, or
-    /// else its style's (`style_scale`, in percent), and the PlayRes-to-frame
-    /// `screen_scale`. Before upright text an italic drawing takes all the
-    /// room it covers, like a letter. `None` for a text run.
+    /// else its style's (`style_scale`), and the `scales`. Before upright text
+    /// an italic drawing takes all the room it covers, like a letter. `None` for
+    /// a text run.
     pub(super) fn drawing_shape(
         &mut self,
         run: &TextSegment,
         style_scale: (f64, f64),
-        screen_scale: (f64, f64),
+        scales: &Scales,
     ) -> Option<DrawingShape> {
         let tags = &run.tags;
         let level = tags.drawing_mode.filter(|&level| level > 0)?;
-        let outline = self.drawing_outline(&run.text);
-        let scale = |screen: f64, percent: f64| screen * (percent / 100.0);
+        let Some(outline) = self.drawing_outline(&run.text) else {
+            return Some(DrawingShape::default());
+        };
+        let scale_x = tags.font.scale_x.unwrap_or(style_scale.0);
+        let scale_y = tags.font.scale_y.unwrap_or(style_scale.1);
         let mut shape = DrawingShape::new(
             &outline,
             level,
-            (
-                scale(screen_scale.0, tags.font.scale_x.unwrap_or(style_scale.0)),
-                scale(screen_scale.1, tags.font.scale_y.unwrap_or(style_scale.1)),
-            ),
+            (scales.across(scale_x), scales.down(scale_y)),
             tags.baseline_offset.unwrap_or(0.0),
         );
-        if run.ends_italics {
-            shape.advance = shape.advance.max(to_64ths(shape.ink().1.into()) as f32);
+        if run.roomy_letter.is_some() {
+            let covered = to_64ths(shape.ink().1.into()) as f32;
+            shape.room = (covered - shape.advance).max(0.0);
         }
         Some(shape)
     }
@@ -55,7 +57,7 @@ impl super::SoftwarePipeline {
         let clip = tags.clip_drawing.as_ref()?;
         let outline = self.drawing_outline(&clip.commands);
         Some(Arc::new(ClipShape::new(
-            outline.outline.as_ref(),
+            outline.and_then(|drawing| drawing.outline).as_ref(),
             clip.level,
             screen_scale,
             clip.inverse,
@@ -63,15 +65,10 @@ impl super::SoftwarePipeline {
     }
 
     /// The outline of a drawing's `commands`, kept between frames.
-    fn drawing_outline(&mut self, commands: &str) -> DrawingOutline {
+    fn drawing_outline(&mut self, commands: &str) -> Option<DrawingOutline> {
         let key = DrawingCacheKey {
             commands: commands.to_owned(),
         };
-        if let Some(cached) = self.cache.get_drawing(&key) {
-            return cached;
-        }
-        let outline = DrawingOutline::parse(commands);
-        self.cache.store_drawing(key, outline.clone());
-        outline
+        self.cache.get_or_parse_drawing(key, DrawingOutline::parse)
     }
 }

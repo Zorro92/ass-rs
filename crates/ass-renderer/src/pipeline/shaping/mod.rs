@@ -1,49 +1,70 @@
-//! Text shaping module using rustybuzz
+//! Text shaping module using harfrust
 
+pub(crate) mod added_faces;
 mod aliases;
 mod arabic_charset;
-mod arabic_forms;
-mod arabic_joining;
 mod arabic_pua;
 pub(crate) mod bidi;
+mod cff_outline;
 mod charmap;
+mod edge;
 mod embolden;
 mod encodings;
 pub(crate) mod face_names;
 mod face_runs;
 pub(crate) mod faces;
-mod fallback;
+pub(crate) mod fallback;
 pub(crate) mod font_file;
+mod font_measures;
 mod font_metrics;
+mod font_outline;
+mod font_queries;
 pub(crate) mod font_select;
+mod glyph_measures;
 mod glyph_outline;
 mod glyph_renderer;
 mod glyph_size;
+mod glyph_variations;
 mod hinted_advance;
+pub(crate) mod hinter;
 mod ink;
 pub(crate) mod instances;
 mod joiners;
-mod legacy_layout;
-mod mark_position;
+mod letter_part;
+#[cfg(feature = "hinting")]
+mod resized_font;
 mod run_width;
 mod script_language;
 mod script_runs;
 mod shape;
 mod shape_style;
+mod shaped_run;
 pub(crate) mod shaped_texts;
+pub(crate) mod shaping_fonts;
 mod sized_face;
 mod source;
+#[cfg(feature = "hinting")]
+mod still_style;
+mod style_place;
+#[cfg(feature = "hinting")]
+mod style_scales;
 mod synthetic_style;
 #[cfg(test)]
-mod test_font;
+pub(crate) mod test_font;
+#[cfg(test)]
+mod test_variations;
 mod text_flow;
 mod text_lines;
+pub(crate) mod turned_glyphs;
 mod vertical;
 
+pub(crate) use aliases::with_aliases;
 pub use font_metrics::FontMetrics;
 pub use font_select::{find_font, find_font_for_char};
 pub use glyph_renderer::GlyphRenderer;
 pub use glyph_size::GlyphSize;
+pub(crate) use glyph_size::GlyphSizeKey;
+pub(crate) use run_width::SungWidth;
 pub(crate) use script_language::language_code;
 pub use shape::{shape_text, shape_text_cached, shape_text_with_style};
 pub use shape_style::ShapeStyle;
@@ -73,6 +94,9 @@ pub struct ShapedGlyph {
     pub y_offset: f32,
     /// Horizontal advance
     pub x_advance: f32,
+    /// Room after the glyph besides its advance, which it needs where its slant
+    /// reaches over upright text.
+    pub room: f32,
     /// Vertical advance
     pub y_advance: f32,
     /// Cluster index in original text
@@ -133,7 +157,7 @@ impl ShapedText {
         // Calculate the total advance by summing up all glyph advances
         let mut total = 0.0;
         for glyph in &self.glyphs {
-            total += glyph.x_advance;
+            total += glyph.x_advance + glyph.room;
         }
         Some(total)
     }
