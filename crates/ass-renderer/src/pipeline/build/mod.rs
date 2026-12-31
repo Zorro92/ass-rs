@@ -9,6 +9,7 @@ mod animated;
 mod drawing;
 mod margins;
 mod position;
+mod read_texts;
 mod run;
 mod scale;
 mod stacking;
@@ -18,6 +19,7 @@ mod style_sheet;
 mod text;
 mod transition;
 pub(crate) use animated::is_animated;
+use read_texts::ReadTexts;
 use stacking::Stacking;
 use style::OwnedStyle;
 use style_sheet::StyleSheet;
@@ -35,6 +37,8 @@ pub struct SoftwarePipeline {
     cache: crate::cache::RenderCache,
     /// The styles of the script
     styles: StyleSheet,
+    /// The texts of the script that were read before
+    texts: ReadTexts,
     /// Script playback resolution from PlayResX/PlayResY
     play_res_x: u32,
     play_res_y: u32,
@@ -68,6 +72,7 @@ impl SoftwarePipeline {
             stacking: Stacking::default(),
             cache: crate::cache::RenderCache::new(),
             styles: StyleSheet::default(),
+            texts: ReadTexts::default(),
             play_res_x: 1920, // Default resolution
             play_res_y: 1080, // Default resolution
             layout_res: None,

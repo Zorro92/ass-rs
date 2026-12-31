@@ -111,11 +111,6 @@ impl super::SoftwarePipeline {
         let clip = segments[0].tags.clip.clone();
         let clip_shape = self.clip_shape(&segments[0].tags, scales.frame);
 
-        for segment in &mut segments {
-            let rotation_z = &mut segment.tags_mut().font.rotation_z;
-            rotation_z.get_or_insert(defaults.angle);
-        }
-
         segments.retain(|segment| !segment.text.is_empty());
 
         let mut karaoke = KaraokeTags::default();
@@ -222,7 +217,7 @@ impl super::SoftwarePipeline {
                 // Resolve colours, alpha overrides, and fade for this run.
                 let mut colors = resolve_run_colors(tags, &defaults, moment);
                 let karaoke = tags.karaoke.and_then(|run| {
-                    let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
+                    let rotation_z = tags.font.rotation_z.unwrap_or(defaults.angle);
                     karaoke_effect(run, now_ms, rotation_z, &mut colors)
                 });
 

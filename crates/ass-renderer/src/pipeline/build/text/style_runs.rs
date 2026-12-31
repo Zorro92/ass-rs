@@ -59,13 +59,12 @@ impl<'a> Look<'a> {
             border_style: style.border_style,
             blur: [format.blur, format.blur_edges].map(Option::unwrap_or_default),
             angles: [
-                font.rotation_x,
-                font.rotation_y,
-                font.rotation_z,
-                tags.shear_x,
-                tags.shear_y,
-            ]
-            .map(Option::unwrap_or_default),
+                font.rotation_x.unwrap_or_default(),
+                font.rotation_y.unwrap_or_default(),
+                font.rotation_z.unwrap_or(defaults.angle),
+                tags.shear_x.unwrap_or_default(),
+                tags.shear_y.unwrap_or_default(),
+            ],
         }
     }
 }

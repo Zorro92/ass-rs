@@ -50,6 +50,14 @@ pub struct ProcessedTags {
     pub nbsp_positions: Vec<usize>,
 }
 
+impl ProcessedTags {
+    /// The memory that the tags take with the names in them, in bytes.
+    pub(crate) fn size(&self) -> usize {
+        let names = [&self.font.name, &self.reset].into_iter().flatten();
+        size_of::<Self>() + names.map(String::len).sum::<usize>()
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 /// Color override settings for rendering
 pub struct ColorOverrides {
