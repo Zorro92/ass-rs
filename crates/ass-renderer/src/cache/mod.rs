@@ -16,7 +16,7 @@ use std::sync::Arc;
 #[cfg(feature = "nostd")]
 use alloc::collections::BTreeMap as HashMap;
 #[cfg(feature = "nostd")]
-use alloc::{string::String, sync::Arc};
+use alloc::{borrow::ToOwned, string::String, sync::Arc};
 
 /// The memory that the outlines of drawings may take by default.
 const DRAWING_OUTLINES: usize = 32 << 20;
@@ -36,21 +36,14 @@ pub struct TextCacheKey {
     pub italic: bool,
 }
 
-/// Cache key for drawing paths
-#[derive(Debug, Clone, Hash, Eq, PartialEq, Ord, PartialOrd)]
-pub struct DrawingCacheKey {
-    /// Drawing commands as string
-    pub commands: String,
-}
-
 /// Render cache for expensive operations
 pub struct RenderCache {
     /// Cache for shaped text
     shaped_text_cache: HashMap<TextCacheKey, Arc<ShapedText>>,
     max_shaped_entries: usize,
 
-    /// Cache for drawing paths
-    drawing_cache: LimitedCache<DrawingCacheKey, Option<DrawingOutline>>,
+    /// Cache for drawing paths, by their commands
+    drawing_cache: LimitedCache<String, Option<DrawingOutline>>,
 
     /// Cache statistics
     pub stats: CacheStats,
@@ -115,23 +108,23 @@ impl RenderCache {
         arc_shaped
     }
 
-    /// The outline of a drawing from the cache, or else what `parse` makes of
-    /// it: `None` when it cannot be drawn.
+    /// The outline of the drawing `commands` from the cache, or else what
+    /// `parse` makes of them: `None` when they cannot be drawn.
     pub fn get_or_parse_drawing(
         &mut self,
-        key: DrawingCacheKey,
+        commands: &str,
         parse: impl FnOnce(&str) -> Option<DrawingOutline>,
     ) -> Option<DrawingOutline> {
-        if let Some(outline) = self.drawing_cache.get(&key) {
+        if let Some(outline) = self.drawing_cache.get(commands) {
             self.stats.drawing_hits += 1;
             return outline.as_ref().clone();
         }
         self.stats.drawing_misses += 1;
-        let outline = parse(&key.commands);
+        let outline = parse(commands);
         let points = outline.as_ref().map_or(0, DrawingOutline::size);
-        let size = size_of::<DrawingCacheKey>() + key.commands.len() + points;
-        self.drawing_cache
-            .store(key, Arc::new(outline.clone()), size);
+        let size = size_of::<String>() + commands.len() + points;
+        let kept = Arc::new(outline.clone());
+        self.drawing_cache.store(commands.to_owned(), kept, size);
         outline
     }
 
@@ -204,14 +197,12 @@ impl Default for RenderCache {
 
 #[cfg(test)]
 mod tests {
-    use super::{DrawingCacheKey, DrawingOutline, RenderCache};
+    use super::{DrawingOutline, RenderCache};
 
     /// A drawing with `points` points that no other `number` has.
-    fn drawing(number: usize, points: usize) -> DrawingCacheKey {
+    fn drawing(number: usize, points: usize) -> String {
         let lines = "9 9 ".repeat(points);
-        DrawingCacheKey {
-            commands: format!("m {number} 0 l {lines}"),
-        }
+        format!("m {number} 0 l {lines}")
     }
 
     #[test]
@@ -219,7 +210,7 @@ mod tests {
         let mut cache = RenderCache::with_limits(10, 100_000);
         let mut parsed = |number| {
             let mut is_new = false;
-            cache.get_or_parse_drawing(drawing(number, 1000), |commands| {
+            cache.get_or_parse_drawing(&drawing(number, 1000), |commands| {
                 is_new = true;
                 DrawingOutline::parse(commands)
             });

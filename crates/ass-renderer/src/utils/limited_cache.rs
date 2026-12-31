@@ -5,6 +5,7 @@
 //! So a scene that changes in every frame never loses the masks that it still
 //! draws all at once.
 
+use std::borrow::Borrow;
 use std::hash::Hash;
 use std::sync::Arc;
 
@@ -59,7 +60,11 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
     }
 
     /// The value for `key`, if it is still kept.
-    pub(crate) fn get(&mut self, key: &K) -> Option<Arc<V>> {
+    pub(crate) fn get<Q>(&mut self, key: &Q) -> Option<Arc<V>>
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
         if let Some((value, _)) = self.newer.get(key) {
             return Some(Arc::clone(value));
         }

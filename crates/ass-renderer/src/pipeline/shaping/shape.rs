@@ -17,8 +17,8 @@ use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char};
 use super::ink::ink_extents;
 use super::script_runs::{script_runs, script_runs_from, ScriptRun};
+use super::shape_key::ShapeKey;
 use super::shaped_run::{FaceHeight, ShapedRun};
-use super::shaped_texts::ShapeKey;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::text_flow::PieceFlow;
 use super::vertical::{cut_turns, is_vertical_family, turns};
@@ -49,9 +49,9 @@ pub fn shape_text_cached<'t>(
 ) -> Result<ShapedText, RenderError> {
     let (text, size) = (text.into(), size.into());
     let key = ShapeKey {
-        text: text.whole.to_string(),
-        flow: text.flow.cloned(),
-        family: font_family.to_string(),
+        text: text.whole,
+        flow: text.flow,
+        family: font_family,
         size: size.key(),
         style,
     };
