@@ -62,11 +62,27 @@ Implement `PlatformFonts` with DirectWrite:
 `RenderContext::new` lists the installed fonts through `fontdb`, once per
 process. Whether the console lets an app read those font files was not checked.
 
-Keep one `RenderContext` for the process and `clone()` it for each new renderer:
-clones share the font files that were read, their hinting and what was found for a
-name. A context from `RenderContext::new` reads the files again. On a desktop PC the
-first frame of a further renderer takes 0.16 ms instead of 3.6 ms with a Japanese
-font of 19.5 MB. Fonts that come with the script are not faster this way.
+For a fast first picture, map all installed fonts once per process with fontdb's
+`Database::make_shared_face_data`, and make each context from a copy of that
+database. ass-rs then reads no font file. It can't do this itself: the function is
+`unsafe`, and ass-rs allows no such code. On the Xbox this took the first picture of
+a new renderer from 30 to 4 ms, and with three given fonts and a Japanese fallback
+from 70 to 14 ms (measured by Bale at `79393b7`).
+
+What is left is that every context from `with_font_database` reads the names of all
+fonts again for its first text. On the branch `perf/first-frame`, not in `main` yet:
+
+- `RenderContext::with_fonts_of(&kept, width, height)` makes a context of any size
+  that shares the names, the font files and the hinting of `kept`. A clone shares
+  them too, but keeps its size. Add the fonts of the script to the new context, not
+  to `kept`.
+- `kept.read_font_names()` reads the names ahead of the first text.
+- A renderer whose context has its own font list no longer searches the installed
+  fonts as well (20 ms once per process on a desktop PC, 800 ms with font files that
+  are not cached).
+
+On a desktop PC with 533 fonts, mapped, the first frame of a further renderer takes
+1.4 ms instead of 2.5 ms for a line of dialogue.
 
 ## Build and memory
 
