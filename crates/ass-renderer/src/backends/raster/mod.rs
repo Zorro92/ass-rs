@@ -10,7 +10,7 @@ use super::coverage::PixelArea;
 use super::whole_path::{Part, Place, WholePath};
 use curves::{point, Point};
 pub(crate) use grid::{has_mask, Grid};
-use segment::Segment;
+use segment::{Segment, Sides};
 use tree::Output;
 
 /// A set of directed edges and the size of the A8 bitmap to render.
@@ -19,7 +19,12 @@ pub struct Rasterizer {
     width: usize,
     height: usize,
     lines: Vec<Segment>,
+    /// Where the lines of the second side of a border start, if it has one.
+    second: Option<usize>,
 }
+
+/// About as many lines as a part of a path is drawn with.
+const LINES_OF_PART: usize = 4;
 
 impl Rasterizer {
     /// Create a rasterizer for a `width × height` coverage bitmap.
@@ -28,44 +33,54 @@ impl Rasterizer {
         Self {
             width,
             height,
-            lines: Vec::new(),
+            ..Self::default()
         }
     }
 
     /// The edges of `path`, which is in 64ths of a pixel, with each of its
-    /// contours closed.
-    pub(crate) fn of(path: &WholePath) -> Self {
+    /// contours closed, and those of the `second` side of a border. What either
+    /// one covers is drawn.
+    pub(crate) fn of(path: &WholePath, second: Option<&WholePath>) -> Self {
         let mut raster = Self::default();
+        raster.add(path);
+        if let Some(second) = second {
+            raster.second = Some(raster.lines.len());
+            raster.add(second);
+        }
+        raster
+    }
+
+    fn add(&mut self, path: &WholePath) {
+        self.lines.reserve(path.parts().count() * LINES_OF_PART);
         let at = |(x, y): Place| (i64::from(x), i64::from(y));
         let mut start = (0, 0);
         let mut pen = start;
         for part in path.parts() {
             pen = match part {
                 Part::MoveTo(to) => {
-                    raster.edge(pen, start);
+                    self.edge(pen, start);
                     start = at(to);
                     start
                 }
                 Part::LineTo(to) => {
-                    raster.edge(pen, at(to));
+                    self.edge(pen, at(to));
                     at(to)
                 }
                 Part::QuadTo(a, to) => {
-                    raster.quad_curve([pen, at(a), at(to)]);
+                    self.quad_curve([pen, at(a), at(to)]);
                     at(to)
                 }
                 Part::CubicTo(a, b, to) => {
-                    raster.cubic_curve([pen, at(a), at(b), at(to)]);
+                    self.cubic_curve([pen, at(a), at(b), at(to)]);
                     at(to)
                 }
                 Part::Close => {
-                    raster.edge(pen, start);
+                    self.edge(pen, start);
                     start
                 }
             };
         }
-        raster.edge(pen, start);
-        raster
+        self.edge(pen, start);
     }
 
     fn edge(&mut self, start: Point, end: Point) {
@@ -125,32 +140,34 @@ impl Rasterizer {
     #[must_use]
     pub fn finish(&self) -> Vec<u8> {
         let size = [self.width, self.height];
-        let Some(grid) = self.grid(None) else {
+        let Some(grid) = self.grid() else {
             return vec![0; self.width * self.height];
         };
-        draw(self.lines.clone(), grid, [0, 0], size)
+        draw(self.lines.clone(), self.second, grid, [0, 0], size)
     }
 
-    /// The grid that libass draws the edges in, with those of a `second` side,
-    /// or `None` without any.
-    pub(crate) fn grid(&self, second: Option<&Self>) -> Option<Grid> {
-        Grid::new(
-            self.lines
-                .iter()
-                .chain(second.into_iter().flat_map(|s| &s.lines)),
-        )
+    /// The grid that libass draws the edges in, or `None` without any.
+    pub(crate) fn grid(&self) -> Option<Grid> {
+        Grid::new(self.lines.iter())
     }
 
     /// The coverage of the pixels in `area`, in row order.
     pub(crate) fn render(self, area: PixelArea, grid: Grid) -> Vec<u8> {
         let (left, top, right, bottom) = area;
         let size = [right - left, bottom - top].map(|length| length.max(0) as usize);
-        draw(self.lines, grid, [left, top], size)
+        draw(self.lines, self.second, grid, [left, top], size)
     }
 }
 
-/// The coverage of a bitmap of this `size` whose corner is at `offset`.
-fn draw(mut lines: Vec<Segment>, grid: Grid, offset: [i32; 2], size: [usize; 2]) -> Vec<u8> {
+/// The coverage of a bitmap of this `size` whose corner is at `offset`. The
+/// lines of another side start at `second`.
+fn draw(
+    mut lines: Vec<Segment>,
+    second: Option<usize>,
+    grid: Grid,
+    offset: [i32; 2],
+    size: [usize; 2],
+) -> Vec<u8> {
     let [width, height] = size;
     if width == 0 || height == 0 {
         return Vec::new();
@@ -161,7 +178,11 @@ fn draw(mut lines: Vec<Segment>, grid: Grid, offset: [i32; 2], size: [usize; 2])
         data: vec![0; width * height],
     };
     let area = grid.prepare(&mut lines, offset);
-    output.draw(area, &mut lines, 0, &mut Vec::new(), 0);
+    let sides = Sides {
+        second: second.unwrap_or(lines.len()),
+        winding: [0, 0],
+    };
+    output.draw(area, &mut lines, 0, sides, &mut Vec::new());
     output.data
 }
 

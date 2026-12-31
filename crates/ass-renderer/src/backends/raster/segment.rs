@@ -100,75 +100,96 @@ impl Segment {
         }
     }
 
-    /// Split along X (axis 0) or Y (axis 1). Return the winding change
-    /// at the second rectangle's origin. Compact the first half in place.
+    /// Split the lines from `start` on along X (axis 0) or Y (axis 1), of both
+    /// sides. The lines of the first half take the place of the split ones, and
+    /// those of the second one go to `other`.
     pub fn split<const AXIS: usize>(
         lines: &mut Vec<Self>,
         start: usize,
+        sides: Sides,
         other: &mut Vec<Self>,
         at: i32,
-    ) -> i32 {
+    ) -> (Sides, Sides) {
+        other.reserve(lines.len() - start);
+        let (mut first, mut second) = (sides, sides);
+        let mut write = start;
+        for (side, range) in [start..sides.second, sides.second..lines.len()]
+            .into_iter()
+            .enumerate()
+        {
+            if side == 1 {
+                (first.second, second.second) = (write, other.len());
+            }
+            for read in range {
+                let (kept, turns) = lines[read].halves::<AXIS>(at, other);
+                second.winding[side] += turns;
+                if let Some(line) = kept {
+                    lines[write] = line;
+                    write += 1;
+                }
+            }
+        }
+        lines.truncate(write);
+        (first, second)
+    }
+
+    /// The part of the line before `at`, and the winding change that the line
+    /// makes at the origin of what is after it. The part there goes to `other`.
+    #[inline(always)]
+    fn halves<const AXIS: usize>(mut self, at: i32, other: &mut Vec<Self>) -> (Option<Self>, i32) {
         let [near, far, cross_near, cross_far] = if AXIS == 0 {
             [LEFT, RIGHT, TOP, BOTTOM]
         } else {
             [TOP, BOTTOM, LEFT, RIGHT]
         };
-        let cross = 1 - AXIS;
-        let mut winding = 0;
-        let mut write = start;
-        other.reserve(lines.len() - start);
-        for read in start..lines.len() {
-            let mut line = lines[read];
-            let diagonal = line.has(DIAGONAL);
-            let a = line.ab[AXIS];
-            let delta = if line.min[cross] == 0 && line.has(cross_near) {
-                if a < 0 {
-                    1
-                } else {
-                    -1
-                }
-            } else {
-                0
-            };
-            let c = line.c - i64::from(a) * i64::from(at);
-            if line.past::<AXIS>(at, true, far, c) {
-                winding += delta;
-                if line.min[AXIS] >= at {
-                    continue;
-                }
-                line.max[AXIS] = line.max[AXIS].min(at);
-            } else {
-                let mut next = line;
-                next.c = c;
-                next.max[AXIS] -= at;
-                if line.past::<AXIS>(at, false, near, c) {
-                    next.min[AXIS] = (line.min[AXIS] - at).max(0);
-                    if next.min[AXIS] == 0 && line.has(near | DIAGONAL) {
-                        next.flags &= !cross_near;
-                    }
-                    other.push(next);
-                    continue;
-                }
-                if diagonal {
-                    winding += delta;
-                }
-                next.min[AXIS] = 0;
-                line.max[AXIS] = at;
-                line.flags &= !cross_near;
-                next.flags &= !cross_far;
-                if diagonal {
-                    core::mem::swap(&mut line.flags, &mut next.flags);
-                }
-                line.flags |= far;
-                next.flags |= near;
-                other.push(next);
+        let a = self.ab[AXIS];
+        let turns = match self.min[1 - AXIS] == 0 && self.has(cross_near) {
+            true if a < 0 => 1,
+            true => -1,
+            false => 0,
+        };
+        let c = self.c - i64::from(a) * i64::from(at);
+        if self.past::<AXIS>(at, true, far, c) {
+            if self.min[AXIS] >= at {
+                return (None, turns);
             }
-            lines[write] = line;
-            write += 1;
+            self.max[AXIS] = self.max[AXIS].min(at);
+            return (Some(self), turns);
         }
-        lines.truncate(write);
-        winding
+        let mut next = self;
+        next.c = c;
+        next.max[AXIS] -= at;
+        if self.past::<AXIS>(at, false, near, c) {
+            next.min[AXIS] = (self.min[AXIS] - at).max(0);
+            if next.min[AXIS] == 0 && self.has(near | DIAGONAL) {
+                next.flags &= !cross_near;
+            }
+            other.push(next);
+            return (None, 0);
+        }
+        let is_diagonal = self.has(DIAGONAL);
+        next.min[AXIS] = 0;
+        self.max[AXIS] = at;
+        self.flags &= !cross_near;
+        next.flags &= !cross_far;
+        if is_diagonal {
+            core::mem::swap(&mut self.flags, &mut next.flags);
+        }
+        self.flags |= far;
+        next.flags |= near;
+        other.push(next);
+        (Some(self), if is_diagonal { turns } else { 0 })
     }
+}
+
+/// The two sides of a shape in one list of lines, each with its own winding. A
+/// shape without a second one has no lines for it.
+#[derive(Clone, Copy)]
+pub(super) struct Sides {
+    /// Where the lines of the second side start.
+    pub second: usize,
+    /// The winding of each side at the origin.
+    pub winding: [i32; 2],
 }
 
 /// The quadratic approximation to the reciprocal used by libass.

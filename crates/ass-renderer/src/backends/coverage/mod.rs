@@ -107,7 +107,7 @@ impl CoverageTile {
     /// The pixels of libass's whole mask of `path`, or of a border whose other
     /// side is the `second` one. `None` for one that it does not make.
     pub(crate) fn area(path: &WholePath, second: Option<&WholePath>) -> Option<PixelArea> {
-        Some(grid(&Rasterizer::of(path), second.map(Rasterizer::of).as_ref())?.tiles())
+        Some(grid(&Rasterizer::of(path, second))?.tiles())
     }
 
     /// Rasterize what either `path` or the `second` one covers, which are in 64ths
@@ -123,9 +123,8 @@ impl CoverageTile {
         second: Option<&WholePath>,
         cut: Option<PixelArea>,
     ) -> Option<ops::Positioned> {
-        let first = Rasterizer::of(path);
-        let second = second.map(Rasterizer::of);
-        let grid = grid(&first, second.as_ref())?;
+        let shape = Rasterizer::of(path, second);
+        let grid = grid(&shape)?;
         let within_cut = |area: PixelArea| {
             let cut = cut.unwrap_or(area);
             let (left, top) = (area.0.max(cut.0), area.1.max(cut.1));
@@ -137,29 +136,21 @@ impl CoverageTile {
         }
         let size = ((right - left) as u32, (bottom - top) as u32);
         let (.., right, bottom) = within_cut(grid.tiles());
-        let render = |side: Rasterizer| {
-            let tile = Self {
-                width: (right - left) as u32,
-                height: (bottom - top) as u32,
-                data: Arc::new(side.render((left, top, right, bottom), grid)),
-            };
-            (tile, left, top)
+        let mut tile = Self {
+            width: (right - left) as u32,
+            height: (bottom - top) as u32,
+            data: Arc::new(shape.render((left, top, right, bottom), grid)),
         };
-        let mut tile = render(first);
-        if let Some(side) = second {
-            tile = ops::union(&tile, &render(side));
-        }
-        ops::trim(&mut tile.0, size);
-        Some(tile)
+        ops::trim(&mut tile, size);
+        Some((tile, left, top))
     }
 }
 
-/// The grid that two sides of a shape are drawn on, or `None` for nothing and
-/// for a shape that is too large to be drawn.
-fn grid(first: &Rasterizer, second: Option<&Rasterizer>) -> Option<Grid> {
-    first
-        .grid(second)
-        .filter(|grid| has_mask(size(grid.tiles())))
+/// The grid that a shape is drawn on, or `None` for nothing and for a shape that
+/// is too large to be drawn.
+fn grid(shape: &Rasterizer) -> Option<Grid> {
+    let grid = shape.grid();
+    grid.filter(|grid| has_mask(size(grid.tiles())))
 }
 
 /// The width and height of an area.

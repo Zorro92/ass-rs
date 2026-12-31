@@ -16,7 +16,7 @@
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 use super::fill::{self, Tile};
-use super::segment::{Segment, DIAGONAL, DOWN, LEFT};
+use super::segment::{Segment, Sides, DIAGONAL, DOWN, LEFT};
 
 /// A rectangle of whole tiles relative to the requested output.
 #[derive(Clone, Copy)]
@@ -37,6 +37,43 @@ impl Region {
     }
 }
 
+/// What a side covers of an area.
+enum Cover {
+    Nothing,
+    Everything,
+    /// What is on one side of a line, which the sign of the scale gives.
+    HalfPlane(Segment, i32),
+    Lines,
+}
+
+impl Cover {
+    fn of(lines: &[Segment], winding: i32) -> Self {
+        match lines {
+            [] if winding == 0 => Self::Nothing,
+            [] => Self::Everything,
+            [line] => {
+                let add = line.has(DIAGONAL | LEFT) == line.has(DOWN);
+                match winding + i32::from(add) {
+                    0 => Self::HalfPlane(*line, -line.scale),
+                    1 => Self::HalfPlane(*line, line.scale),
+                    _ => Self::Everything,
+                }
+            }
+            _ => Self::Lines,
+        }
+    }
+
+    /// The pixels of a tile, which has these `lines` and this `winding`.
+    fn tile(&self, lines: &[Segment], winding: i32) -> Tile {
+        match self {
+            Self::Nothing => [[0; 16]; 16],
+            Self::Everything => [[255; 16]; 16],
+            Self::HalfPlane(line, scale) => fill::half_plane(line.ab, line.c, *scale),
+            Self::Lines => fill::generic(lines, winding),
+        }
+    }
+}
+
 pub(super) struct Output {
     pub width: usize,
     pub height: usize,
@@ -44,6 +81,8 @@ pub(super) struct Output {
 }
 
 impl Output {
+    /// Draw what either of the `sides` covers of the `area`.
+    ///
     /// Reuse two stacks. The first child occupies its parent's space and
     /// the second waits on the other stack until the first returns.
     pub fn draw(
@@ -51,46 +90,53 @@ impl Output {
         area: Region,
         lines: &mut Vec<Segment>,
         start: usize,
+        sides: Sides,
         other: &mut Vec<Segment>,
-        winding: i32,
     ) {
         let [x, y] = area.origin;
         let [w, h] = area.size;
         if x < self.width as i32 && y < self.height as i32 && x + w > 0 && y + h > 0 {
-            match &lines[start..] {
-                [] => {
-                    if winding != 0 {
-                        self.solid(area);
-                    }
+            let first = &lines[start..sides.second];
+            let second = &lines[sides.second..];
+            let covers = [
+                Cover::of(first, sides.winding[0]),
+                Cover::of(second, sides.winding[1]),
+            ];
+            match covers {
+                [Cover::Everything, _] | [_, Cover::Everything] => self.solid(area),
+                [Cover::Nothing, Cover::Nothing] => {}
+                [Cover::HalfPlane(line, scale), Cover::Nothing]
+                | [Cover::Nothing, Cover::HalfPlane(line, scale)] => {
+                    self.half_plane(area, line, scale);
                 }
-                [line] => {
-                    let add = line.has(DIAGONAL | LEFT) == line.has(DOWN);
-                    match winding + i32::from(add) {
-                        0 => self.half_plane(area, *line, -line.scale),
-                        1 => self.half_plane(area, *line, line.scale),
-                        _ => self.solid(area),
-                    }
+                [a, Cover::Nothing] if w == 16 && h == 16 => {
+                    self.tile(x, y, &a.tile(first, sides.winding[0]));
                 }
-                many if w == 16 && h == 16 => self.tile(x, y, &fill::generic(many, winding)),
+                [Cover::Nothing, b] if w == 16 && h == 16 => {
+                    self.tile(x, y, &b.tile(second, sides.winding[1]));
+                }
+                [a, b] if w == 16 && h == 16 => {
+                    let mut tile = a.tile(first, sides.winding[0]);
+                    let under = b.tile(second, sides.winding[1]);
+                    let pixels = tile.as_flattened_mut().iter_mut();
+                    for (pixel, &other) in pixels.zip(under.as_flattened()) {
+                        *pixel = other.max(*pixel);
+                    }
+                    self.tile(x, y, &tile);
+                }
                 _ => {
                     let next = other.len();
-                    let (first, second, delta) = if w > h {
+                    let (first, second, (near, far)) = if w > h {
                         let (a, b) = area.split::<0>();
-                        (
-                            a,
-                            b,
-                            Segment::split::<0>(lines, start, other, a.size[0] << 6),
-                        )
+                        let at = a.size[0] << 6;
+                        (a, b, Segment::split::<0>(lines, start, sides, other, at))
                     } else {
                         let (a, b) = area.split::<1>();
-                        (
-                            a,
-                            b,
-                            Segment::split::<1>(lines, start, other, a.size[1] << 6),
-                        )
+                        let at = a.size[1] << 6;
+                        (a, b, Segment::split::<1>(lines, start, sides, other, at))
                     };
-                    self.draw(first, lines, start, other, winding);
-                    self.draw(second, other, next, lines, winding + delta);
+                    self.draw(first, lines, start, near, other);
+                    self.draw(second, other, next, far, lines);
                 }
             }
         }
@@ -115,7 +161,12 @@ impl Output {
         let top = y.max(0) as usize;
         let rows = self.data[top * self.width..].chunks_exact_mut(self.width);
         for (dst, src) in rows.zip(tile.iter().skip((-y).max(0) as usize)) {
-            dst[left..left + n].copy_from_slice(&src[skip..skip + n]);
+            let dst = &mut dst[left..left + n];
+            if let Ok(dst) = <&mut [u8; 16]>::try_from(&mut *dst) {
+                *dst = *src;
+            } else {
+                dst.copy_from_slice(&src[skip..skip + n]);
+            }
         }
     }
 

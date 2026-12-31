@@ -23,6 +23,8 @@ struct Plane {
     a: i16,
     b: i16,
     c: i16,
+    /// What each pixel of a row is further from the line than the first.
+    along: [i16; 16],
 }
 
 impl Plane {
@@ -30,18 +32,20 @@ impl Plane {
         let scale = i64::from(scale);
         let rescale = |v: i32| ((i64::from(v) * scale + (1 << 49)) >> 50) as i16;
         let c = ((i64::from((c >> 11) as i32) * scale + (1 << 44)) >> 45) as i16;
+        let (a, b) = (rescale(a), rescale(b));
         Self {
-            a: rescale(a),
-            b: rescale(b),
+            a,
+            b,
             c,
+            along: core::array::from_fn(|x| a.wrapping_mul(x as i16)),
         }
     }
 
     /// Average two samples a quarter of the smaller slope apart from the center.
     fn row(&self, center: i16) -> [i16; 16] {
         let d = (self.a.abs().min(self.b.abs()) + 2) >> 2;
-        core::array::from_fn(|x| {
-            let t = center.wrapping_sub(self.a * x as i16);
+        self.along.map(|along| {
+            let t = center.wrapping_sub(along);
             let lo = t.wrapping_sub(d).clamp(0, FULL);
             let hi = t.wrapping_add(d).clamp(0, FULL);
             (hi + lo) >> 3
@@ -64,11 +68,11 @@ impl Plane {
         let hi = offset(base - dc) as i16;
         let limit = (2 * size) as i16;
         let weight = weight as i16;
-        for (x, pixel) in row.iter_mut().enumerate() {
-            let c = self.c.saturating_sub(self.a * x as i16);
+        let part = |distance: i16| distance.max(0).min(limit);
+        for (pixel, &along) in row.iter_mut().zip(&self.along) {
+            let c = self.c.saturating_sub(along);
             let cw = ((i32::from(c) * i32::from(weight)) >> 16) as i16;
-            let sum = (cw + lo).clamp(0, limit) + (cw + hi).clamp(0, limit);
-            *pixel = pixel.wrapping_add(sum);
+            *pixel = pixel.wrapping_add(part(cw + lo) + part(cw + hi));
         }
     }
 
