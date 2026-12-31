@@ -7,6 +7,17 @@ pub(crate) fn to_64ths(pixels: f64) -> f64 {
     (pixels * 64.0).round_ties_even() / 64.0
 }
 
+/// One and a half times the first number whose neighbours are a whole apart: what is
+/// added to it is rounded to a whole number, a half to the even one.
+const WHOLES: f64 = 6_755_399_441_055_744.0;
+
+/// The whole number closest to `value`, which has to be one of an `i32`. A half goes
+/// to the even one. This is `round_ties_even` without a call of the C library, which
+/// processors without an instruction for it need.
+pub(crate) fn nearest_whole(value: f64) -> i32 {
+    (value + WHOLES).to_bits() as i32
+}
+
 /// C `atoi`: leading whitespace, an optional sign, then decimal digits;
 /// 0 when there are none. A value too large for `i32` is clamped to it.
 pub(crate) fn c_atoi(text: &str) -> i32 {
@@ -115,7 +126,19 @@ pub(crate) fn to_i32(value: f64) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{c_atof, c_atoi, to_i32};
+    use super::{c_atof, c_atoi, nearest_whole, to_i32};
+
+    #[test]
+    fn the_nearest_whole_of_a_half_is_even() {
+        let halves = (-9..=9).map(|n| f64::from(n) / 2.0);
+        let close = [0.49999999999999994, -0.49999999999999994, 1e-300, -1e-300];
+        let far = [i32::MAX, i32::MIN, 1 << 28, -(1 << 28)].map(f64::from);
+        let far = far.into_iter().flat_map(|n| [n, n * 0.999_999_9, n / 3.0]);
+        for value in halves.chain(close).chain(far) {
+            let whole = value.round_ties_even();
+            assert_eq!(f64::from(nearest_whole(value)), whole, "{value}");
+        }
+    }
 
     #[test]
     fn numbers_out_of_range_become_the_lowest() {

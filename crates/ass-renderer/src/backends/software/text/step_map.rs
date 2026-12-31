@@ -21,6 +21,7 @@
 
 use crate::backends::coverage::PixelArea;
 use crate::backends::whole_path::{Place, WholePath, MAX_PLACE};
+use crate::utils::nearest_whole;
 
 use super::glyph_map::{Extent, MAX_CLOSER, STEP};
 use super::matrix::Matrix;
@@ -102,7 +103,7 @@ impl Projection {
             y *= nearness;
         }
         let is_near = |place: f64| place.abs() < f64::from(MAX_PLACE);
-        (is_near(x) && is_near(y)).then(|| (x.round_ties_even() as i32, y.round_ties_even() as i32))
+        (is_near(x) && is_near(y)).then(|| (nearest_whole(x), nearest_whole(y)))
     }
 
     /// The `outline` on the screen in 64ths of a pixel.
