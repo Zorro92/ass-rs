@@ -13,7 +13,6 @@ use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline, TextData};
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
 use smallvec::{smallvec, SmallVec};
-use tiny_skia::Pixmap;
 
 mod drawing_cache;
 mod text;
@@ -24,7 +23,8 @@ use text::{EventPasses, TextMasks};
 
 /// Software rendering backend using tiny-skia
 pub struct SoftwareBackend {
-    pixmap: Pixmap,
+    /// The width and height of the frame
+    size: (u32, u32),
     /// Fonts of the last context drawn with
     fonts: FontSet,
     glyph_renderer: crate::pipeline::shaping::GlyphRenderer,
@@ -37,11 +37,11 @@ pub struct SoftwareBackend {
 impl SoftwareBackend {
     /// Create a new software backend
     pub fn new(context: &RenderContext) -> Result<Self, RenderError> {
-        let pixmap =
-            Pixmap::new(context.width(), context.height()).ok_or(RenderError::InvalidDimensions)?;
+        let size = (context.width(), context.height());
+        frame_bytes(size)?;
 
         Ok(Self {
-            pixmap,
+            size,
             fonts: context.fonts().clone(),
             glyph_renderer: crate::pipeline::shaping::GlyphRenderer::new(),
             text_masks: TextMasks::default(),
@@ -51,17 +51,16 @@ impl SoftwareBackend {
         })
     }
 
-    /// Resize the backend pixmap
+    /// Draw frames of another size from now on
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
-        self.pixmap = Pixmap::new(width, height).ok_or(RenderError::InvalidDimensions)?;
+        frame_bytes((width, height))?;
+        self.size = (width, height);
         Ok(())
     }
 
     /// Match the frame to the size of `context` and draw with its fonts.
     fn prepare(&mut self, context: &RenderContext) -> Result<(), RenderError> {
-        if self.pixmap.width() != context.width() || self.pixmap.height() != context.height() {
-            self.resize(context.width(), context.height())?;
-        }
+        self.resize(context.width(), context.height())?;
         self.use_fonts(context.fonts());
         Ok(())
     }
@@ -81,7 +80,7 @@ impl SoftwareBackend {
         &mut self,
         layers: impl IntoIterator<Item = &'a IntermediateLayer>,
     ) -> Result<Vec<RenderBitmap>, RenderError> {
-        let frame = (self.pixmap.width(), self.pixmap.height());
+        let frame = self.size;
         let mut bitmaps = Vec::new();
         let mut passes = EventPasses::default();
         let mut event = None;
@@ -118,18 +117,20 @@ impl SoftwareBackend {
         passes.finish(&mut bitmaps);
         Ok(bitmaps)
     }
+}
 
-    /// Blend `layers` into the frame.
-    fn blend<'a>(
-        &mut self,
-        layers: impl IntoIterator<Item = &'a IntermediateLayer>,
-    ) -> Result<(), RenderError> {
-        let (width, height) = (self.pixmap.width(), self.pixmap.height());
-        for bitmap in self.bitmaps(layers)? {
-            composite_bitmap(self.pixmap.data_mut(), width, height, &bitmap);
-        }
-        Ok(())
-    }
+/// The bytes of a frame of this width and height, with four for a pixel.
+fn frame_bytes((width, height): (u32, u32)) -> Result<usize, RenderError> {
+    let row = i32::try_from(width)
+        .ok()
+        .and_then(|width| usize::try_from(width.checked_mul(4)?).ok());
+    let rows = i32::try_from(height)
+        .ok()
+        .and_then(|height| usize::try_from(height).ok());
+    row.zip(rows)
+        .and_then(|(row, rows)| row.checked_mul(rows))
+        .filter(|bytes| *bytes > 0)
+        .ok_or(RenderError::InvalidDimensions)
 }
 
 impl RenderBackend for SoftwareBackend {
@@ -146,15 +147,13 @@ impl RenderBackend for SoftwareBackend {
         layers: &[IntermediateLayer],
         context: &RenderContext,
     ) -> Result<Vec<u8>, RenderError> {
-        // The backend persists across frames, so the per-glyph outline cache and
-        // font-data cache in `glyph_renderer` (and the pixmap allocation) survive
-        // instead of being rebuilt each frame.
         self.prepare(context)?;
-        self.pixmap.fill(tiny_skia::Color::TRANSPARENT);
-
-        self.blend(layers)?;
-
-        Ok(self.pixmap.data().to_vec())
+        let (width, height) = self.size;
+        let mut frame = vec![0; frame_bytes(self.size)?];
+        for bitmap in self.bitmaps(layers)? {
+            composite_bitmap(&mut frame, width, height, &bitmap);
+        }
+        Ok(frame)
     }
 
     fn render_layers_to_bitmaps(
@@ -195,5 +194,25 @@ mod tests {
         assert_eq!(backend.fonts.id(), context.fonts().id());
         let shaped = |fonts: &FontSet| std::ptr::from_ref(fonts.shaped());
         assert_eq!(shaped(&backend.fonts), shaped(context.fonts()));
+    }
+
+    #[test]
+    fn frames_without_pixels_or_with_too_many_are_refused() {
+        for (width, height) in [(0, 8), (8, 0), (u32::MAX, 1), (1, u32::MAX), (1 << 30, 1)] {
+            assert!(SoftwareBackend::new(&RenderContext::new(width, height)).is_err());
+        }
+        assert_eq!(frame_bytes((8, 4)).ok(), Some(128));
+    }
+
+    /// A frame starts empty and has the size of its context.
+    #[test]
+    fn frames_have_the_size_of_the_context() {
+        let mut backend = SoftwareBackend::new(&RenderContext::new(8, 8)).expect("backend");
+        let mut frame = |width, height| {
+            let context = RenderContext::new(width, height);
+            backend.composite_layers(&[], &context).expect("frame")
+        };
+        assert_eq!(frame(8, 8), [0; 256]);
+        assert_eq!(frame(4, 2), [0; 32]);
     }
 }

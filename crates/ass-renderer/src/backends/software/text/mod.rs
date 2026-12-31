@@ -206,7 +206,7 @@ impl super::SoftwareBackend {
 
     /// The masks of a run's shapes, from the cache or made now.
     fn run_masks(&mut self, run: &RunEffects, placement: &Placement) -> Arc<RunMasks> {
-        let frame = (self.pixmap.width(), self.pixmap.height());
+        let frame = self.size;
         let window = Window::new(run, placement.pixel, frame);
         let TextMasks { glyphs, runs, .. } = &mut self.text_masks;
         let key = RunKey::new(run, placement);
@@ -237,7 +237,7 @@ impl super::SoftwareBackend {
         run: &RunEffects,
     ) -> Vec<RenderBitmap> {
         let mut bitmaps: Vec<_> = bitmaps.into_iter().collect();
-        let frame = (self.pixmap.width(), self.pixmap.height());
+        let frame = self.size;
         let whole = ClipRect::from_corners(0.0, 0.0, frame.0 as f32, frame.1 as f32, false);
         let clip = run.clip.or_else(|| (run.shift != 0).then_some(whole));
         if let Some(clip) = &clip {
