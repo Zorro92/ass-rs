@@ -192,3 +192,13 @@ fn events_in_graphics_count() {
     ];
     assert!(is_plain(&parts, &[FIRST, SECOND]));
 }
+
+#[test]
+fn styles_for_v4_plus_plus_are_left_out() {
+    let styles = STYLES
+        .replace("[V4+ Styles]", "[V4++ Styles]")
+        .replace("Arial,30", "Arial,60");
+    let without_styles = frame(&[INFO, EVENTS, FIRST]);
+    assert!(without_styles.iter().any(|&value| value > 0));
+    assert!(frame(&[INFO, &styles, EVENTS, FIRST]) == without_styles);
+}

@@ -14,7 +14,7 @@ fn test_v4plusplus_full_parsing() {
     let script_text = r"[Script Info]
 ScriptType: v4.00++
 
-[V4++ Styles]
+[V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginT, MarginB, Encoding, RelativeTo
 Style: Default,Arial,20,&HFFFFFF,&H0,&H0,&H0,0,0,0,0,100,100,0,0,1,2,0,2,10,10,15,25,1,0
 Style: Title,Times New Roman,28,&HFF0000,&H0,&H0,&H0,1,0,0,0,110,110,2,0,1,3,1,5,20,20,30,35,1,1
@@ -114,7 +114,7 @@ fn test_mixed_format_robustness() {
     let script_text = r"[Script Info]
 ScriptType: v4.00++
 
-[V4++ Styles]
+[V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: OldStyle,Arial,16,&HFFFFFF,&H0,&H0,&H0,0,0,0,0,100,100,0,0,1,2,0,2,10,10,15,1
 
@@ -144,7 +144,7 @@ fn test_malformed_v4plusplus_lines() {
     let script_text = r"[Script Info]
 ScriptType: v4.00++
 
-[V4++ Styles]
+[V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginT, Encoding
 Style: IncompleteStyle,Arial,16,&HFFFFFF,&H0,&H0,&H0,0,0,0,0,100,100,0,0,1,2,0,2,10,10,20,1
 
@@ -168,4 +168,31 @@ Dialogue: 0,0:00:00.00,0:00:05.00,IncompleteStyle,,0,0,5,,Incomplete margin form
         assert_eq!(event.margin_t, Some("5"));
         assert_eq!(event.margin_b, None); // Not in format, should be None
     }
+}
+
+#[test]
+fn test_v4plusplus_styles_section_is_unknown() {
+    let script_text = r"[Script Info]
+ScriptType: v4.00++
+
+[V4++ Styles]
+Format: Name, Fontname, Fontsize
+Style: Default,Arial,20
+
+[Events]
+Format: Layer, Start, End, Style, Text
+Dialogue: 0,0:00:00.00,0:00:05.00,Default,Text
+";
+
+    let script = Script::parse(script_text).unwrap();
+
+    assert!(script.find_section(SectionType::Styles).is_none());
+    assert!(script.find_section(SectionType::Events).is_some());
+    let messages: Vec<_> = script.issues().iter().map(|issue| &issue.message).collect();
+    assert!(
+        messages
+            .iter()
+            .any(|message| message.contains("V4++ Styles")),
+        "no warning in {messages:?}"
+    );
 }
