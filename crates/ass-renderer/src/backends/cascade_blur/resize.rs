@@ -2,107 +2,108 @@
 //! `c/blur_template.h` (ISC licence, notice in `mod.rs`). Each halves or
 //! doubles a plane in one direction with libass's exact rounding.
 
-use super::plane::{map_rows, plane, rows, Plane, PAD};
+use wide::u16x8;
+
+use super::plane::{Planes, LANES, PAD};
+
+/// Half the sum of `a` and `b`, which may take more than 16 bits, rounded down.
+#[inline(always)]
+fn half_sum(a: u16x8, b: u16x8) -> u16x8 {
+    (a & b) + ((a ^ b) >> 1_i32)
+}
 
 /// libass `shrink_func`: kernel `[1, 5, 10, 10, 5, 1] / 32` with its exact
-/// rounding.
-fn shrink(p: [i16; 6]) -> i16 {
-    let [p1p, p1n, z0p, z0n, n1p, n1n] = p.map(i32::from);
-    let r = (p1p + p1n + n1p + n1n) >> 1;
-    let r = (r + z0p + z0n) >> 1;
-    let r = (r + p1n + n1p) >> 1;
-    ((r + z0p + z0n + 2) >> 2) as i16
+/// rounding. Samples are `0..=0x4000`, so two of them add up to 16 bits.
+#[inline(always)]
+fn shrink([p1p, p1n, z0p, z0n, n1p, n1n]: [u16x8; 6]) -> u16x8 {
+    let middle = z0p + z0n;
+    let r = half_sum(p1p + p1n, n1p + n1n);
+    let r = half_sum(r, middle);
+    let r = half_sum(r, p1n + n1p);
+    (half_sum(r, middle) + 1) >> 1_i32
 }
 
 /// libass `expand_func`: kernels `[5, 10, 1] / 16` and `[1, 10, 5] / 16`,
 /// with the same 16-bit wrapping.
-fn expand(p1: i16, z0: i16, n1: i16) -> (i16, i16) {
-    let (p1, z0, n1) = (i32::from(p1), i32::from(z0), i32::from(n1));
-    let half = |v: i32| i32::from((v as u16) >> 1);
+#[inline(always)]
+fn expand([p1, z0, n1]: [u16x8; 3]) -> [u16x8; 2] {
+    let half = |sum: u16x8| sum >> 1_i32;
     let r = half(half(p1 + n1) + z0);
-    (
-        half(half(r + p1) + z0 + 1) as i16,
-        half(half(r + n1) + z0 + 1) as i16,
-    )
+    [p1, n1].map(|side| half(half(r + side) + z0 + 1))
 }
 
-/// Append `shrink` of the six lines, sample by sample.
-fn shrink_lines(lines: [&[i16]; 6], out: &mut Vec<i16>) {
-    let [a, b, c, d, e, f] = lines;
-    out.extend(
-        a.iter()
-            .zip(b)
-            .zip(c)
-            .zip(d)
-            .zip(e)
-            .zip(f)
-            .map(|(((((&a, &b), &c), &d), &e), &f)| shrink([a, b, c, d, e, f])),
-    );
+/// The first samples of a line.
+#[inline(always)]
+fn load(line: &[u16]) -> u16x8 {
+    let line = &line[..LANES];
+    u16x8::new(core::array::from_fn(|k| line[k]))
 }
 
-/// The `width` samples of one phase (even or odd) of a padded row that feed
-/// `shrink_horz`'s output `0..width` at tap pair `offset`.
-fn phase_line(half: &[i16], offset: usize, width: usize) -> &[i16] {
-    let start = PAD / 2 + offset - 2;
-    &half[start..start + width]
-}
-
-pub(super) fn shrink_horz(src: &Plane) -> Plane {
-    let width = (src.width + 5) >> 1;
-    let mut even = Vec::with_capacity(width + PAD);
-    let mut odd = Vec::with_capacity(width + PAD);
-    map_rows(src, width, |row, out| {
-        even.clear();
-        odd.clear();
-        even.extend(row.iter().step_by(2));
-        odd.extend(row.iter().skip(1).step_by(2));
-        let line = |half, offset| phase_line(half, offset, width);
-        let lines = [
-            line(&even, 0),
-            line(&odd, 0),
-            line(&even, 1),
-            line(&odd, 1),
-            line(&even, 2),
-            line(&odd, 2),
-        ];
-        shrink_lines(lines, out);
-    })
-}
-
-pub(super) fn shrink_vert(src: &Plane) -> Plane {
-    let zero = vec![0; src.width];
-    let height = (src.height + 5) >> 1;
-    let mut data = Vec::with_capacity(src.width * height);
-    for y in 0..height {
-        shrink_lines(rows(src, &zero, 2 * y as isize - 4), &mut data);
-    }
-    plane(src.width, height, data)
-}
-
-pub(super) fn expand_horz(src: &Plane) -> Plane {
-    let pairs = src.width + 2;
-    map_rows(src, 2 * pairs, |row, out| {
-        let line = |offset: usize| &row[PAD - 2 + offset..PAD - 2 + offset + pairs];
-        let start = out.len();
-        out.resize(start + 2 * pairs, 0);
-        let triples = line(0).iter().zip(line(1)).zip(line(2));
-        for (dst, ((&p1, &z0), &n1)) in out[start..].chunks_exact_mut(2).zip(triples) {
-            let (left, right) = expand(p1, z0, n1);
-            dst[0] = left;
-            dst[1] = right;
+pub(super) fn shrink_horz(planes: &mut Planes) {
+    let width = planes.current.width;
+    let mut even = vec![0; width.div_ceil(LANES) * LANES / 2 + PAD];
+    let mut odd = even.clone();
+    planes.across((width + 5) >> 1, |row, out| {
+        for ((pair, even), odd) in row.chunks_exact(2).zip(&mut even).zip(&mut odd) {
+            (*even, *odd) = (pair[0], pair[1]);
         }
-    })
+        let starts = (PAD / 2 - 2..).step_by(LANES);
+        for (out, start) in out.iter_mut().zip(starts) {
+            let end = start + LANES + 2;
+            let (even, odd) = (&even[start..end], &odd[start..end]);
+            *out = shrink([
+                load(even),
+                load(odd),
+                load(&even[1..]),
+                load(&odd[1..]),
+                load(&even[2..]),
+                load(&odd[2..]),
+            ]);
+        }
+    });
 }
 
-pub(super) fn expand_vert(src: &Plane) -> Plane {
-    let zero = vec![0; src.width];
-    let height = 2 * src.height + 4;
-    let mut data = Vec::with_capacity(src.width * height);
-    for m in 0..height / 2 {
-        let [p1, z0, n1]: [&[i16]; 3] = rows(src, &zero, m as isize - 2);
-        let triples = || p1.iter().zip(z0).zip(n1);
-        data.extend(triples().map(|((&p1, &z0), &n1)| expand(p1, z0, n1).0));
-        data.extend(triples().map(|((&p1, &z0), &n1)| expand(p1, z0, n1).1));
-    }
-    plane(src.width, height, data)
+pub(super) fn shrink_vert(planes: &mut Planes) {
+    let blocks = planes.current.width.div_ceil(LANES);
+    let zero = vec![u16x8::ZERO; blocks];
+    planes.down((planes.current.height + 5) >> 1, |src, out| {
+        for (y, out) in out.chunks_exact_mut(blocks).enumerate() {
+            let rows: [_; 6] = src.rows(&zero, 2 * y as isize - 4);
+            let rows = rows.map(|row| &row[..out.len()]);
+            for (at, out) in out.iter_mut().enumerate() {
+                *out = shrink(rows.map(|row| row[at]));
+            }
+        }
+    });
+}
+
+pub(super) fn expand_horz(planes: &mut Planes) {
+    planes.across(2 * (planes.current.width + 2), |row, out| {
+        let starts = (PAD - 2..).step_by(LANES);
+        for (out, start) in out.chunks_mut(2).zip(starts) {
+            let row = &row[start..start + LANES + 2];
+            let [left, right] = expand([load(row), load(&row[1..]), load(&row[2..])]);
+            let [a, b, c, d, e, f, g, h] = left.to_array();
+            let [i, j, k, l, m, n, o, p] = right.to_array();
+            out[0] = u16x8::new([a, i, b, j, c, k, d, l]);
+            if let Some(out) = out.get_mut(1) {
+                *out = u16x8::new([e, m, f, n, g, o, h, p]);
+            }
+        }
+    });
+}
+
+pub(super) fn expand_vert(planes: &mut Planes) {
+    let blocks = planes.current.width.div_ceil(LANES);
+    let zero = vec![u16x8::ZERO; blocks];
+    planes.down(2 * (planes.current.height + 2), |src, out| {
+        for (y, out) in out.chunks_exact_mut(2 * blocks).enumerate() {
+            let rows: [_; 3] = src.rows(&zero, y as isize - 2);
+            let rows = rows.map(|row| &row[..blocks]);
+            let (upper, lower) = out.split_at_mut(blocks);
+            for (at, (upper, lower)) in upper.iter_mut().zip(lower).enumerate() {
+                [*upper, *lower] = expand(rows.map(|row| row[at]));
+            }
+        }
+    });
 }

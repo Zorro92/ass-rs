@@ -9,7 +9,6 @@
 pub(super) struct Method {
     pub(super) level: u32,
     pub(super) radius: usize,
-    pub(super) coeff: [i16; 8],
 }
 
 /// `res[i] = exp(-i² / (2 r2)) / sqrt(2π r2)` for `i < res.len()`.
@@ -95,9 +94,14 @@ fn calc_coeff(n: usize, r2: f64, mul: f64) -> [f64; 8] {
     coeff_filter(&mut vec_freq, n + 1, &kernel);
 
     let mat = calc_matrix(&mat_freq, n);
-    let vec: Vec<f64> = (0..n)
-        .map(|i| mat_freq[0] - mat_freq[i + 1] - vec_freq[0] + vec_freq[i + 1])
-        .collect();
+    let vec: [f64; 8] = core::array::from_fn(|i| {
+        let difference = |i: usize| mat_freq[0] - mat_freq[i + 1] - vec_freq[0] + vec_freq[i + 1];
+        if i < n {
+            difference(i)
+        } else {
+            0.0
+        }
+    });
     let mut mu = [0.0; 8];
     for (i, value) in mu.iter_mut().enumerate().take(n) {
         let res: f64 = (0..n).map(|j| mat[i][j] * vec[j]).sum();
@@ -118,35 +122,53 @@ fn frexp(x: f64) -> (f64, u32) {
     )
 }
 
-/// The cheapest cascade that approximates a Gaussian of variance `r2`.
-pub(super) fn find_best_method(r2: f64) -> Method {
-    let (level, radius, mu) = if r2 < 0.5 {
-        let mu1 = 0.085 * r2 * r2 * r2;
-        let mut mu = [0.0; 8];
-        mu[0] = 0.5 * r2 - 4.0 * mu1;
-        mu[1] = mu1;
-        (0, 4, mu)
-    } else {
+impl Method {
+    /// The cheapest cascade that approximates a Gaussian of variance `r2`.
+    pub(super) fn of(r2: f64) -> Self {
+        if r2 < 0.5 {
+            return Self {
+                level: 0,
+                radius: 4,
+            };
+        }
         let (frac, level) = frexp((0.115_69 * r2 + 0.205_910_47).sqrt());
-        let mul = 0.25_f64.powi(i32::try_from(level).unwrap_or(0));
-        let shrink = ((10.1525 + 0.8335 * mul) * (1.0 - frac)) as i32;
+        let shrink = ((10.1525 + 0.8335 * scale(level)) * (1.0 - frac)) as i32;
         let radius = usize::try_from((8 - shrink).max(4)).unwrap_or(4);
-        (level, radius, calc_coeff(radius, r2, mul))
-    };
-    let mut coeff = [0; 8];
-    for (tap, value) in coeff.iter_mut().zip(mu).take(radius) {
-        *tap = (0x10000 as f64 * value + 0.5) as i32 as i16;
+        Self { level, radius }
     }
-    Method {
-        level,
-        radius,
-        coeff,
+
+    /// The weights of the main filter's taps for the variance `r2` that the
+    /// method was chosen for, from the nearest on, and zeros after them.
+    pub(super) fn weights(self, r2: f64) -> [i16; 8] {
+        let mu = if r2 < 0.5 {
+            let mu1 = 0.085 * r2 * r2 * r2;
+            [0.5 * r2 - 4.0 * mu1, mu1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        } else {
+            calc_coeff(self.radius, r2, scale(self.level))
+        };
+        mu.map(|value| (0x10000 as f64 * value + 0.5) as i32 as i16)
     }
+
+    /// How far the picture grows on each side.
+    pub(super) fn spread(self) -> i32 {
+        i32::try_from(((self.radius + 4) << self.level) - 4).unwrap_or(i32::MAX)
+    }
+
+    /// The length of a picture that was `length` pixels long.
+    pub(super) const fn grown(self, length: i64) -> i64 {
+        let room = ((2 * self.radius as i64 + 9) << self.level) - 5;
+        ((length + room) & (-1 << self.level)) - 4
+    }
+}
+
+/// The part of the variance that is left once a picture is halved `level` times.
+fn scale(level: u32) -> f64 {
+    0.25_f64.powi(i32::try_from(level).unwrap_or(0))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{find_best_method, Method};
+    use super::Method;
 
     /// What libass's `find_best_method` chooses for some variances: each
     /// radius, and 0.5, where the way to choose changes.
@@ -164,12 +186,9 @@ mod tests {
             (20_000.0, 6, 6, [11441, 7980, 4211, 1873, 521, 219, 0, 0]),
         ];
         for (variance, level, radius, coeff) in chosen {
-            let expected = Method {
-                level,
-                radius,
-                coeff,
-            };
-            assert_eq!(find_best_method(variance), expected, "{variance}");
+            let method = Method::of(variance);
+            assert_eq!(method, Method { level, radius }, "{variance}");
+            assert_eq!(method.weights(variance), coeff, "{variance}");
         }
     }
 }

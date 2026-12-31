@@ -71,7 +71,7 @@ full = ["analysis-integration", "software-backend", "backend-probing", "simd", "
 
 # Core features
 analysis-integration = ["ass-core/analysis"]
-software-backend = ["rayon"]
+software-backend = ["rayon", "dep:wide"]
 # Native hybrid GPU compositor: reuses the software backend's cached coverage/RGBA
 # tiles and composites them on the GPU via wgpu (offscreen render + readback).
 gpu = ["wgpu", "pollster", "bytemuck", "software-backend"]

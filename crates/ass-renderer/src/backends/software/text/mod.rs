@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
 use crate::cache::KeptBytes;
@@ -38,18 +39,20 @@ use run_projection::RunProjection;
 use sweep::{start_at_letters, sweep_column, WHOLE_SWEEP};
 use window::Window;
 
-/// The masks kept between frames.
+/// The masks kept between frames, and the memory to blur them in.
 #[derive(Default)]
 pub(super) struct TextMasks {
     glyphs: GlyphMasks,
     runs: RunCache,
     clips: ClipMasks,
+    blurs: BlurMemory,
 }
 
 impl TextMasks {
     /// The bytes that the masks take.
     pub(super) fn kept_bytes(&self) -> KeptBytes {
-        self.glyphs.kept_bytes() + self.runs.kept_bytes() + self.clips.kept_bytes()
+        let masks = self.glyphs.kept_bytes() + self.runs.kept_bytes() + self.clips.kept_bytes();
+        masks + self.blurs.kept_bytes()
     }
 
     /// Drop the masks that were not used since the last time.
@@ -57,6 +60,7 @@ impl TextMasks {
         self.glyphs.drop_unused();
         self.runs.drop_unused();
         self.clips.drop_unused();
+        self.blurs.drop_unused();
     }
 }
 
@@ -208,7 +212,12 @@ impl super::SoftwareBackend {
     fn run_masks(&mut self, run: &RunEffects, placement: &Placement) -> Arc<RunMasks> {
         let frame = self.size;
         let window = Window::new(run, placement.pixel, frame);
-        let TextMasks { glyphs, runs, .. } = &mut self.text_masks;
+        let TextMasks {
+            glyphs,
+            runs,
+            blurs,
+            ..
+        } = &mut self.text_masks;
         let key = RunKey::new(run, placement);
         if let Some(masks) = runs.get(&key, &window) {
             return masks;
@@ -220,7 +229,7 @@ impl super::SoftwareBackend {
                 runs.store(sharp_key, &sharp);
                 sharp
             });
-            sharp.softened(run)
+            sharp.softened(run, blurs)
         } else {
             sharp()
         };
