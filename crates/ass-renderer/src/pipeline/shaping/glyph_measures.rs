@@ -108,7 +108,7 @@ impl StyledFont {
 mod tests {
     use ttf_parser::GlyphId;
 
-    use super::super::instances::parse_face;
+    use super::super::faces::parse_face;
     use super::super::shaping_fonts::StyledFont;
     use super::super::test_font::{build_with_boxes, fvar, make_composite, with_tables, Table};
     use super::super::test_variations::{hvar, vertical};

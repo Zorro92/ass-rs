@@ -106,9 +106,9 @@ pub(super) fn shape_run(
         follows = follows.filter(|&before| text.starts_with(|ch| turns(ch) == turns(before)));
     }
     let runs = {
-        let face = primary.ttf()?;
+        let font = primary.shaping_font(fonts)?;
         let starts_script = |start| scripts.iter().skip(1).any(|run| run.range.start == start);
-        let charmap = Charmap::of(&face);
+        let charmap = Charmap::of(&font.rules.tables());
         let fallback = |ch| {
             fonts.added().face(
                 (font_family.into(), weight, italic),
@@ -121,7 +121,7 @@ pub(super) fn shape_run(
             follows,
             |start| is_apart || starts_script(start),
             primary.id,
-            |ch| charmap.glyph(&face, ch).is_some(),
+            |ch| charmap.glyph(ch).is_some(),
             fallback,
         )
     };

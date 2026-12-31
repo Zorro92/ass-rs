@@ -1,7 +1,7 @@
 //! Legacy Arabic symbol fonts: which charset a font names, and the code of
 //! a character in its symbol map, as libass reads them.
 
-use ttf_parser::{Face, Tag};
+use read_fonts::TableProvider;
 
 use super::arabic_pua::{SIMPLIFIED, TRADITIONAL};
 
@@ -18,11 +18,11 @@ pub(super) enum ArabicCharset {
 }
 
 impl ArabicCharset {
-    /// The charset `face` names in the high byte of its OS/2 `fsSelection`,
+    /// The charset `font` names in the high byte of its OS/2 `fsSelection`,
     /// where libass reads it, if it is one of the two Arabic ones.
-    pub(super) fn of(face: &Face<'_>) -> Option<Self> {
-        let os2 = face.raw_face().table(Tag::from_bytes(b"OS/2"))?;
-        match os2.get(FS_SELECTION)? {
+    pub(super) fn of<'a>(font: &impl TableProvider<'a>) -> Option<Self> {
+        let os2 = font.os2().ok()?;
+        match os2.offset_data().as_bytes().get(FS_SELECTION)? {
             178 => Some(Self::Simplified),
             179 => Some(Self::Traditional),
             _ => None,
@@ -65,11 +65,11 @@ mod tests {
     use super::super::arabic_pua::{SIMPLIFIED, TRADITIONAL};
     use super::super::test_font::build_with_charset;
     use super::{row, ArabicCharset};
-    use ttf_parser::Face;
+    use read_fonts::FontRef;
 
     fn charset(byte: Option<u8>) -> Option<ArabicCharset> {
         let font = build_with_charset(1, &[(3, 0, &[])], &[], byte);
-        ArabicCharset::of(&Face::parse(&font, 0).expect("font"))
+        ArabicCharset::of(&FontRef::new(&font).expect("font"))
     }
 
     #[test]

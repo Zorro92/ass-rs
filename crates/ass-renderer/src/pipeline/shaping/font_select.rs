@@ -13,9 +13,11 @@ use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use ahash::AHashMap;
 use fontdb::{Database as FontDatabase, ID as FontId};
+use read_fonts::TableProvider;
 
+use super::charmap::Charmap;
 use super::face_names::NameMatch;
-use super::instances::parse_face;
+use super::open_font::{has_truetype_outlines, open_font};
 
 /// Family used when the requested one has no face or lacks a character, as
 /// players configure libass.
@@ -146,10 +148,10 @@ fn select(
 /// outline fonts.
 pub(super) fn has_glyph(db: &FontDatabase, id: FontId, ch: Option<char>) -> bool {
     db.with_face_data(id, |data, index| {
-        parse_face(data, index).is_some_and(|face| {
-            let tables = face.tables();
-            let outlines = tables.glyf.is_some() || tables.cff.is_some() || tables.cff2.is_some();
-            outlines && ch.is_none_or(|ch| super::charmap::glyph_index(&face, ch).is_some())
+        open_font(data, index).is_some_and(|font| {
+            let has_outlines =
+                has_truetype_outlines(&font) || font.cff().is_ok() || font.cff2().is_ok();
+            has_outlines && ch.is_none_or(|ch| Charmap::of(&font).glyph(ch).is_some())
         })
     })
     .unwrap_or(false)

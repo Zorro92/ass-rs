@@ -6,13 +6,19 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 use std::sync::Arc;
 
 use fontdb::{Database as FontDatabase, FaceInfo, Language, Source, Stretch, Style, Weight, ID};
-use ttf_parser::{fonts_in_collection, name::Name, name_id, Face, PlatformId};
+use read_fonts::tables::os2::SelectionFlags;
+use read_fonts::types::{Fixed, NameId};
+use read_fonts::{FontRef, TableProvider};
 
-use super::face_names::windows_names;
+use super::font_names::{plain_names, windows_names};
+use super::open_font::open_font;
 
 /// Bytes of a font collection before the places of its fonts, and of a place.
 const COLLECTION_HEADER: usize = 12;
 const COLLECTION_ENTRY: usize = 4;
+
+/// The first version of the table `OS/2` with a mark for oblique fonts.
+const OBLIQUE_VERSION: u16 = 4;
 
 /// Add the fonts in `file` to `database`, or none if it is not a font file.
 ///
@@ -20,10 +26,9 @@ const COLLECTION_ENTRY: usize = 4;
 /// Unicode or Mac Roman. As with libass, any family name will do.
 pub(crate) fn add_font_file(database: &mut FontDatabase, file: Vec<u8>) {
     let file = Arc::new(file);
-    let count = fonts_in_collection(&file).map_or(1, |count| count as usize);
-    if count > 1 && COLLECTION_HEADER + count.saturating_mul(COLLECTION_ENTRY) > file.len() {
+    let Some(count) = font_count(&file) else {
         return;
-    }
+    };
     let source = Source::Binary(file.clone());
     let added = database.load_font_source(source.clone());
     let added: Vec<u32> = added
@@ -31,40 +36,61 @@ pub(crate) fn add_font_file(database: &mut FontDatabase, file: Vec<u8>) {
         .filter_map(|id| database.face(*id))
         .map(|face| face.index)
         .collect();
-    (0..count as u32)
+    (0..count)
         .filter(|index| !added.contains(index))
-        .filter_map(|index| face_info(&source, &Face::parse(&file, index).ok()?, index))
+        .filter_map(|index| face_info(&source, &open_font(&file, index)?, index))
         .for_each(|face| {
             database.push_face_info(face);
         });
 }
 
-/// What is known about `face`, unless it has no family name.
-fn face_info(source: &Source, face: &Face<'_>, index: u32) -> Option<FaceInfo> {
+/// How many fonts `file` has if it is a font file, or `None` if it is a
+/// collection that ends before the last of them.
+fn font_count(file: &[u8]) -> Option<u32> {
+    if !file.starts_with(b"ttcf") {
+        return Some(1);
+    }
+    let count = u32::from_be_bytes(*file.get(8..)?.first_chunk()?);
+    let end = (count as usize).checked_mul(COLLECTION_ENTRY)?;
+    (end <= file.len() - COLLECTION_HEADER).then_some(count)
+}
+
+/// What is known about `font`, unless it has no family name.
+fn face_info(source: &Source, font: &FontRef<'_>, index: u32) -> Option<FaceInfo> {
     let families = [
-        windows_names(face, name_id::FAMILY),
-        plain_names(face, name_id::TYPOGRAPHIC_FAMILY),
-        plain_names(face, name_id::FAMILY),
+        windows_names(font, NameId::FAMILY_NAME),
+        plain_names(font, NameId::TYPOGRAPHIC_FAMILY_NAME),
+        plain_names(font, NameId::FAMILY_NAME),
     ];
     let families = families.into_iter().find(|names| !names.is_empty())?;
     let language = Language::English_UnitedStates;
-    let style = match (face.is_italic(), face.is_oblique()) {
-        (true, _) => Style::Italic,
-        (_, true) => Style::Oblique,
-        _ => Style::Normal,
+    let (os2, post) = (font.os2().ok(), font.post().ok());
+    let is_marked = |flag, version| {
+        let os2 = os2.as_ref().filter(|os2| os2.version() >= version);
+        os2.is_some_and(|os2| os2.fs_selection().contains(flag))
     };
-    let named = |name: &Name<'_>| name.name_id == name_id::POST_SCRIPT_NAME;
-    let post_script_name = face.names().into_iter().filter(named).find_map(plain_name);
+    let leans = post
+        .as_ref()
+        .is_some_and(|post| post.italic_angle() != Fixed::ZERO);
+    let style = if leans || is_marked(SelectionFlags::ITALIC, 0) {
+        Style::Italic
+    } else if is_marked(SelectionFlags::OBLIQUE, OBLIQUE_VERSION) {
+        Style::Oblique
+    } else {
+        Style::Normal
+    };
+    let mut post_script_names = plain_names(font, NameId::POSTSCRIPT_NAME).into_iter();
+    let weight = os2.as_ref().map(|os2| Weight(os2.us_weight_class()));
     Some(FaceInfo {
         id: ID::dummy(),
         source: source.clone(),
         index,
         families: families.into_iter().map(|name| (name, language)).collect(),
-        post_script_name: post_script_name.unwrap_or_default(),
+        post_script_name: post_script_names.next().unwrap_or_default(),
         style,
-        weight: Weight(face.weight().to_number()),
-        stretch: stretch(face.width().to_number()),
-        monospaced: face.is_monospaced(),
+        weight: weight.unwrap_or_default(),
+        stretch: stretch(os2.map_or(0, |os2| os2.us_width_class())),
+        monospaced: post.is_some_and(|post| post.is_fixed_pitch() != 0),
     })
 }
 
@@ -81,20 +107,6 @@ const fn stretch(class: u16) -> Stretch {
         9 => Stretch::UltraExpanded,
         _ => Stretch::Normal,
     }
-}
-
-/// The names `id` of `face` that are Unicode or ASCII.
-fn plain_names(face: &Face<'_>, id: u16) -> Vec<String> {
-    let names = face.names().into_iter().filter(|name| name.name_id == id);
-    names.filter_map(plain_name).collect()
-}
-
-fn plain_name(name: Name<'_>) -> Option<String> {
-    let ascii = || {
-        let is_ascii = name.platform_id == PlatformId::Macintosh && name.name.is_ascii();
-        is_ascii.then(|| String::from_utf8_lossy(name.name).into_owned())
-    };
-    name.to_string().or_else(ascii)
 }
 
 #[cfg(test)]

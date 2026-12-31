@@ -25,14 +25,14 @@ impl<'a> FontQueries<'a> {
     pub(super) fn new(face: &'a SizedFace<'a>, turns: Option<&'a Turns>) -> Self {
         Self {
             face,
-            charmap: Charmap::of(&face.ttf),
+            charmap: Charmap::of(&face.font.rules.tables()),
             turns,
         }
     }
 
     /// `glyph`, which the font has for `ch`.
-    fn found(&self, ch: char, glyph: Option<ttf_parser::GlyphId>) -> Option<GlyphId> {
-        let glyph = GlyphId::from(glyph.filter(|glyph| glyph.0 != 0)?.0);
+    fn found(&self, ch: char, glyph: Option<GlyphId>) -> Option<GlyphId> {
+        let glyph = glyph?;
         self.is_turned(glyph, turns(ch));
         Some(glyph)
     }
@@ -47,9 +47,9 @@ impl<'a> FontQueries<'a> {
 impl FontFuncs for FontQueries<'_> {
     fn nominal_glyph(&self, _: &ShaperFont<'_, '_>, ch: u32) -> Option<GlyphId> {
         let ch = char::from_u32(ch)?;
-        let glyph = self.charmap.glyph(&self.face.ttf, ch);
+        let glyph = self.charmap.glyph(ch);
         if is_taken_apart(ch) {
-            return glyph.map(|glyph| glyph.0.into());
+            return glyph;
         }
         self.found(ch, glyph)
     }
@@ -58,7 +58,7 @@ impl FontFuncs for FontQueries<'_> {
     fn nominal_glyphs(&self, _: &ShaperFont<'_, '_>, glyphs: NominalGlyphs<'_>) -> usize {
         let find = |ch| {
             let ch = char::from_u32(ch)?;
-            self.found(ch, self.charmap.glyph(&self.face.ttf, ch))
+            self.found(ch, self.charmap.glyph(ch))
         };
         let mut found = 0;
         for (ch, glyph) in glyphs {
@@ -73,7 +73,7 @@ impl FontFuncs for FontQueries<'_> {
 
     fn variation_glyph(&self, _: &ShaperFont<'_, '_>, ch: u32, selector: u32) -> Option<GlyphId> {
         let (ch, selector) = (char::from_u32(ch)?, char::from_u32(selector)?);
-        self.found(ch, self.charmap.variation(&self.face.ttf, ch, selector))
+        self.found(ch, self.charmap.variation(ch, selector))
     }
 
     fn glyph_h_advance(&self, _: &ShaperFont<'_, '_>, glyph: GlyphId) -> i32 {

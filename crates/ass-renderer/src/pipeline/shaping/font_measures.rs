@@ -104,7 +104,7 @@ impl StyledFont {
 
 #[cfg(test)]
 mod tests {
-    use super::super::instances::parse_face;
+    use super::super::faces::parse_face;
     use super::super::test_font::{build_with_charset, fvar, with_tables};
     use super::super::test_variations::mvar;
     use super::{Extent, StyledFont};
