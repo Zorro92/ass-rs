@@ -83,6 +83,7 @@ fn create_test_script() -> Script<'static> {
             "Text",
         ]),
         change_tracker: ChangeTracker::default(),
+        revision: Revision::new(),
     }
 }
 
@@ -124,6 +125,7 @@ fn script_to_ass_string_minimal() {
         styles_format: None,
         events_format: None,
         change_tracker: ChangeTracker::default(),
+        revision: Revision::new(),
     };
 
     let ass_string = script.to_ass_string();
@@ -148,6 +150,7 @@ fn script_to_ass_string_empty() {
         styles_format: None,
         events_format: None,
         change_tracker: ChangeTracker::default(),
+        revision: Revision::new(),
     };
 
     let ass_string = script.to_ass_string();
@@ -184,6 +187,7 @@ fn script_to_ass_string_with_custom_format_lines() {
         styles_format: None,
         events_format: Some(vec!["Start", "End", "Text"]),
         change_tracker: ChangeTracker::default(),
+        revision: Revision::new(),
     };
 
     let ass_string = script.to_ass_string();

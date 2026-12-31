@@ -45,9 +45,9 @@ pub mod streaming;
 // Re-export public API
 pub use ast::{Event, ScriptInfo, Section, SectionType, Style};
 pub use errors::{IssueCategory, IssueSeverity, ParseError, ParseIssue, ParseResult};
-pub use script::Script;
 #[cfg(feature = "stream")]
 pub use script::{calculate_delta, ScriptDelta, ScriptDeltaOwned};
+pub use script::{Revision, Script};
 
 #[cfg(feature = "stream")]
 pub use streaming::build_modified_source;

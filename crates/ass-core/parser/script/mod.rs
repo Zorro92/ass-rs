@@ -12,6 +12,7 @@ mod lookup;
 mod mutate;
 mod parse;
 mod partial;
+mod revision;
 mod serialize;
 mod tracking;
 mod types;
@@ -37,6 +38,8 @@ mod mutation_tests;
 #[cfg(test)]
 mod parse_basic_tests;
 #[cfg(test)]
+mod revision_tests;
+#[cfg(test)]
 mod script_misc_tests;
 #[cfg(test)]
 mod section_query_tests;
@@ -50,6 +53,7 @@ mod stream_tests;
 
 pub use builder::ScriptBuilder;
 pub use container::Script;
+pub use revision::Revision;
 pub use types::{
     BatchUpdateResult, Change, ChangeTracker, EventBatch, LineContent, StyleBatch, UpdateOperation,
 };
