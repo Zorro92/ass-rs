@@ -13,6 +13,15 @@ pub(crate) struct EventTimes {
     pub(crate) end: i64,
 }
 
+/// How far an event is, in milliseconds, at most as many as tags can count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Moment {
+    /// The time since the event's start.
+    pub(crate) elapsed_ms: i32,
+    /// How long the event is shown.
+    pub(crate) duration_ms: i32,
+}
+
 impl EventTimes {
     /// The times of `event`.
     pub(crate) fn of(event: &Event) -> Self {
@@ -38,15 +47,12 @@ impl EventTimes {
         self.end <= ms(time)
     }
 
-    /// Milliseconds from the event's start to `time`, at most as many as tags
-    /// can count.
-    pub(crate) fn elapsed_ms(self, time: FrameTime) -> i32 {
-        self.ms_since_start(ms(time))
-    }
-
-    /// How long the event is shown, in milliseconds.
-    pub(crate) fn duration_ms(self) -> i32 {
-        self.ms_since_start(self.end)
+    /// How far the event is at `time`.
+    pub(crate) fn at(self, time: FrameTime) -> Moment {
+        Moment {
+            elapsed_ms: self.ms_since_start(ms(time)),
+            duration_ms: self.ms_since_start(self.end),
+        }
     }
 
     fn ms_since_start(self, ms: i64) -> i32 {
@@ -78,7 +84,7 @@ fn read_time(text: &str) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_time, EventTimes, FrameTime};
+    use super::{read_time, EventTimes, FrameTime, Moment};
 
     #[test]
     fn a_time_is_four_whole_numbers() {
@@ -125,12 +131,16 @@ mod tests {
             [0, 199, 200].map(|ms| times.contain(at(ms))),
             [true, true, false]
         );
-        assert_eq!((times.elapsed_ms(at(3)), times.duration_ms()), (53, 250));
+        let moment = |elapsed_ms, duration_ms| Moment {
+            elapsed_ms,
+            duration_ms,
+        };
+        assert_eq!(times.at(at(3)), moment(53, 250));
         let late = EventTimes {
             start: 90,
             end: i64::MAX,
         };
-        assert_eq!((late.elapsed_ms(at(89)), late.duration_ms()), (0, i32::MAX));
+        assert_eq!(late.at(at(89)), moment(0, i32::MAX));
         assert!(!late.has_started(at(89)) && !late.contain(at(u64::MAX)));
     }
 }

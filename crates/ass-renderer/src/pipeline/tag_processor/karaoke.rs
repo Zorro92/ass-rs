@@ -1,5 +1,6 @@
 //! The karaoke tags `\k`, `\kf`, `\K`, `\ko` and `\kt`.
 
+use super::tag_name::TagName;
 use crate::utils::{c_atof, to_i32};
 
 /// Karaoke effects
@@ -41,12 +42,12 @@ pub struct KaraokeData {
 impl KaraokeData {
     /// Read the karaoke tag `name`. A second syllable at the same place
     /// starts when the first one ends, which leaves the first one no text.
-    pub(crate) fn apply(&mut self, name: &str, value: Option<&str>) {
+    pub(super) fn apply(&mut self, name: TagName, value: Option<&str>) {
         let style = match name {
-            "kf" => KaraokeStyle::Fill,
-            "K" => KaraokeStyle::Sweep,
-            "ko" => KaraokeStyle::Outline,
-            "kt" => {
+            TagName::Kf => KaraokeStyle::Fill,
+            TagName::UpperK => KaraokeStyle::Sweep,
+            TagName::Ko => KaraokeStyle::Outline,
+            TagName::Kt => {
                 self.skip_ms = milliseconds(value, 0.0);
                 self.duration_ms = 0;
                 self.from_event_start = true;
@@ -67,13 +68,13 @@ fn milliseconds(value: Option<&str>, default: f64) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{KaraokeData, KaraokeStyle};
+    use super::{KaraokeData, KaraokeStyle, TagName};
 
     /// The state after tags, `""` standing for no value.
-    fn read(tags: &[(&str, &str)]) -> KaraokeData {
+    fn read(tags: &[(TagName, &str)]) -> KaraokeData {
         let mut karaoke = KaraokeData::default();
         for (name, value) in tags {
-            karaoke.apply(name, Some(*value).filter(|value| !value.is_empty()));
+            karaoke.apply(*name, Some(*value).filter(|value| !value.is_empty()));
         }
         karaoke
     }
@@ -81,10 +82,10 @@ mod tests {
     #[test]
     fn a_tag_gives_the_effect_and_the_time() {
         for (name, style) in [
-            ("k", KaraokeStyle::Basic),
-            ("kf", KaraokeStyle::Fill),
-            ("K", KaraokeStyle::Sweep),
-            ("ko", KaraokeStyle::Outline),
+            (TagName::K, KaraokeStyle::Basic),
+            (TagName::Kf, KaraokeStyle::Fill),
+            (TagName::UpperK, KaraokeStyle::Sweep),
+            (TagName::Ko, KaraokeStyle::Outline),
         ] {
             let expected = KaraokeData {
                 style: Some(style),
@@ -98,7 +99,7 @@ mod tests {
 
     #[test]
     fn a_second_syllable_waits_for_the_first() {
-        let karaoke = read(&[("k", "10"), ("k", "20"), ("kf", "30")]);
+        let karaoke = read(&[(TagName::K, "10"), (TagName::K, "20"), (TagName::Kf, "30")]);
         assert_eq!((karaoke.skip_ms, karaoke.duration_ms), (300, 300));
         assert_eq!(karaoke.style, Some(KaraokeStyle::Fill));
         assert!(!karaoke.from_event_start);
@@ -106,10 +107,15 @@ mod tests {
 
     #[test]
     fn kt_drops_what_came_before_it() {
-        let karaoke = read(&[("k", "10"), ("k", "20"), ("kt", "50"), ("ko", "5")]);
+        let karaoke = read(&[
+            (TagName::K, "10"),
+            (TagName::K, "20"),
+            (TagName::Kt, "50"),
+            (TagName::Ko, "5"),
+        ]);
         assert_eq!((karaoke.skip_ms, karaoke.duration_ms), (500, 50));
         assert!(karaoke.from_event_start);
-        let karaoke = read(&[("kt", "50"), ("kt", "")]);
+        let karaoke = read(&[(TagName::Kt, "50"), (TagName::Kt, "")]);
         assert_eq!((karaoke.skip_ms, karaoke.style), (0, None));
     }
 }

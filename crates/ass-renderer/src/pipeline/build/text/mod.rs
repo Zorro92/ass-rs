@@ -15,7 +15,7 @@ use super::{
 use crate::collision::BoundingBox;
 use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
 use crate::renderer::RenderContext;
-use crate::utils::{to_64ths, EventTimes, FrameTime, RenderError};
+use crate::utils::{to_64ths, Moment, RenderError};
 
 mod border;
 mod characters;
@@ -74,7 +74,8 @@ impl super::SoftwarePipeline {
         mut segments: Vec<TextSegment>,
         event: &Event,
         style: &OwnedStyle,
-        time: FrameTime,
+        moment: Moment,
+        transition: Option<Transition>,
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {
         let mut all_layers = Vec::new();
@@ -95,19 +96,18 @@ impl super::SoftwarePipeline {
         let end_style = segment_style(end, &reset_styles, style);
         let margins = Margins::resolve(event, end_style);
         let shadow_box = ShadowBox::of_event(&end.tags, end_style, &defaults, &scales);
-        let position = script_position(event_tags, event, time);
+        let position = script_position(event_tags, moment);
         let is_pinned = event_tags.is_pinned();
         let encoding = end.tags.formatting.encoding;
         let is_flowing = encoding.unwrap_or(end_style.encoding) == AUTOMATIC;
 
-        let transition = self.event_transition(event, time, context);
         let event_wrap_style = segments[0]
             .tags
             .formatting
             .wrap_style
             .unwrap_or(self.wrap_style);
 
-        let now_ms = i64::from(EventTimes::of(event).elapsed_ms(time));
+        let now_ms = i64::from(moment.elapsed_ms);
         let clip = segments[0].tags.clip.clone();
         let clip_shape = self.clip_shape(&segments[0].tags, scales.frame);
 

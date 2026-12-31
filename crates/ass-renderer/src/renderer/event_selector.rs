@@ -203,7 +203,7 @@ impl EventSelector {
             }
             // Check for karaoke
             let is_karaoke = text.contains(r"\k") || text.contains(r"\K");
-            if is_karaoke && EventTimes::of(event).elapsed_ms(time) > 0 {
+            if is_karaoke && EventTimes::of(event).at(time).elapsed_ms > 0 {
                 return true;
             }
         }

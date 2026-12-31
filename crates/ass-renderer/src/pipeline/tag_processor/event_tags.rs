@@ -6,6 +6,7 @@ use super::alignment::{parse_alignment_tag, AlignmentTag};
 use super::fade::fade_alpha;
 use super::reader::TagReader;
 use super::split::Tag;
+use super::tag_name::TagName;
 use super::types::ProcessedTags;
 use crate::utils::{c_atof, c_atoi};
 
@@ -17,22 +18,24 @@ impl TagReader<'_> {
         let tags = &mut self.tags;
         let args = tag.args.as_slice();
         match tag.name {
-            "pos" if !tags.is_positioned() => tags.position = point(args),
-            "move" if !tags.is_positioned() => tags.movement = movement(args),
-            "org" => tags.origin = tags.origin.or_else(|| point(args)),
-            "an" | "a" => tags.set_alignment(tag.name, tag.value().unwrap_or_default()),
-            "fad" | "fade" => {
+            TagName::Pos if !tags.is_positioned() => tags.position = point(args),
+            TagName::Move if !tags.is_positioned() => tags.movement = movement(args),
+            TagName::Org => tags.origin = tags.origin.or_else(|| point(args)),
+            TagName::An | TagName::A => {
+                tags.set_alignment(tag.name.as_str(), tag.value().unwrap_or_default())
+            }
+            TagName::Fad | TagName::Fade => {
                 let fade = || fade_alpha(args, context.now_ms, context.duration_ms);
                 tags.fade = tags.fade.or_else(fade);
             }
-            "clip" => tags.set_clip(args, false, progress, context.play_res),
-            "iclip" => tags.set_clip(args, true, progress, context.play_res),
-            "q" => {
+            TagName::Clip => tags.set_clip(args, false, progress, context.play_res),
+            TagName::Iclip => tags.set_clip(args, true, progress, context.play_res),
+            TagName::Q => {
                 let style = tag.value().map(c_atoi).map(u8::try_from);
                 let valid = style.and_then(Result::ok).filter(|&style| style <= 3);
                 tags.formatting.wrap_style = Some(valid.unwrap_or(context.wrap_style));
             }
-            "fe" => tags.formatting.encoding = tag.value().map(c_atoi),
+            TagName::Fe => tags.formatting.encoding = tag.value().map(c_atoi),
             _ => {}
         }
     }

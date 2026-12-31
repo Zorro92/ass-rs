@@ -13,6 +13,7 @@ mod reader;
 mod reset;
 mod split;
 mod step;
+mod tag_name;
 mod timing;
 mod types;
 

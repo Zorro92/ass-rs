@@ -21,8 +21,8 @@ pub fn parse_ass_alpha(args: &str) -> i32 {
         .or_else(|| unsigned.strip_prefix("0X"))
         .unwrap_or(unsigned);
     let magnitude = digits
-        .chars()
-        .map_while(|c| c.to_digit(16))
+        .bytes()
+        .map_while(|digit| char::from(digit).to_digit(16))
         .fold(0_i64, |value, digit| {
             value.saturating_mul(16).saturating_add(i64::from(digit))
         });
