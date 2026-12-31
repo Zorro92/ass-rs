@@ -68,10 +68,10 @@ pub(super) fn shrink_vert(planes: &mut Planes) {
     let zero = vec![u16x8::ZERO; blocks];
     planes.down((planes.current.height + 5) >> 1, |src, out| {
         for (y, out) in out.chunks_exact_mut(blocks).enumerate() {
-            let rows: [_; 6] = src.rows(&zero, 2 * y as isize - 4);
-            let rows = rows.map(|row| &row[..out.len()]);
+            let rows = src.rows(&zero, 2 * y as isize - 4);
+            let [a, b, c, d, e, f] = rows.map(|row| &row[..out.len()]);
             for (at, out) in out.iter_mut().enumerate() {
-                *out = shrink(rows.map(|row| row[at]));
+                *out = shrink([a[at], b[at], c[at], d[at], e[at], f[at]]);
             }
         }
     });
@@ -98,11 +98,11 @@ pub(super) fn expand_vert(planes: &mut Planes) {
     let zero = vec![u16x8::ZERO; blocks];
     planes.down(2 * (planes.current.height + 2), |src, out| {
         for (y, out) in out.chunks_exact_mut(2 * blocks).enumerate() {
-            let rows: [_; 3] = src.rows(&zero, y as isize - 2);
-            let rows = rows.map(|row| &row[..blocks]);
+            let rows = src.rows(&zero, y as isize - 2);
+            let [a, b, c] = rows.map(|row| &row[..blocks]);
             let (upper, lower) = out.split_at_mut(blocks);
             for (at, (upper, lower)) in upper.iter_mut().zip(lower).enumerate() {
-                [*upper, *lower] = expand(rows.map(|row| row[at]));
+                [*upper, *lower] = expand([a[at], b[at], c[at]]);
             }
         }
     });

@@ -64,20 +64,26 @@ impl Planes {
     /// Start with 8-bit coverage, in the internal `0..=0x4000` scale (libass
     /// `stripe_unpack`).
     pub(super) fn unpack(&mut self, src: &[u8], width: usize, height: usize) {
+        let scaled = |bytes| {
+            let bytes = u8x16::new(bytes);
+            [u16x8::from_u8x16_low(bytes), u16x8::from_u8x16_high(bytes)]
+                .map(|block| (((block << 7_i32) | (block >> 1_i32)) + 1) >> 1_i32)
+        };
         self.step((width, height), |_, _, out| {
             let rows = out.chunks_exact_mut(width.div_ceil(LANES));
             for (row, out) in src.chunks_exact(width).zip(rows) {
-                for (samples, out) in row.chunks(BYTES).zip(out.chunks_mut(2)) {
-                    let bytes = u8x16::new(<[u8; BYTES]>::try_from(samples).unwrap_or_else(|_| {
-                        let mut bytes = [0; BYTES];
-                        bytes[..samples.len()].copy_from_slice(samples);
-                        bytes
-                    }));
-                    let scaled = |block| (((block << 7_i32) | (block >> 1_i32)) + 1) >> 1_i32;
-                    out[0] = scaled(u16x8::from_u8x16_low(bytes));
-                    if let Some(out) = out.get_mut(1) {
-                        *out = scaled(u16x8::from_u8x16_high(bytes));
-                    }
+                let whole = row.chunks_exact(BYTES);
+                let rest = whole.remainder();
+                let (pairs, last) = out.split_at_mut(width / BYTES * 2);
+                for (samples, pair) in whole.zip(pairs.chunks_exact_mut(2)) {
+                    let mut bytes = [0; BYTES];
+                    bytes.copy_from_slice(samples);
+                    pair.copy_from_slice(&scaled(bytes));
+                }
+                if !rest.is_empty() {
+                    let mut bytes = [0; BYTES];
+                    bytes[..rest.len()].copy_from_slice(rest);
+                    last.copy_from_slice(&scaled(bytes)[..last.len()]);
                 }
             }
         });
@@ -134,14 +140,16 @@ impl Planes {
         for (y, (row, out)) in self.current.all_rows().zip(rows).enumerate() {
             let dithered =
                 |block: u16x8| signed((block - (block >> 8_i32) + DITHER[y % 2]) >> 6_i32);
-            for (blocks, out) in row.chunks(2).zip(out.chunks_mut(BYTES)) {
-                let second = blocks.get(1).map_or(i16x8::ZERO, |&block| dithered(block));
-                let bytes = u8x16::narrow_i16x8(dithered(blocks[0]), second).to_array();
-                if out.len() == BYTES {
-                    out.copy_from_slice(&bytes);
-                } else {
-                    out.copy_from_slice(&bytes[..out.len()]);
-                }
+            let bytes =
+                |first, second| u8x16::narrow_i16x8(dithered(first), dithered(second)).to_array();
+            let mut whole = out.chunks_exact_mut(BYTES);
+            for (blocks, out) in row.chunks_exact(2).zip(&mut whole) {
+                out.copy_from_slice(&bytes(blocks[0], blocks[1]));
+            }
+            let rest = whole.into_remainder();
+            if let Some((&first, second)) = row[width / BYTES * 2..].split_first() {
+                let second = second.first().copied().unwrap_or(u16x8::ZERO);
+                rest.copy_from_slice(&bytes(first, second)[..rest.len()]);
             }
         }
         packed
