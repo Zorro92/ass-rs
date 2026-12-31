@@ -98,7 +98,7 @@ impl super::SoftwarePipeline {
         let position = script_position(event_tags, event, time);
         let is_pinned = event_tags.is_pinned();
         let encoding = end.tags.formatting.encoding;
-        let is_flowing = encoding.unwrap_or_else(|| end_style.encoding()) == AUTOMATIC;
+        let is_flowing = encoding.unwrap_or(end_style.encoding) == AUTOMATIC;
 
         let transition = self.event_transition(event, time, context);
         let event_wrap_style = segments[0]

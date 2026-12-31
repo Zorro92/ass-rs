@@ -1,7 +1,7 @@
 //! Style-derived defaults (font, size, colours, formatting) resolved once per
 //! event for the software pipeline.
 
-use super::super::style::{style_flag, OwnedStyle};
+use super::super::OwnedStyle;
 use super::types::TextDefaults;
 use crate::pipeline::tag_processor::StyleValues;
 
@@ -12,25 +12,25 @@ impl super::super::SoftwarePipeline {
         &self,
         style: &'a OwnedStyle,
     ) -> TextDefaults<'a> {
-        let (scale_x, scale_y) = style.scale();
+        let (scale_x, scale_y) = style.scale;
         TextDefaults {
             font_name: &style.fontname,
-            font_size_base: style.font_size(),
+            font_size_base: style.font_size,
             bold: style.bold,
-            italic: style_flag(&style.italic),
-            underline: style_flag(&style.underline),
-            strikeout: style_flag(&style.strikeout),
-            primary_color: Self::parse_ass_color(&style.primary_colour),
-            secondary_color: Self::parse_ass_color(&style.secondary_colour),
-            outline_color: Self::parse_ass_color(&style.outline_colour),
-            back_color: Self::parse_ass_color(&style.back_colour),
-            outline: style.border_width(),
-            shadow: style.shadow_offset(),
+            italic: style.italic,
+            underline: style.underline,
+            strikeout: style.strikeout,
+            primary_color: style.primary_colour,
+            secondary_color: style.secondary_colour,
+            outline_color: style.outline_colour,
+            back_color: style.back_colour,
+            outline: style.border_width,
+            shadow: style.shadow_offset,
             scale_x,
             scale_y,
-            spacing: style.letter_spacing(),
-            alignment: style.numpad_alignment(),
-            angle: style.rotation(),
+            spacing: style.letter_spacing,
+            alignment: style.alignment,
+            angle: style.rotation,
             kerning: self.kerning,
             language: self.language,
         }

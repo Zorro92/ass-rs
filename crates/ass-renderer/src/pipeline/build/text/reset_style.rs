@@ -7,9 +7,9 @@
 //! event's own style, as in libass.
 
 #[cfg(feature = "nostd")]
-use alloc::{string::ToString, vec::Vec};
+use alloc::{string::ToString, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{string::ToString, vec::Vec};
+use std::{string::ToString, sync::Arc, vec::Vec};
 
 use super::super::OwnedStyle;
 use super::types::TextDefaults;
@@ -22,15 +22,15 @@ impl super::super::SoftwarePipeline {
     /// Fill the unset overrides of every segment that follows a `\rName` tag
     /// from the named style, and return the styles that were found (the
     /// effects builder reads the border style from them).
-    pub(super) fn apply_reset_styles(&self, segments: &mut [TextSegment]) -> Vec<OwnedStyle> {
-        let mut found: Vec<OwnedStyle> = Vec::new();
+    pub(super) fn apply_reset_styles(&self, segments: &mut [TextSegment]) -> Vec<Arc<OwnedStyle>> {
+        let mut found: Vec<Arc<OwnedStyle>> = Vec::new();
         for segment in segments.iter_mut() {
             let Some(name) = segment.tags.reset.as_deref() else {
                 continue;
             };
             if !found.iter().any(|style| style.name == name) {
                 match self.styles.named(name) {
-                    Some(style) => found.push(style.clone()),
+                    Some(style) => found.push(Arc::clone(style)),
                     None => continue,
                 }
             }
@@ -50,7 +50,7 @@ impl super::super::SoftwarePipeline {
             Some(AlignmentTag::OfStyle(Some(name))) => self
                 .styles
                 .named(name)
-                .map_or(defaults.alignment, OwnedStyle::numpad_alignment),
+                .map_or(defaults.alignment, |style| style.alignment),
             Some(AlignmentTag::OfStyle(None)) | None => defaults.alignment,
         }
     }
@@ -60,12 +60,12 @@ impl super::super::SoftwarePipeline {
 /// `reset_styles`, else the event's `style`.
 pub(super) fn segment_style<'a>(
     segment: &TextSegment,
-    reset_styles: &'a [OwnedStyle],
+    reset_styles: &'a [Arc<OwnedStyle>],
     style: &'a OwnedStyle,
 ) -> &'a OwnedStyle {
     let name = segment.tags.reset.as_deref();
     name.and_then(|name| reset_styles.iter().find(|style| style.name == name))
-        .unwrap_or(style)
+        .map_or(style, AsRef::as_ref)
 }
 
 /// Set every per-character override of `tags` that is still unset to its value

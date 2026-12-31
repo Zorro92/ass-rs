@@ -3,9 +3,9 @@
 //! A run is shaped, swept and drawn as a whole.
 
 #[cfg(feature = "nostd")]
-use alloc::vec::Vec;
+use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::vec::Vec;
+use std::{sync::Arc, vec::Vec};
 
 use super::super::OwnedStyle;
 use super::border::{script_border, script_shadow};
@@ -56,7 +56,7 @@ impl<'a> Look<'a> {
             colors: run_palette(tags, defaults),
             border: script_border(tags, defaults),
             shadow: script_shadow(tags, defaults),
-            border_style: style.border_style(),
+            border_style: style.border_style,
             blur: [format.blur, format.blur_edges].map(Option::unwrap_or_default),
             angles: [
                 font.rotation_x,
@@ -77,7 +77,7 @@ impl<'a> Look<'a> {
 pub(super) fn join_runs(
     segments: Vec<TextSegment>,
     style: &OwnedStyle,
-    reset_styles: &[OwnedStyle],
+    reset_styles: &[Arc<OwnedStyle>],
     defaults: &TextDefaults,
     karaoke: &mut KaraokeTags,
 ) -> Vec<TextSegment> {

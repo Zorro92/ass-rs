@@ -1,63 +1,66 @@
 //! The numbers in the fields of a style, read as libass reads them
 //! (`process_style`).
 
-use super::OwnedStyle;
 use crate::pipeline::script_res::parse_int_header;
 use crate::utils::c_atof;
 
-impl OwnedStyle {
-    /// The font size, which is drawn as large below zero as above. At a size of
-    /// zero the font says how large its text is.
-    pub(super) fn font_size(&self) -> f64 {
-        c_atof(&self.fontsize)
-    }
-
-    /// `ScaleX` and `ScaleY`, 1 for 100 percent.
-    pub(super) fn scale(&self) -> (f64, f64) {
-        let fraction = |percent| not_below_zero(percent) / 100.0;
-        (fraction(&self.scale_x), fraction(&self.scale_y))
-    }
-
-    pub(super) fn letter_spacing(&self) -> f64 {
-        not_below_zero(&self.spacing)
-    }
-
-    pub(super) fn border_width(&self) -> f64 {
-        not_below_zero(&self.outline)
-    }
-
-    pub(super) fn shadow_offset(&self) -> f64 {
-        not_below_zero(&self.shadow)
-    }
-
-    /// The style's Angle in degrees.
-    pub(super) fn rotation(&self) -> f64 {
-        c_atof(&self.angle)
-    }
-
-    /// 3 for opaque boxes, 4 for a box behind the event, else an outline.
-    pub(super) fn border_style(&self) -> i32 {
-        parse_int_header(self.border_style.trim())
-    }
-
-    /// The character set the style is for, of which only -1 has a meaning.
-    pub(super) fn encoding(&self) -> i32 {
-        parse_int_header(self.encoding.trim())
-    }
-
-    /// The place on the numpad (1 to 9) that `Alignment` stands for. Larger
-    /// numbers go on with its columns in the top row.
-    pub(super) fn numpad_alignment(&self) -> u8 {
-        let number = match parse_int_header(self.alignment.trim()) {
-            i32::MIN => 2,
-            number => number.unsigned_abs(),
-        };
-        let row = number.saturating_sub(1) / 3;
-        let column = number.saturating_sub(1) % 3;
-        (row.min(2) * 3 + column + 1) as u8
-    }
+/// A style's Bold, Italic, Underline or StrikeOut field: an integer header
+/// value that is on when non-zero (`-1` and `1` alike).
+pub(super) fn flag(field: &str) -> bool {
+    parse_int_header(field.trim()) != 0
 }
 
-fn not_below_zero(field: &str) -> f64 {
+/// The colour of a style's field as RGBA. The field is a number (see
+/// [`parse_int_header`]) with red in its lowest byte, then green, blue and
+/// how transparent the colour is.
+pub(super) fn colour(field: &str) -> [u8; 4] {
+    let [red, green, blue, alpha] = parse_int_header(field.trim()).to_le_bytes();
+    [red, green, blue, 255 - alpha]
+}
+
+pub(super) fn not_below_zero(field: &str) -> f64 {
     c_atof(field).max(0.0)
+}
+
+/// The place on the numpad (1 to 9) that the number in a style's `Alignment`
+/// stands for. Larger numbers go on with its columns in the top row.
+pub(super) fn numpad_alignment(number: i32) -> u8 {
+    let number = match number {
+        i32::MIN => 2,
+        number => number.unsigned_abs(),
+    };
+    let row = number.saturating_sub(1) / 3;
+    let column = number.saturating_sub(1) % 3;
+    (row.min(2) * 3 + column + 1) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{colour, flag, not_below_zero, numpad_alignment};
+
+    #[test]
+    fn colours_are_numbers() {
+        assert_eq!(colour(" &H80123456 "), [0x56, 0x34, 0x12, 0x7f]);
+        assert_eq!(colour("255"), [255, 0, 0, 255]);
+        assert_eq!(colour(""), [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn flags_are_on_unless_zero() {
+        assert_eq!(
+            [" -1", "1", "0", "yes"].map(flag),
+            [true, true, false, false]
+        );
+    }
+
+    #[test]
+    fn sizes_are_not_below_zero() {
+        assert_eq!(["2.5x", "-1", ""].map(not_below_zero), [2.5, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn alignments_are_on_the_numpad() {
+        let numbers = [0, 1, 5, 9, 10, 12, -7, i32::MIN];
+        assert_eq!(numbers.map(numpad_alignment), [1, 1, 5, 9, 7, 9, 7, 2]);
+    }
 }

@@ -1,9 +1,9 @@
 //! `Pipeline` trait implementation and per-event processing for the software pipeline.
 
 #[cfg(feature = "nostd")]
-use alloc::vec::Vec;
+use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::vec::Vec;
+use std::{sync::Arc, vec::Vec};
 
 #[cfg(feature = "analysis-integration")]
 use ass_core::analysis::ScriptAnalysis;
@@ -33,8 +33,7 @@ impl super::SoftwarePipeline {
         let transition = self.event_transition(event, time, context);
         let banner = matches!(transition, Some(Transition::Banner { .. }));
 
-        // Clone the style to avoid borrow issues
-        let style = self.styles.of_event(event).clone();
+        let style = Arc::clone(self.styles.of_event(event));
         let segments = self.read_segments(event, &style, time, banner);
 
         // Process text segments with proper style inheritance
