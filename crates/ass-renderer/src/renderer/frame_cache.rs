@@ -13,7 +13,7 @@ use super::{Frame, RenderContext};
 use crate::backends::coverage::RenderBitmap;
 use crate::pipeline::is_animated;
 use crate::pipeline::script_res::hash_settings;
-use crate::utils::FrameTime;
+use crate::utils::{FrameTime, PerScript};
 
 /// The last frame drawn, if the events on it stand still: the common case of
 /// a subtitle shown across many frames. A frame shares its pixels when it is
@@ -21,6 +21,8 @@ use crate::utils::FrameTime;
 #[derive(Default)]
 pub(super) struct FrameCache {
     hasher: RandomState,
+    /// The hash of the script's settings.
+    settings: PerScript<u64>,
     key: Option<u64>,
     frame: Option<Frame>,
     #[cfg(feature = "software-backend")]
@@ -34,7 +36,7 @@ impl FrameCache {
     /// It is made from what the script says, not from where that is in
     /// memory: a script parsed anew is often at the address of the last one.
     pub(super) fn key(
-        &self,
+        &mut self,
         script: &Script,
         events: &[&Event],
         context: &RenderContext,
@@ -47,7 +49,12 @@ impl FrameCache {
         (context.storage_res_x(), context.storage_res_y()).hash(&mut hasher);
         context.pixel_aspect_ratio().to_bits().hash(&mut hasher);
         context.fonts().id().hash(&mut hasher);
-        hash_settings(script, &mut hasher);
+        let settings = || {
+            let mut hasher = self.hasher.build_hasher();
+            hash_settings(script, &mut hasher);
+            hasher.finish()
+        };
+        self.settings.of(script, settings).hash(&mut hasher);
         events.hash(&mut hasher);
         Some(hasher.finish())
     }

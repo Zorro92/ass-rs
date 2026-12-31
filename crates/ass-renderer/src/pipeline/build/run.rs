@@ -85,6 +85,10 @@ impl Pipeline for super::SoftwarePipeline {
         #[cfg(feature = "analysis-integration")] analysis: Option<&ScriptAnalysis>,
         #[cfg(not(feature = "analysis-integration"))] _analysis: Option<()>,
     ) -> Result<(), RenderError> {
+        if self.prepared == Some(script.revision()) {
+            return Ok(());
+        }
+        self.prepared = Some(script.revision());
         self.stacking.set_script(script);
         self.styles = StyleSheet::of_script(script);
 

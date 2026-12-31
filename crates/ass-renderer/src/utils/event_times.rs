@@ -25,12 +25,17 @@ impl EventTimes {
     /// Whether the event is shown at `time`: from its start to right before its
     /// end.
     pub(crate) fn contain(self, time: FrameTime) -> bool {
-        self.has_started(time) && ms(time) < self.end
+        self.has_started(time) && !self.is_over(time)
     }
 
     /// Whether the event is shown at `time`, unless it is over by then.
     pub(crate) fn has_started(self, time: FrameTime) -> bool {
         self.start <= ms(time)
+    }
+
+    /// Whether the event has ended at `time`.
+    pub(crate) fn is_over(self, time: FrameTime) -> bool {
+        self.end <= ms(time)
     }
 
     /// Milliseconds from the event's start to `time`, at most as many as tags
