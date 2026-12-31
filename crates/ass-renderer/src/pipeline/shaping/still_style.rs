@@ -110,6 +110,8 @@ impl Glyphs {
 
 #[cfg(test)]
 mod tests {
+    use read_fonts::types::GlyphId;
+    use read_fonts::FontRef;
     use skrifa::font::Font;
     use std::sync::Arc;
 
@@ -129,9 +131,8 @@ mod tests {
         let tables: FontTables = {
             let font = font.clone();
             Arc::new(move |tag| {
-                let face = ttf_parser::RawFace::parse(&font, 0).expect("face");
-                let table = face.table(ttf_parser::Tag::from_bytes(&tag.to_be_bytes()))?;
-                Some(table.to_vec().into())
+                let table = FontRef::new(&font).expect("font").table_data(tag)?;
+                Some(table.as_bytes().to_vec().into())
             })
         };
         let styled = StyledFont::read(font, 1 << 16).expect("font");
@@ -152,7 +153,8 @@ mod tests {
         let [styled, still] = styles(&font, &moves);
         assert!(still.rules.normalized_coords().is_empty());
         for glyph in 0..3 {
-            let of = |font: &StyledFont| contours(font, glyph, 1 << 16).expect("outline");
+            let of =
+                |font: &StyledFont| contours(font, GlyphId::new(glyph), 1 << 16).expect("outline");
             assert_eq!(of(&still), of(&styled), "{glyph}");
         }
     }
@@ -161,7 +163,7 @@ mod tests {
     fn control_points_stay_what_they_are() {
         let points = [(0, 5, true), (0, 0, false), (5, 0, true), (11, 10, false)];
         let [styled, still] = styles(&build_with_points(&points), &[&[], &[]]);
-        let of = |font: &StyledFont| contours(font, 1, 1 << 16).expect("outline");
+        let of = |font: &StyledFont| contours(font, GlyphId::new(1), 1 << 16).expect("outline");
         assert_eq!(of(&still), of(&styled));
     }
 

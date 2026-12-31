@@ -8,8 +8,8 @@
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
+use read_fonts::types::GlyphId;
 use tiny_skia::Transform;
-use ttf_parser::{Face, GlyphId};
 
 use super::hinted_advance::HintedAdvances;
 use super::script_runs::ScriptRun;
@@ -50,14 +50,12 @@ pub(super) fn cut_turns(runs: Vec<ScriptRun>, text: &str) -> Vec<ScriptRun> {
     parts
 }
 
-/// The vertical advance of `glyph` of `font`, which is parsed as `face`, in
-/// font units: its `vmtx` advance, else
-/// the typographic ascender less descender (what libass gets from a font
+/// The vertical advance of `glyph` of `font` in font units: its `vmtx` advance,
+/// else the typographic ascender less descender (what libass gets from a font
 /// without vertical metrics), else the horizontal header's.
-pub(super) fn vertical_advance(face: &Face<'_>, font: &StyledFont, glyph: GlyphId) -> i32 {
-    font.height(face, glyph).unwrap_or_else(|| {
-        let extent = font.typographic_extent(face);
-        let (up, down) = extent.unwrap_or_else(|| font.extent(face));
+pub(super) fn vertical_advance(font: &StyledFont, glyph: GlyphId) -> i32 {
+    font.height(glyph).unwrap_or_else(|| {
+        let (up, down) = font.typographic_extent().unwrap_or_else(|| font.extent());
         i32::from(up) - i32::from(down)
     })
 }
@@ -73,15 +71,10 @@ pub(super) struct Turn {
 }
 
 impl Turn {
-    pub(super) fn of(
-        face: &Face<'_>,
-        font: &StyledFont,
-        glyph: GlyphId,
-        advances: HintedAdvances,
-    ) -> Self {
-        let extent = font.typographic_extent(face);
+    pub(super) fn of(font: &StyledFont, glyph: GlyphId, advances: HintedAdvances) -> Self {
+        let extent = font.typographic_extent();
         let descender = advances.height(extent.map_or(0, |(_, down)| down.into()));
-        let advance = vertical_advance(face, font, glyph);
+        let advance = vertical_advance(font, glyph);
         Self {
             right: advances.exact(advance) + descender,
             down: -descender,

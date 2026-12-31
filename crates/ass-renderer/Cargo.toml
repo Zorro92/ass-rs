@@ -19,7 +19,7 @@ ass-core = { path = "../ass-core", version = "0.1.2" }
 
 # Text shaping and rendering
 harfrust = "0.16.2"
-# The outlines of glyphs. It has to be the version that harfrust reads fonts with.
+# The tables of a font. It has to be the version that harfrust reads fonts with.
 read-fonts = { version = "0.47", default-features = false }
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data"] }
 unicode-script = "0.5"
@@ -28,7 +28,6 @@ encoding_rs = { version = "0.8.35", optional = true }
 skrifa = { version = "0.50", optional = true }
 tiny-skia = "0.11"
 fontdb = "0.24"
-ttf-parser = "0.25"
 
 # Safe SIMD (no unsafe in our code) for the A8 compositor, gated behind `simd`.
 wide = { version = "0.7", optional = true }

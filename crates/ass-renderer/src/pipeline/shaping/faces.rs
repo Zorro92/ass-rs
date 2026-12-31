@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::charmap::Charmap;
-use super::instances::instance_of;
 use super::open_font::open_font;
 use super::shaping_fonts::StyledFont;
 use crate::cache::KeptBytes;
@@ -50,12 +49,6 @@ impl LoadedFace {
         (&self.data, self.index)
     }
 
-    /// Parse the face for tables and outlines.
-    pub(super) fn ttf(&self) -> Result<ttf_parser::Face<'_>, RenderError> {
-        parse_face(self.data.as_ref().as_ref(), self.index)
-            .ok_or_else(|| RenderError::FontError("Failed to parse font".to_string()))
-    }
-
     /// Whether the face has a glyph for `ch`.
     pub(super) fn has(&self, ch: char) -> bool {
         open_font(self.data.as_ref().as_ref(), self.index)
@@ -67,20 +60,8 @@ impl LoadedFace {
         fonts
             .shaping_fonts()
             .get(self.id, &self.data, self.index)
-            .ok_or_else(|| RenderError::FontError("Failed to read font rules".to_string()))
+            .ok_or_else(|| RenderError::FontError("Failed to parse font".to_string()))
     }
-}
-
-/// Parse the face `index` of a font file, in its named style if the index has
-/// one.
-pub(super) fn parse_face(data: &[u8], index: u32) -> Option<ttf_parser::Face<'_>> {
-    let mut face = ttf_parser::Face::parse(data, index & 0xFFFF).ok()?;
-    let style = instance_of(&open_font(data, index)?, index);
-    for (axis, value) in style.into_iter().flat_map(|style| style.place) {
-        let axis = ttf_parser::Tag::from_bytes(&axis.to_be_bytes());
-        face.set_variation(axis, value.to_f32())?;
-    }
-    Some(face)
 }
 
 /// The installed font files that text was drawn with last, so that a file is

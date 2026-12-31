@@ -4,9 +4,9 @@ use fontdb::FaceInfo;
 use read_fonts::tables::head::MacStyle;
 use read_fonts::tables::os2::SelectionFlags;
 use read_fonts::TableProvider;
-use ttf_parser::Face;
 
 use super::glyph_outline::GlyphOutline;
+use super::shaping_fonts::StyledFont;
 use super::{BOLD, REGULAR};
 
 /// How much lighter than wanted a font may be before it is emboldened.
@@ -38,18 +38,18 @@ impl SyntheticStyle {
         }
     }
 
-    /// Put the `outline` of a glyph of `face` into this style. It is emboldened
+    /// Put the `outline` of a glyph of `font` into this style. It is emboldened
     /// as if a font unit were `steps` of its units.
-    pub(super) fn apply(self, outline: &mut GlyphOutline, face: &Face<'_>, steps: f64) {
+    pub(super) fn apply(self, outline: &mut GlyphOutline, font: &StyledFont, steps: f64) {
         if self.italic {
-            outline.slant(if face.tables().cff.is_some() {
+            outline.slant(if font.rules.tables().cff().is_ok() {
                 POSTSCRIPT_SLANT
             } else {
                 TRUETYPE_SLANT
             });
         }
         if self.bold {
-            let em = f64::from(face.units_per_em()) * steps;
+            let em = f64::from(font.rules.units_per_em()) * steps;
             outline.embolden((em.round() / 64.0) as i32);
         }
     }
@@ -128,23 +128,20 @@ fn style_flags<'a>(font: &impl TableProvider<'a>) -> (bool, bool) {
 mod tests {
     use super::super::glyph_outline::{GlyphOutline, Kind, OutlinePoint};
     use super::super::test_font::{build, build_with_cff2};
-    use super::{Face, FaceStyle, SyntheticStyle};
-    use read_fonts::FontRef;
+    use super::{FaceStyle, StyledFont, SyntheticStyle};
+    use read_fonts::TableProvider;
 
     #[test]
     fn cff2_outlines_are_slanted_like_truetype_ones() {
         let slant = |font: &[u8]| {
-            let face = Face::parse(font, 0).expect("font");
+            let font = StyledFont::read(font.to_vec(), 0).expect("font");
+            let tables = font.rules.tables();
             let (x, y, kind) = (0, 1000, Kind::On);
             let mut outline = GlyphOutline {
                 contours: vec![vec![OutlinePoint { x, y, kind }]],
             };
-            SyntheticStyle::missing(&FontRef::new(font).expect("font"), 400, true).apply(
-                &mut outline,
-                &face,
-                1.0,
-            );
-            (outline.contours[0][0].x, face.tables().cff2.is_some())
+            SyntheticStyle::missing(&tables, 400, true).apply(&mut outline, &font, 1.0);
+            (outline.contours[0][0].x, tables.cff2().is_ok())
         };
         assert_eq!(slant(&build(1, &[], &[])), (340, false));
         assert_eq!(slant(&build_with_cff2(&[])), (340, true));

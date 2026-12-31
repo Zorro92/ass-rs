@@ -11,10 +11,12 @@ use crate::pipeline::font_set::FontSet;
 use crate::utils::RenderError;
 use fontdb::ID as FontId;
 use harfrust::{Buffer, Direction, Feature, Script, ShapeOptions, ShaperFont};
-use ttf_parser::GlyphId;
+use read_fonts::types::GlyphId;
 
 use super::faces::LoadedFace;
-use super::font_queries::{own_id, FontQueries};
+use super::font_outline::contours;
+use super::font_queries::FontQueries;
+use super::glyph_outline::OutlinePoint;
 use super::hinted_advance::{is_hinted_by_code, HintedAdvances};
 use super::hinter::{HintedGlyph, Hinters};
 use super::ink::glyph_ink;
@@ -56,7 +58,6 @@ pub(super) struct SizedFace<'a> {
     hinters: Option<&'a Hinters>,
     /// Whether that moves the edges of its glyphs sideways, too.
     is_auto_hinted: bool,
-    pub(super) ttf: ttf_parser::Face<'a>,
     /// The rules of the face.
     pub(super) font: Arc<StyledFont>,
     pub(super) advances: HintedAdvances,
@@ -82,21 +83,19 @@ impl<'a> SizedFace<'a> {
         size: GlyphSize,
         style: ShapeStyle,
     ) -> Result<Self, RenderError> {
-        let ttf = face.ttf()?;
         let font = face.shaping_font(fonts)?;
-        let metrics = FontMetrics::of(&ttf, &font);
-        let advances = HintedAdvances::of(&ttf, &metrics, size);
+        let metrics = FontMetrics::of(&font);
+        let advances = HintedAdvances::of(&font, &metrics, size);
         let height = |units: f32| size.y(advances.height(units as i32));
         Ok(Self {
             id: face.id,
             face,
             hinters: (!size.is_of_font()).then(|| fonts.hinters()),
-            is_auto_hinted: is_hinted_by_code(&ttf) == Some(false),
+            is_auto_hinted: is_hinted_by_code(&font) == Some(false),
             advances,
             size,
             synthetic: SyntheticStyle::missing(&font.rules.tables(), style.weight, style.italic),
             lines: style.lines,
-            ttf,
             font,
             em_size: (size.units().1 * advances.steps()) as f32 * metrics.units_per_em,
             ascent: height(metrics.ascender),
@@ -123,12 +122,12 @@ impl<'a> SizedFace<'a> {
             let start = info.cluster as usize;
             let letter = text.get(start..).and_then(|rest| rest.chars().next());
             let turned = vertical && letter.is_some_and(turns);
-            let id = own_id(info.glyph_id.into()).unwrap_or_default();
+            let id = GlyphId::new(info.glyph_id);
             let (x_offset, y_offset) = (size.x(at.x_offset.into()), -size.y(at.y_offset.into()));
             let (x_advance, y_advance) =
                 (size.x(at.x_advance.into()), -size.y(at.y_advance.into()));
             glyphs.push(ShapedGlyph {
-                glyph_id: id.0.into(),
+                glyph_id: id.to_u32(),
                 x_position: cursor.0 + x_offset,
                 y_position: cursor.1 + y_offset,
                 x_offset,
@@ -154,7 +153,7 @@ impl<'a> SizedFace<'a> {
     /// The glyph `id` in place of `glyph`, with its own advance and ink.
     pub(super) fn measured(&self, id: GlyphId, glyph: &ShapedGlyph) -> ShapedGlyph {
         ShapedGlyph {
-            glyph_id: id.0.into(),
+            glyph_id: id.to_u32(),
             x_advance: self.size.x(self.advance(id, glyph.turned)),
             ink: glyph_ink(self, id, glyph.turned, glyph.synthetic),
             ..glyph.clone()
@@ -165,26 +164,26 @@ impl<'a> SizedFace<'a> {
     /// `turned`, that is how high it is.
     pub(super) fn advance(&self, glyph: GlyphId, turned: bool) -> i64 {
         if turned {
-            let own = vertical_advance(&self.ttf, &self.font, glyph);
+            let own = vertical_advance(&self.font, glyph);
             let scale = self.is_auto_hinted.then(|| self.height_scale(glyph));
             return self.advances.whole_height(own, scale.flatten());
         }
         let hinted = self.is_auto_hinted.then(|| self.hinted(glyph)).flatten();
         hinted
             .and_then(|glyph| glyph.advance)
-            .unwrap_or_else(|| self.advances.whole(self.font.width(&self.ttf, glyph)))
+            .unwrap_or_else(|| self.advances.whole(self.font.width(glyph)))
     }
 
     /// `glyph` after hinting it.
     fn hinted(&self, glyph: GlyphId) -> Option<HintedGlyph> {
         self.hinters?
-            .hinted(self.face, &self.ttf, self.advances, glyph)
+            .hinted(self.face, &self.font, self.advances, glyph)
     }
 
     /// What the auto-hinter scales the height of `glyph` by.
     fn height_scale(&self, glyph: GlyphId) -> Option<i64> {
         self.hinters?
-            .height_scale(self.face, &self.ttf, self.advances, glyph)
+            .height_scale(self.face, &self.font, self.advances, glyph)
     }
 
     /// The pixels that `glyph` lies in at the shaping size: the left, bottom,
@@ -193,11 +192,14 @@ impl<'a> SizedFace<'a> {
         if let Some(hinted) = self.hinted(glyph) {
             return hinted.covered;
         }
-        let Some(bbox) = self.ttf.glyph_bounding_box(glyph) else {
-            return [0; 4];
+        let contours = contours(&self.font, glyph, self.advances.factor()).unwrap_or_default();
+        let edges = |place: fn(&OutlinePoint) -> i32| {
+            let places = || contours.iter().flatten().map(place);
+            let (low, high) = (places().min(), places().max());
+            let edges = (low.unwrap_or(0).into(), high.unwrap_or(0).into());
+            self.advances.covered(edges)
         };
-        let [left, right] = self.advances.covered((bbox.x_min, bbox.x_max));
-        let [bottom, top] = self.advances.covered((bbox.y_min, bbox.y_max));
+        let ([left, right], [bottom, top]) = (edges(|point| point.x), edges(|point| point.y));
         [left, bottom, right, top]
     }
 
@@ -247,7 +249,7 @@ mod tests {
     use crate::pipeline::font_set::FontSet;
     use harfrust::{Direction, Script};
     #[cfg(feature = "hinting")]
-    use ttf_parser::GlyphId;
+    use read_fonts::types::GlyphId;
 
     /// Family and PostScript names, which fontdb needs to load a face.
     const NAMES: &[Name<'_>] = &[(1, 0, 1, b"Legacy"), (1, 0, 6, b"Legacy")];
@@ -397,7 +399,7 @@ mod tests {
         let loaded = LoadedFace::load(&fonts, style).expect("load");
         let size = GlyphSize::from(256.0);
         let face = SizedFace::new(&fonts, &loaded, size, ShapeStyle::default()).expect("size");
-        assert_eq!(face.advance(GlyphId(1), false), 54 * 64);
+        assert_eq!(face.advance(GlyphId::new(1), false), 54 * 64);
     }
 
     /// The letters are 129.5 pixels high, which the auto-hinter makes 130. The
@@ -416,7 +418,7 @@ mod tests {
         let loaded = LoadedFace::load(&fonts, id).expect("load");
         let size = GlyphSize::from(256.0);
         let face = SizedFace::new(&fonts, &loaded, size, ShapeStyle::default()).expect("size");
-        let heights = [1, 8, 9].map(|glyph| face.advance(GlyphId(glyph), true));
+        let heights = [1, 8, 9].map(|glyph| face.advance(GlyphId::new(glyph), true));
         assert_eq!(heights, [257 * 64, 257 * 64, 256 * 64]);
     }
 

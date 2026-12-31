@@ -10,9 +10,9 @@ use core::ops::Range;
 
 use skrifa::font::Blob;
 use skrifa::Tag;
-use ttf_parser::Face;
 
 use super::faces::{FontData, LoadedFace};
+use super::open_font::open_font;
 
 /// What finds the tables of a font.
 pub(super) type FontTables = Arc<dyn Fn(Tag) -> Option<Blob> + Send + Sync>;
@@ -33,24 +33,23 @@ impl AsRef<[u8]> for Table {
     }
 }
 
-/// The tables of `face`, which is parsed as `ttf`, with an em of `units`.
-pub(super) fn with_em(face: &LoadedFace, ttf: &Face<'_>, units: u16) -> Option<FontTables> {
-    let mut head = ttf
-        .raw_face()
-        .table(ttf_parser::Tag::from_bytes(b"head"))?
-        .to_vec();
+/// The tables of `face` with an em of `units`.
+pub(super) fn with_em(face: &LoadedFace, units: u16) -> Option<FontTables> {
+    let (file, index) = face.file();
+    let font = open_font(file.as_ref().as_ref(), index)?;
+    let mut head = font.table_data(Tag::new(b"head"))?.as_bytes().to_vec();
     head.get_mut(UNITS_PER_EM)?
         .copy_from_slice(&units.to_be_bytes());
     let head = Blob::from(head);
-    let records = ttf.raw_face().table_records.into_iter();
+    let records = font.table_directory().table_records().iter();
     let tables: Vec<(Tag, Range<usize>)> = records
         .map(|table| {
-            let start = table.offset as usize;
-            let end = start.saturating_add(table.length as usize);
-            (Tag::from_u32(table.tag.0), start..end)
+            let start = table.offset() as usize;
+            let end = start.saturating_add(table.length() as usize);
+            (table.tag(), start..end)
         })
         .collect();
-    let file = Arc::clone(face.file().0);
+    let file = Arc::clone(file);
     Some(Arc::new(move |tag: Tag| {
         if tag == Tag::new(b"head") {
             return Some(head.clone());
@@ -79,8 +78,7 @@ mod tests {
         fonts.load_font_data(build(3, &[], names));
         let id = fonts.faces().next().expect("face").id;
         let face = LoadedFace::load(&FontSet::new(fonts), id).expect("load");
-        let ttf = face.ttf().expect("parse");
-        let tables = with_em(&face, &ttf, 1007).expect("tables");
+        let tables = with_em(&face, 1007).expect("tables");
         let font = Font::new(tables, 0).expect("font");
         assert_eq!((font.units_per_em(), font.num_glyphs()), (1007, 3));
         let metrics = font.glyph_metrics().scaled_f32(1007.0);

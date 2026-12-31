@@ -15,19 +15,20 @@
 #[cfg(feature = "hinting")]
 use {
     super::resized_font::{with_em, FontTables},
-    super::{shaping_fonts::StyledFont, still_style::still, style_scales::StyleScales},
+    super::{still_style::still, style_scales::StyleScales},
     ahash::AHashMap,
     fontdb::ID as FontId,
     skrifa::{font::Font, DrawMemory, HintOptions, PathSink, ScalerFont},
     std::sync::{Arc, Mutex, PoisonError},
 };
 
-use ttf_parser::{Face, GlyphId};
+use read_fonts::types::GlyphId;
 
 use super::faces::LoadedFace;
 use super::hinted_advance::HintedAdvances;
 #[cfg(feature = "hinting")]
 use super::hinted_advance::{asks_for_whole_em, is_hinted_by_code};
+use super::shaping_fonts::StyledFont;
 
 /// How many units more or less than the font's an em may have. With more, what
 /// the auto-hinter takes for a short or a thick stroke changes too much.
@@ -49,18 +50,17 @@ pub(super) struct HintedGlyph {
 pub(crate) struct Hinters(#[cfg(feature = "hinting")] Mutex<AHashMap<FontId, Option<Hinter>>>);
 
 impl Hinters {
-    /// `glyph` of `face`, which is parsed as `ttf`, after hinting it at the
-    /// shaping size, for which its units are scaled by `scale`. That has to be
+    /// `glyph` of `face`, which is `font`, after hinting it at the shaping size, for which its units are scaled by `scale`. That has to be
     /// the same for a face every time.
     #[cfg(feature = "hinting")]
     pub(super) fn hinted(
         &self,
         face: &LoadedFace,
-        ttf: &Face<'_>,
+        font: &StyledFont,
         scale: HintedAdvances,
         glyph: GlyphId,
     ) -> Option<HintedGlyph> {
-        self.with(face, ttf, scale, |hinter| hinter.hinted(glyph))
+        self.with(face, font, scale, |hinter| hinter.hinted(glyph))
     }
 
     /// Ask the hinter of `face`, made now if there is none yet.
@@ -68,14 +68,14 @@ impl Hinters {
     fn with<T>(
         &self,
         face: &LoadedFace,
-        ttf: &Face<'_>,
+        font: &StyledFont,
         scale: HintedAdvances,
         ask: impl FnOnce(&mut Hinter) -> Option<T>,
     ) -> Option<T> {
         let mut hinters = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let hinter = hinters
             .entry(face.id)
-            .or_insert_with(|| Hinter::new(face, ttf, scale.factor()));
+            .or_insert_with(|| Hinter::new(face, font, scale.factor()));
         ask(hinter.as_mut()?)
     }
 
@@ -85,13 +85,13 @@ impl Hinters {
     pub(super) fn height_scale(
         &self,
         face: &LoadedFace,
-        ttf: &Face<'_>,
+        font: &StyledFont,
         scale: HintedAdvances,
         glyph: GlyphId,
     ) -> Option<i64> {
-        self.with(face, ttf, scale, |hinter| {
+        self.with(face, font, scale, |hinter| {
             let scales = hinter.scales.get_or_insert_with(|| {
-                StyleScales::new(&hinter.tables, ttf.units_per_em(), scale.factor())
+                StyleScales::new(&hinter.tables, font.rules.units_per_em(), scale.factor())
             });
             scales.as_ref()?.of(glyph)
         })
@@ -102,7 +102,7 @@ impl Hinters {
     pub(super) fn hinted(
         &self,
         _: &LoadedFace,
-        _: &Face<'_>,
+        _: &StyledFont,
         _: HintedAdvances,
         _: GlyphId,
     ) -> Option<HintedGlyph> {
@@ -114,7 +114,7 @@ impl Hinters {
     pub(super) fn height_scale(
         &self,
         _: &LoadedFace,
-        _: &Face<'_>,
+        _: &StyledFont,
         _: HintedAdvances,
         _: GlyphId,
     ) -> Option<i64> {
@@ -136,20 +136,20 @@ struct Hinter {
 
 #[cfg(feature = "hinting")]
 impl Hinter {
-    /// The hinter for `face`, which is parsed as `ttf`, when a font unit is
+    /// The hinter for `face`, which is `font`, when a font unit is
     /// `factor` 65536ths of a 64th of a pixel. A font that asks for an em of
     /// whole pixels keeps its own, which is rounded.
-    fn new(face: &LoadedFace, ttf: &Face<'_>, factor: i64) -> Option<Self> {
-        let is_auto_hinted = is_hinted_by_code(ttf) == Some(false);
+    fn new(face: &LoadedFace, font: &StyledFont, factor: i64) -> Option<Self> {
+        let is_auto_hinted = is_hinted_by_code(font) == Some(false);
         let (options, range) = if is_auto_hinted {
             (HintOptions::auto(), EM_RANGE)
-        } else if asks_for_whole_em(ttf) {
+        } else if asks_for_whole_em(font) {
             (HintOptions::interpreter(), 0)
         } else {
             (HintOptions::interpreter(), EM_RANGE)
         };
-        let em = SizedEm::closest(ttf.units_per_em().into(), factor, range);
-        let mut tables = with_em(face, ttf, u16::try_from(em.units).ok()?)?;
+        let em = SizedEm::closest(font.rules.units_per_em().into(), factor, range);
+        let mut tables = with_em(face, u16::try_from(em.units).ok()?)?;
         let (_, index) = face.file();
         let mut font = StyledFont::new(Font::new(Arc::clone(&tables), 0)?, index);
         let still = is_auto_hinted.then(|| still(&font, Arc::clone(&tables)));
@@ -169,7 +169,7 @@ impl Hinter {
     fn hinted(&mut self, glyph: GlyphId) -> Option<HintedGlyph> {
         let font = &self.font;
         *self.glyphs.entry(glyph).or_insert_with(|| {
-            let outline = font.outline(glyph.0.into())?;
+            let outline = font.outline(glyph)?;
             let mut edges = Edges::default();
             let metrics = outline.draw(DrawMemory::Scratch, &mut edges).ok()?;
             Some(HintedGlyph {

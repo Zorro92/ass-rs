@@ -78,12 +78,11 @@ impl FontFuncs for FontQueries<'_> {
 
     fn glyph_h_advance(&self, _: &ShaperFont<'_, '_>, glyph: GlyphId) -> i32 {
         let turned = self.is_turned(glyph, false);
-        let advance = own_id(glyph).map_or(0, |glyph| self.face.advance(glyph, turned));
-        whole_number(advance)
+        whole_number(self.face.advance(glyph, turned))
     }
 
     fn glyph_extents(&self, _: &ShaperFont<'_, '_>, glyph: GlyphId) -> Option<GlyphExtents> {
-        let covered = self.face.covered(own_id(glyph)?);
+        let covered = self.face.covered(glyph);
         let [left, bottom, right, top] = covered.map(whole_number);
         Some(GlyphExtents {
             x_bearing: left,
@@ -121,12 +120,6 @@ fn is_taken_apart(ch: char) -> bool {
             | 0x0FAC
             | 0x0FB9
     )
-}
-
-/// The id of `glyph` in the font.
-pub(super) fn own_id(glyph: GlyphId) -> Option<ttf_parser::GlyphId> {
-    let id = u16::try_from(glyph.to_u32()).ok()?;
-    Some(ttf_parser::GlyphId(id))
 }
 
 /// `length` as HarfBuzz takes it.

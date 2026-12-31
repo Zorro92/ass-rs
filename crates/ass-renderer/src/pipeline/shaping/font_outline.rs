@@ -18,22 +18,21 @@ use super::shaping_fonts::StyledFont;
 /// a step, or `None` when the font has no outline for it.
 pub(super) fn contours(
     font: &StyledFont,
-    glyph: u16,
+    glyph: GlyphId,
     factor: i64,
 ) -> Option<Vec<Vec<OutlinePoint>>> {
-    let id = GlyphId::from(glyph);
-    match font.rules.outline_glyphs().get(id)? {
+    match font.rules.outline_glyphs().get(glyph)? {
         OutlineGlyph::Cff(glyph) => cff_outline::contours(&glyph, font.place.as_ref(), factor),
-        _ => Some(points(&load(font, id, &scale(factor)?)?)),
+        _ => Some(points(&load(font, glyph, &scale(factor)?)?)),
     }
 }
 
 /// How far the next glyph is from the outline of `glyph` of `font` in steps, or
 /// `None` when only the width of the glyph says that. The two ends are rounded
 /// on their own, and styles move them by parts of a font unit.
-pub(super) fn length(font: &StyledFont, glyph: u16, factor: i64) -> Option<i64> {
+pub(super) fn length(font: &StyledFont, glyph: GlyphId, factor: i64) -> Option<i64> {
     font.rules.tables().glyf().ok()?;
-    let loaded = load(font, GlyphId::from(glyph), &scale(factor)?)?;
+    let loaded = load(font, glyph, &scale(factor)?)?;
     Some(loaded.adjusted_advance_width().to_bits().into())
 }
 
@@ -95,7 +94,7 @@ mod tests {
         build_with_boxes, build_with_points, fvar, make_composite, with_tables,
     };
     use super::super::test_variations::{gvar, Move};
-    use super::{contours, length, scale, Kind, OutlinePoint};
+    use super::{contours, length, scale, GlyphId, Kind, OutlinePoint};
 
     fn outline(points: &[(i32, i32, Kind)]) -> Vec<OutlinePoint> {
         let point = |&(x, y, kind): &(i32, i32, Kind)| OutlinePoint { x, y, kind };
@@ -119,7 +118,7 @@ mod tests {
             let kind = if on { Kind::On } else { Kind::Conic };
             (2 * i32::from(x), 2 * i32::from(y), kind)
         });
-        let read = contours(&font, 1, 2 << 16).expect("outline");
+        let read = contours(&font, GlyphId::new(1), 2 << 16).expect("outline");
         assert_eq!(read, [outline(&expected)]);
     }
 
@@ -131,7 +130,7 @@ mod tests {
             let metrics = font.windows(4).position(|bytes| bytes == [0, 100, 0, 10]);
             font[metrics.expect("hmtx") + 3] = bearing;
             let font = StyledFont::read(font, 0).expect("font");
-            let read = contours(&font, 0, 1 << 16).expect("outline");
+            let read = contours(&font, GlyphId::NOTDEF, 1 << 16).expect("outline");
             let places = || read[0].iter().map(|point| point.x);
             (places().min(), places().max())
         };
@@ -154,7 +153,7 @@ mod tests {
         if part {
             make_composite(&mut font, 0);
         }
-        let read = contours(&style(&font, moves), 1, 64 << 16).expect("outline");
+        let read = contours(&style(&font, moves), GlyphId::new(1), 64 << 16).expect("outline");
         read[0].iter().map(|point| point.x).min().expect("points")
     }
 
@@ -194,7 +193,7 @@ mod tests {
             let metrics = font.windows(4).position(|bytes| bytes == [0, 100, 0, 10]);
             font[metrics.expect("hmtx") + 3] = bearing;
             let font = StyledFont::read(font, 0).expect("font");
-            length(&font, 0, 0x8000)
+            length(&font, GlyphId::NOTDEF, 0x8000)
         };
         assert_eq!(length(10), Some(50));
         assert_eq!(length(11), Some(51));
@@ -214,7 +213,7 @@ mod tests {
             let font = build_with_boxes(2, &[], &[], None, &boxes);
             let glyph = u16::from(points == 0);
             let font = style(&font, [&moves, &moves]);
-            let length = length(&font, glyph, 64 << 16).expect("length");
+            let length = length(&font, glyph.into(), 64 << 16).expect("length");
             length as i32 - 64 * 100 * i32::from(glyph + 1)
         };
         assert_eq!(length(4, 1), 19);

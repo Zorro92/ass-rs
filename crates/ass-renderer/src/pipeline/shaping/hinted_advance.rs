@@ -9,9 +9,11 @@
 //! for 64ths of a pixel. Whatever else libass works out from the font is
 //! nothing then: how high it is, where its lines go and what it moves glyphs by.
 
-use ttf_parser::{Face, Tag};
+use read_fonts::tables::head::Flags;
+use read_fonts::TableProvider;
 
 use super::glyph_size::SHAPING_SIZE;
+use super::shaping_fonts::StyledFont;
 use super::{FontMetrics, GlyphSize};
 
 /// The longest `prep` table that does no hinting: it only sets how the
@@ -37,14 +39,14 @@ pub(super) struct HintedAdvances {
 }
 
 impl HintedAdvances {
-    /// The factors for `face`, whose metrics are `metrics`, when its glyphs are
+    /// The factors for `font`, whose metrics are `metrics`, when its glyphs are
     /// drawn at `size`.
-    pub(super) fn of(face: &Face<'_>, metrics: &FontMetrics, size: GlyphSize) -> Self {
+    pub(super) fn of(font: &StyledFont, metrics: &FontMetrics, size: GlyphSize) -> Self {
         if size.is_of_font() {
             return Self::in_font_units();
         }
-        let units_per_em = i64::from(face.units_per_em());
-        let has_whole_em = asks_for_whole_em(face) && is_hinted_by_code(face) == Some(true);
+        let units_per_em = i64::from(font.rules.units_per_em());
+        let has_whole_em = asks_for_whole_em(font) && is_hinted_by_code(font) == Some(true);
         Self::new(units_per_em, unrounded_factor(metrics), has_whole_em)
     }
 
@@ -89,10 +91,9 @@ impl HintedAdvances {
         Self { advance, ..self }.whole(own)
     }
 
-    /// The pixels that a glyph from `low` to `high` units lies in, as 64ths of a
-    /// pixel at the shaping size.
-    pub(super) fn covered(self, (low, high): (i16, i16)) -> [i64; 2] {
-        let [low, high] = [low, high].map(|units| self.exact(units.into()));
+    /// The pixels that a glyph from `low` to `high` lies in. All of these are
+    /// 64ths of a pixel at the shaping size.
+    pub(super) fn covered(self, (low, high): (i64, i64)) -> [i64; 2] {
         if self.advance.is_none() {
             return [low, high];
         }
@@ -138,20 +139,21 @@ fn unrounded_factor(metrics: &FontMetrics) -> i64 {
     divide((SHAPING_SIZE * 64) << 16, metrics.sized_height() as i64)
 }
 
-/// Whether the header of `face` asks for an em of whole pixels. The programs
+/// Whether the header of `font` asks for an em of whole pixels. The programs
 /// that hint a font see to it, if it has any.
-pub(super) fn asks_for_whole_em(face: &Face<'_>) -> bool {
-    let head = face.raw_face().table(Tag::from_bytes(b"head"));
-    head.is_some_and(|head| head.get(17).is_some_and(|flags| flags & 8 != 0))
+pub(super) fn asks_for_whole_em(font: &StyledFont) -> bool {
+    let head = font.rules.tables().head();
+    head.is_ok_and(|head| head.flags().contains(Flags::FORCE_INTEGER_PPEM))
 }
 
-/// Whether `face` has programs that hint it, if it is a TrueType font. One
+/// Whether `font` has programs that hint it, if it is a TrueType font. One
 /// without them is hinted by the auto-hinter.
-pub(super) fn is_hinted_by_code(face: &Face<'_>) -> Option<bool> {
-    let table = |tag| face.raw_face().table(Tag::from_bytes(tag));
-    let size = |tag| table(tag).map_or(0, <[u8]>::len);
-    table(b"glyf")?;
-    Some(size(b"fpgm") > 0 || size(b"prep") > EMPTY_PROGRAM)
+pub(super) fn is_hinted_by_code(font: &StyledFont) -> Option<bool> {
+    let tables = font.rules.tables();
+    tables.glyf().ok()?;
+    let [font_code, size_code] =
+        [tables.fpgm(), tables.prep()].map(|code| code.map_or(0, <[u8]>::len));
+    Some(font_code > 0 || size_code > EMPTY_PROGRAM)
 }
 
 /// `units` times `factor`, rounded to a whole number away from zero.
@@ -210,7 +212,8 @@ mod tests {
     fn glyphs_cover_whole_pixels() {
         let factors = factors(1000, 1000, false);
         assert_eq!(factors.covered((-1, 1)), [-64, 64]);
-        assert_eq!(factors.covered((0, 500)), [0, 128 * 64]);
+        assert_eq!(factors.covered((0, 8192)), [0, 128 * 64]);
+        assert_eq!(HintedAdvances::in_font_units().covered((-1, 1)), [-1, 1]);
     }
 
     #[test]

@@ -169,6 +169,8 @@ impl CommandSink for Drawn {
 
 #[cfg(test)]
 mod tests {
+    use read_fonts::types::GlyphId;
+
     use super::super::font_outline::contours;
     use super::super::glyph_outline::Kind;
     use super::super::shaping_fonts::StyledFont;
@@ -199,7 +201,7 @@ mod tests {
         let tables = [(*b"fvar", fvar), cff2(charstring, region)];
         let font = with_tables(&build_with_cff2(&[]), &tables);
         let font = StyledFont::read(font, 1 << 16).expect("font");
-        let read = contours(&font, 0, 1 << 16).expect("outline");
+        let read = contours(&font, GlyphId::NOTDEF, 1 << 16).expect("outline");
         let point = |contour: Vec<super::OutlinePoint>| {
             let points = contour.iter().map(|point| (point.x, point.y, point.kind));
             points.collect()

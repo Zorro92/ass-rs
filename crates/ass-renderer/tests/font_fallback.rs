@@ -232,15 +232,12 @@ fn glyph_ink(fonts: &FontSet, shaped: &ShapedText, index: usize) -> (f32, f32) {
     fonts
         .database()
         .with_face_data(glyph.font_id, |data, face_index| {
-            let face = ttf_parser::Face::parse(data, face_index).expect("face");
-            let bbox = face
-                .glyph_bounding_box(ttf_parser::GlyphId(glyph.glyph_id as u16))
-                .expect("bbox");
-            let scale = glyph.font_size / f32::from(face.units_per_em());
-            (
-                glyph.x_position + f32::from(bbox.x_min) * scale,
-                glyph.x_position + f32::from(bbox.x_max) * scale,
-            )
+            let font = harfrust::Font::new(data.to_vec(), face_index).expect("font");
+            let metrics = font.glyph_metrics();
+            let ink = metrics.extents(glyph.glyph_id.into()).expect("ink");
+            let scale = glyph.font_size / f32::from(font.units_per_em());
+            let left = glyph.x_position + ink.x_bearing * scale;
+            (left, left + ink.width * scale)
         })
         .expect("face data")
 }
