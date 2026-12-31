@@ -7,6 +7,7 @@ use std::{boxed::Box, vec::Vec};
 
 use crate::backends::coverage::{composite_bitmap, RenderBitmap};
 use crate::backends::{BackendType, RenderBackend};
+use crate::cache::KeptBytes;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline, TextData};
 use crate::renderer::RenderContext;
@@ -163,6 +164,15 @@ impl RenderBackend for SoftwareBackend {
     ) -> Result<Vec<RenderBitmap>, RenderError> {
         self.prepare(context)?;
         self.bitmaps(layers)
+    }
+
+    fn kept_bytes(&self) -> KeptBytes {
+        self.text_masks.kept_bytes() + self.drawing_masks.kept_bytes()
+    }
+
+    fn drop_unused(&mut self) {
+        self.text_masks.drop_unused();
+        self.drawing_masks.drop_unused();
     }
 
     #[cfg(feature = "backend-metrics")]

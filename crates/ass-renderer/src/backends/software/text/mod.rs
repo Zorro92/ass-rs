@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
+use crate::cache::KeptBytes;
 use crate::pipeline::shaping::{shape_text_cached, RunText, ShapeStyle, ShapedText, SungWidth};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::{to_64ths, RenderError};
@@ -43,6 +44,20 @@ pub(super) struct TextMasks {
     glyphs: GlyphMasks,
     runs: RunCache,
     clips: ClipMasks,
+}
+
+impl TextMasks {
+    /// The bytes that the masks take.
+    pub(super) fn kept_bytes(&self) -> KeptBytes {
+        self.glyphs.kept_bytes() + self.runs.kept_bytes() + self.clips.kept_bytes()
+    }
+
+    /// Drop the masks that were not used since the last time.
+    pub(super) fn drop_unused(&mut self) {
+        self.glyphs.drop_unused();
+        self.runs.drop_unused();
+        self.clips.drop_unused();
+    }
 }
 
 impl super::SoftwareBackend {

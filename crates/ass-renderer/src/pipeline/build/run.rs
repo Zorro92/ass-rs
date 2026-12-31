@@ -13,6 +13,7 @@ use super::animated::is_animated;
 use super::text::EventLayout;
 use super::transition::Transition;
 use super::{OwnedStyle, StyleSheet};
+use crate::cache::KeptBytes;
 use crate::collision::PositionedEvent;
 use crate::pipeline::script_res::{header_value, parse_bool, parse_int_header};
 use crate::pipeline::shaping::language_code;
@@ -115,6 +116,14 @@ impl Pipeline for super::SoftwarePipeline {
 
     fn script(&self) -> Option<&Script<'_>> {
         None // We don't store the script reference directly
+    }
+
+    fn kept_bytes(&self) -> KeptBytes {
+        self.cache.drawing_bytes()
+    }
+
+    fn drop_unused(&mut self) {
+        self.cache.drop_unused_drawings();
     }
 
     fn process_events(

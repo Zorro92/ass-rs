@@ -1,5 +1,6 @@
 //! Rendering pipeline for processing events into layers
 
+use crate::cache::KeptBytes;
 use crate::renderer::RenderContext;
 use crate::utils::{DirtyRegion, FrameTime, RenderError};
 #[cfg(feature = "analysis-integration")]
@@ -62,6 +63,14 @@ pub trait Pipeline: Send + Sync {
         time: FrameTime,
         previous_time: FrameTime,
     ) -> Result<Vec<DirtyRegion>, RenderError>;
+
+    /// The memory that is taken by what is kept between frames.
+    fn kept_bytes(&self) -> KeptBytes {
+        KeptBytes::default()
+    }
+
+    /// Drop what is kept between frames but was not used since the last time.
+    fn drop_unused(&mut self) {}
 }
 
 /// Pipeline stage for processing

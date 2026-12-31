@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::cache::KeptBytes;
 use crate::utils::{LimitedCache, RenderError};
 
 use super::shaped_run::ShapedRun;
@@ -40,6 +41,18 @@ impl Default for ShapedTexts {
 }
 
 impl ShapedTexts {
+    /// The bytes that the texts take.
+    pub(crate) fn kept_bytes(&self) -> KeptBytes {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.kept_bytes()
+    }
+
+    /// Drop the texts that were not used since the last time.
+    pub(crate) fn drop_unused(&self) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.drop_unused();
+    }
+
     /// The text shaped for `key` before, or by `shape` now.
     pub(super) fn get_or_shape(
         &self,

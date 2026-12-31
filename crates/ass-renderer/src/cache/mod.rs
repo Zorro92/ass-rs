@@ -4,6 +4,10 @@ use crate::pipeline::drawing::DrawingOutline;
 use crate::pipeline::shaping::ShapedText;
 use crate::utils::LimitedCache;
 
+mod limits;
+
+pub use limits::{CacheLimits, CacheUsage, KeptBytes};
+
 #[cfg(not(feature = "nostd"))]
 use std::collections::HashMap;
 #[cfg(not(feature = "nostd"))]
@@ -15,7 +19,7 @@ use alloc::collections::BTreeMap as HashMap;
 use alloc::{string::String, sync::Arc};
 
 /// The memory that the outlines of drawings may take by default.
-pub(crate) const DRAWING_OUTLINES: usize = 32 << 20;
+const DRAWING_OUTLINES: usize = 32 << 20;
 
 /// Cache key for shaped text
 #[derive(Debug, Clone, Hash, Eq, PartialEq, Ord, PartialOrd)]
@@ -129,6 +133,16 @@ impl RenderCache {
         self.drawing_cache
             .store(key, Arc::new(outline.clone()), size);
         outline
+    }
+
+    /// The bytes that the outlines of drawings take.
+    pub(crate) const fn drawing_bytes(&self) -> KeptBytes {
+        self.drawing_cache.kept_bytes()
+    }
+
+    /// Drop the outlines of drawings that were not used since the last time.
+    pub(crate) fn drop_unused_drawings(&mut self) {
+        self.drawing_cache.drop_unused();
     }
 
     /// Clear all caches

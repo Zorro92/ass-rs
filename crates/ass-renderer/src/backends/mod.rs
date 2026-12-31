@@ -1,5 +1,6 @@
 //! Rendering backend trait and implementations
 
+use crate::cache::KeptBytes;
 use crate::pipeline::{IntermediateLayer, Pipeline};
 use crate::renderer::RenderContext;
 use crate::utils::{DirtyRegion, RenderError};
@@ -103,6 +104,14 @@ pub trait RenderBackend: Send + Sync {
             "bitmap-list output not supported by this backend".into(),
         ))
     }
+
+    /// The memory that is taken by what is kept between frames.
+    fn kept_bytes(&self) -> KeptBytes {
+        KeptBytes::default()
+    }
+
+    /// Drop what is kept between frames but was not used since the last time.
+    fn drop_unused(&mut self) {}
 
     /// Check if backend supports a specific feature
     fn supports_feature(&self, feature: BackendFeature) -> bool {

@@ -14,6 +14,7 @@ use crate::backends::be_blur;
 use crate::backends::blur;
 use crate::backends::coverage::{ops, ops::Positioned};
 use crate::backends::raster::has_mask;
+use crate::cache::KeptBytes;
 use crate::utils::LimitedCache;
 
 use super::composed::composed;
@@ -225,6 +226,16 @@ impl Default for RunCache {
 }
 
 impl RunCache {
+    /// The bytes that the masks take.
+    pub(super) const fn kept_bytes(&self) -> KeptBytes {
+        self.0.kept_bytes()
+    }
+
+    /// Drop the masks that were not used since the last time.
+    pub(super) fn drop_unused(&mut self) {
+        self.0.drop_unused();
+    }
+
     /// The masks for `key`, if any that hold what shows in the `window`.
     pub(super) fn get(&mut self, key: &RunKey, window: &Window) -> Option<Arc<RunMasks>> {
         self.0.get(key).filter(|masks| window.shows(masks.cut))
