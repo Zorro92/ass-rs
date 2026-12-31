@@ -24,9 +24,32 @@ struct Filter {
 struct Sums([i32x4; 2]);
 
 impl Sums {
-    /// Add `a` and `b` times the first and the second of two `weights`.
+    /// Add `a` and `b` times the first and the second of two `weights`, the way
+    /// that takes the fewest instructions.
     #[inline(always)]
     fn add(&mut self, a: i16x8, b: i16x8, weights: i16x8) {
+        if cfg!(target_arch = "aarch64") {
+            self.add_each(a, b, weights);
+        } else {
+            self.add_pairs(a, b, weights);
+        }
+    }
+
+    /// Multiply and add one factor at a time, which is one instruction of ARM.
+    #[inline(always)]
+    fn add_each(&mut self, a: i16x8, b: i16x8, weights: i16x8) {
+        let [first, second, ..] = weights.to_array();
+        for (factors, weight) in [(a, first), (b, second)] {
+            let products = factors.mul_widen(i16x8::splat(weight)).to_array();
+            let [a, b, c, d, e, f, g, h] = products;
+            self.0[0] += i32x4::new([a, b, c, d]);
+            self.0[1] += i32x4::new([e, f, g, h]);
+        }
+    }
+
+    /// Multiply both factors and add the products in one instruction of x86.
+    #[inline(always)]
+    fn add_pairs(&mut self, a: i16x8, b: i16x8, weights: i16x8) {
         let [a0, a1, a2, a3, a4, a5, a6, a7] = a.to_array();
         let [b0, b1, b2, b3, b4, b5, b6, b7] = b.to_array();
         self.0[0] += i16x8::new([a0, b0, a1, b1, a2, b2, a3, b3]).dot(weights);
@@ -69,7 +92,7 @@ impl Filter {
     fn apply<const N: usize>(&self, line: impl Fn(usize) -> i16x8) -> u16x8 {
         let center = line(N);
         let mut sums = Sums([i32x4::splat(0x8000); 2]);
-        sums.add(MIDDLE - center, i16x8::ZERO - center, self.sum);
+        sums.add(MIDDLE - center - center, i16x8::ZERO, self.sum);
         let factors = |n: usize| {
             if n < N {
                 line(N - 1 - n) + line(N + 1 + n) - MIDDLE
@@ -134,5 +157,28 @@ pub(super) fn blur_vert(planes: &mut Planes, weights: &[i16]) {
         6 => vert::<6>(planes, &filter),
         7 => vert::<7>(planes, &filter),
         _ => vert::<8>(planes, &filter),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{i16x8, i32x4, Sums};
+
+    #[test]
+    fn both_ways_to_add_products_are_the_same() {
+        let factors = [i16::MIN, -0x4000, -1, 0, 1, 77, 0x4000, i16::MAX].map(i16x8::splat);
+        let a = i16x8::new([i16::MIN, -0x4000, -300, -1, 0, 1, 12_345, i16::MAX]);
+        for b in factors {
+            for weights in [[0, 0], [1, -1], [9000, -1234], [i16::MAX, 3]] {
+                let [first, second] = weights;
+                let weights = [first, second, first, second, first, second, first, second];
+                let sums = [Sums::add_each, Sums::add_pairs].map(|add| {
+                    let mut sums = Sums([i32x4::splat(0x8000); 2]);
+                    add(&mut sums, a, b, i16x8::new(weights));
+                    sums.0.map(i32x4::to_array)
+                });
+                assert_eq!(sums[0], sums[1], "{b:?} {weights:?}");
+            }
+        }
     }
 }
