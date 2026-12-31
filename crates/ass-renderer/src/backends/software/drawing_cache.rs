@@ -13,6 +13,7 @@ use tiny_skia::{Path, PathSegment, Point, Transform};
 
 use crate::backends::blur::blur_tile;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
+use crate::cache::KeptBytes;
 use crate::pipeline::VectorData;
 use crate::utils::LimitedCache;
 
@@ -73,6 +74,16 @@ impl DrawingKey {
 }
 
 impl DrawingMasks {
+    /// The bytes that the masks take.
+    pub(super) const fn kept_bytes(&self) -> KeptBytes {
+        self.0.kept_bytes()
+    }
+
+    /// Drop the masks that were not used since the last time.
+    pub(super) fn drop_unused(&mut self) {
+        self.0.drop_unused();
+    }
+
     /// The mask of `local` blurred by `blur`, rasterized now on a miss.
     fn mask(&mut self, local: &Path, blur: f32) -> Option<Arc<Positioned>> {
         let key = DrawingKey::new(local, blur);

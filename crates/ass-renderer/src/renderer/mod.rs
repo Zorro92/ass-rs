@@ -1,6 +1,7 @@
 //! Core renderer implementation
 
 use crate::backends::RenderBackend;
+use crate::cache::CacheLimits;
 use crate::pipeline::Pipeline;
 use crate::utils::{FrameTime, RenderError};
 use ass_core::parser::Script;
@@ -10,6 +11,7 @@ use alloc::{boxed::Box, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::boxed::Box;
 
+mod caches;
 mod context;
 mod event_selector;
 mod frame;
@@ -33,6 +35,7 @@ pub struct Renderer {
     event_selector: event_selector::EventSelector,
     frame_cache: frame_cache::FrameCache,
     script_fonts: script_fonts::ScriptFonts,
+    cache_limits: CacheLimits,
 }
 
 impl Renderer {
@@ -52,6 +55,7 @@ impl Renderer {
             event_selector: event_selector::EventSelector::new(),
             frame_cache: frame_cache::FrameCache::default(),
             script_fonts: script_fonts::ScriptFonts::default(),
+            cache_limits: CacheLimits::default(),
         })
     }
 
@@ -69,6 +73,7 @@ impl Renderer {
             event_selector: event_selector::EventSelector::new(),
             frame_cache: frame_cache::FrameCache::default(),
             script_fonts: script_fonts::ScriptFonts::default(),
+            cache_limits: CacheLimits::default(),
         })
     }
 
@@ -121,6 +126,7 @@ impl Renderer {
             ));
         }
 
+        self.trim_caches();
         let context = self.script_context(script);
         let key = self.frame_cache.key(script, &events, &context);
         if let Some(frame) = self.frame_cache.get(key, time) {
@@ -166,6 +172,7 @@ impl Renderer {
             return Ok(Vec::new());
         }
 
+        self.trim_caches();
         let context = self.script_context(script);
         self.pipeline.prepare_script(script, None)?;
         let layers = self.pipeline.process_events(&events, time, &context)?;
@@ -200,6 +207,7 @@ impl Renderer {
             return Ok(previous_frame.with_timestamp(time));
         }
 
+        self.trim_caches();
         let context = self.script_context(script);
         self.pipeline.prepare_script(script, None)?;
         let layers = self.pipeline.process_events(&events, time, &context)?;

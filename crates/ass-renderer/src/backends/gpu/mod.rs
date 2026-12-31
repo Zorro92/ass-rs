@@ -27,6 +27,7 @@ pub use compositor::{Background, Compositor, PresentTarget};
 use crate::backends::coverage::RenderBitmap;
 use crate::backends::software::SoftwareBackend;
 use crate::backends::{BackendFeature, BackendType, RenderBackend};
+use crate::cache::KeptBytes;
 use crate::pipeline::{IntermediateLayer, Pipeline, SoftwarePipeline};
 use crate::renderer::RenderContext;
 use crate::utils::RenderError;
@@ -157,6 +158,14 @@ impl RenderBackend for GpuBackend {
         context: &RenderContext,
     ) -> Result<Vec<RenderBitmap>, RenderError> {
         self.software.render_layers_to_bitmaps(layers, context)
+    }
+
+    fn kept_bytes(&self) -> KeptBytes {
+        self.software.kept_bytes()
+    }
+
+    fn drop_unused(&mut self) {
+        self.software.drop_unused();
     }
 
     fn supports_feature(&self, feature: BackendFeature) -> bool {

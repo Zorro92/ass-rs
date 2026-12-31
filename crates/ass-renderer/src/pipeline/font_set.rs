@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 
 use fontdb::Database as FontDatabase;
 
+use crate::cache::KeptBytes;
+
 use super::platform_fonts::PlatformFonts;
 use super::shaping::{
     added_faces::AddedFaces, face_names::NameIndex, faces::FontFiles, fallback::system_family,
@@ -201,6 +203,26 @@ impl FontSet {
     /// The texts that were shaped with these fonts last.
     pub(crate) fn shaped(&self) -> &ShapedTexts {
         &self.shaped
+    }
+
+    /// The bytes that files, fonts and texts take which are kept for this set
+    /// and those it is made of. They all share the files.
+    pub(crate) fn kept_bytes(&self) -> KeptBytes {
+        let others = match &self.base {
+            Some(base) => base.kept_bytes(),
+            None => self.files.kept_bytes(),
+        };
+        self.shaping_fonts.kept_bytes() + self.shaped.kept_bytes() + others
+    }
+
+    /// Drop those of them that were not used since the last time.
+    pub(crate) fn drop_unused(&self) {
+        self.shaping_fonts.drop_unused();
+        self.shaped.drop_unused();
+        match &self.base {
+            Some(base) => base.drop_unused(),
+            None => self.files.drop_unused(),
+        }
     }
 
     /// The glyphs of `@` fonts that text needed so far.

@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 use ahash::AHashMap;
 
+use crate::cache::KeptBytes;
+
 /// A value and the bytes it takes.
 type Entry<V> = (Arc<V>, usize);
 
@@ -19,6 +21,8 @@ pub(crate) struct LimitedCache<K, V> {
     older: AHashMap<K, Entry<V>>,
     /// The bytes that the newer half takes.
     bytes: usize,
+    /// The bytes that the older half takes.
+    older_bytes: usize,
     /// The bytes that each half may take.
     half: usize,
 }
@@ -30,8 +34,28 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
             newer: AHashMap::new(),
             older: AHashMap::new(),
             bytes: 0,
+            older_bytes: 0,
             half: max_bytes / 2,
         }
+    }
+
+    /// The bytes that the values take.
+    pub(crate) const fn kept_bytes(&self) -> KeptBytes {
+        KeptBytes {
+            all: self.bytes + self.older_bytes,
+            used: self.bytes,
+        }
+    }
+
+    /// Drop the values that were not used since the last time.
+    pub(crate) fn drop_unused(&mut self) {
+        self.older = std::mem::take(&mut self.newer);
+        self.older_bytes = std::mem::take(&mut self.bytes);
+    }
+
+    /// Drop all values.
+    pub(crate) fn clear(&mut self) {
+        *self = Self::new(self.half * 2);
     }
 
     /// The value for `key`, if it is still kept.
@@ -40,6 +64,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
             return Some(Arc::clone(value));
         }
         let (key, (value, size)) = self.older.remove_entry(key)?;
+        self.older_bytes -= size;
         self.store(key, Arc::clone(&value), size);
         Some(value)
     }
@@ -47,8 +72,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
     /// Keep `value`, of `size` bytes, for `key`.
     pub(crate) fn store(&mut self, key: K, value: Arc<V>, size: usize) {
         if self.bytes.saturating_add(size) > self.half {
-            self.older = std::mem::take(&mut self.newer);
-            self.bytes = 0;
+            self.drop_unused();
         }
         self.bytes += size;
         if let Some((_, replaced)) = self.newer.insert(key, (value, size)) {
@@ -59,7 +83,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, LimitedCache};
+    use super::{Arc, KeptBytes, LimitedCache};
 
     /// The keys from 0 to 9 that `cache` still has a mask for.
     fn kept(cache: &LimitedCache<u8, u8>) -> Vec<u8> {
@@ -87,8 +111,25 @@ mod tests {
             cache.store(round % 10, Arc::new(round), usize::from(round % 7) * 8);
             let halves = [&cache.newer, &cache.older];
             let sizes = halves.map(|half| half.values().map(|(_, size)| size).sum::<usize>());
-            assert!(sizes[0] == cache.bytes && sizes.iter().all(|size| *size <= 50));
+            assert_eq!(sizes, [cache.bytes, cache.older_bytes]);
+            assert!(sizes.iter().all(|size| *size <= 50));
+            cache.get(&(round % 3));
         }
+    }
+
+    #[test]
+    fn values_that_were_used_are_not_dropped() {
+        let mut cache = LimitedCache::new(100);
+        for key in 0..3 {
+            cache.store(key, Arc::new(key), 4);
+        }
+        cache.drop_unused();
+        assert!(cache.get(&1).is_some());
+        let (all, used) = (12, 4);
+        assert_eq!(cache.kept_bytes(), KeptBytes { all, used });
+        cache.drop_unused();
+        assert_eq!(kept(&cache), [1]);
+        assert_eq!(cache.kept_bytes(), KeptBytes { all: 4, used: 0 });
     }
 
     #[test]

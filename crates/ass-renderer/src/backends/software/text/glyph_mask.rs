@@ -9,6 +9,7 @@ use std::sync::Arc;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
 use crate::backends::stroker::border_outlines;
 use crate::backends::whole_path::WholePath;
+use crate::cache::KeptBytes;
 use crate::pipeline::outline::SourceOutline;
 use crate::utils::LimitedCache;
 
@@ -46,6 +47,19 @@ impl Default for GlyphMasks {
     }
 }
 
+impl GlyphMasks {
+    /// The bytes that the masks and the borders take.
+    pub(super) fn kept_bytes(&self) -> KeptBytes {
+        self.masks.kept_bytes() + self.borders.kept_bytes()
+    }
+
+    /// Drop the masks and borders that were not used since the last time.
+    pub(super) fn drop_unused(&mut self) {
+        self.masks.drop_unused();
+        self.borders.drop_unused();
+    }
+}
+
 /// The outlines that a mask covers the inside of.
 #[derive(Clone)]
 pub(super) enum Outlines {
@@ -63,9 +77,8 @@ impl Outlines {
         let key = (outline.id(), steps);
         let sides = kept.borders.get(&key).unwrap_or_else(|| {
             let sides = Arc::new(border_outlines(outline.whole(), steps.0, steps.1));
-            let points = sides.iter().flatten().map(|side| side.points().len());
-            let points = points.sum::<usize>();
-            let size = size_of_val(&key) + size_of_val(&*sides) + points * POINT_BYTES;
+            let points = sides.iter().flatten().map(WholePath::size);
+            let size = size_of_val(&key) + size_of_val(&*sides) + points.sum::<usize>();
             kept.borders.store(key, Arc::clone(&sides), size);
             sides
         });
@@ -85,9 +98,6 @@ impl Outlines {
         Extent::of(self.paths())
     }
 }
-
-/// The bytes that a point of a path takes at most, with its verb.
-const POINT_BYTES: usize = 9;
 
 /// Everything a mask depends on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

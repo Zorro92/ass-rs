@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::charmap::glyph_index;
 use super::instances::parse_face;
 use super::shaping_fonts::StyledFont;
+use crate::cache::KeptBytes;
 use crate::pipeline::font_set::FontSet;
 use crate::utils::{LimitedCache, RenderError};
 use fontdb::ID as FontId;
@@ -80,6 +81,18 @@ impl Default for FontFiles {
 }
 
 impl FontFiles {
+    /// The bytes that the files take.
+    pub(crate) fn kept_bytes(&self) -> KeptBytes {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.kept_bytes()
+    }
+
+    /// Drop the files that were not used since the last time.
+    pub(crate) fn drop_unused(&self) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.drop_unused();
+    }
+
     fn read(&self, path: PathBuf) -> Result<Arc<Vec<u8>>, RenderError> {
         let mut files = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(data) = files.get(&path) {

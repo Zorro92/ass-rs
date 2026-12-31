@@ -64,7 +64,7 @@ impl SoftwarePipeline {
             fonts: FontSet::system(),
             glyph_renderer: GlyphRenderer::new(),
             stacking: Stacking::default(),
-            cache: crate::cache::RenderCache::with_limits(5000, 2000),
+            cache: crate::cache::RenderCache::new(),
             styles: StyleSheet::default(),
             play_res_x: 1920, // Default resolution
             play_res_y: 1080, // Default resolution
@@ -82,7 +82,7 @@ impl SoftwarePipeline {
             fonts: FontSet::system(),
             glyph_renderer: GlyphRenderer::new(),
             stacking: Stacking::default(),
-            cache: crate::cache::RenderCache::with_limits(5000, 2000),
+            cache: crate::cache::RenderCache::new(),
             styles: StyleSheet::default(),
             play_res_x: width.max(1.0) as u32, // Use provided dimensions as default
             play_res_y: height.max(1.0) as u32, // Use provided dimensions as default

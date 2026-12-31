@@ -38,6 +38,11 @@ impl ScriptFonts {
         }
     }
 
+    /// The fonts to draw the last script with, if it has some of its own.
+    pub(super) fn last(&self) -> Option<&FontSet> {
+        self.last.as_ref().map(|(_, fonts)| fonts)
+    }
+
     /// A key of the script's fonts and `fonts`, or `None` for a script
     /// without fonts.
     fn key(&self, script: &Script, fonts: &FontSet) -> Option<u64> {
