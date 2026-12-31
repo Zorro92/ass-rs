@@ -2,7 +2,7 @@
 //! engine): the expected sizes, offsets and FNV-1a hashes below come from
 //! running libass's `ass_blur.c` and `c/c_blur.c` on the same images.
 
-use super::{can_blur, gaussian_blur, gaussian_blur_in_place, Blurred};
+use super::{can_blur, gaussian_blur, gaussian_blur_in_place, BlurMemory, Blurred};
 
 /// The test images: xorshift32 noise with about a third of the pixels empty.
 fn image(width: usize, height: usize, mut seed: u32) -> Vec<u8> {
@@ -128,6 +128,42 @@ fn in_place_blur_keeps_the_source_window() {
         assert_eq!(mask[y * 21..(y + 1) * 21], full.data[start..start + 21]);
     }
     assert_eq!(mask[10 * 21 + 10], 40);
+}
+
+#[test]
+fn memory_that_was_used_before_changes_no_blur() {
+    let mut memory = BlurMemory::default();
+    for (width, height, r2x, r2y) in [
+        (70, 50, 40.0, 40.0),
+        (3, 2, 1.0, 1.0),
+        (31, 60, 0.3, 300.0),
+        (9, 1, 5.5, 2.0),
+        (90, 7, 20.0, 0.0),
+        (1, 1, 11.0, 11.0),
+    ] {
+        let source = image(width, height, 0x2545_f491);
+        let blurred = memory.blur(&source, (width, height), r2x, r2y);
+        let expected = gaussian_blur(&source, width, height, r2x, r2y);
+        assert!(blurred == expected, "{width}x{height} r2 {r2x}/{r2y}");
+    }
+}
+
+#[test]
+fn memory_is_given_back_once_nothing_is_blurred() {
+    let mut memory = BlurMemory::default();
+    let mut kept_after_blurs = |blurs: usize| {
+        for _ in 0..blurs {
+            let _ = memory.blur(&[255; 400], (20, 20), 4.0, 4.0);
+        }
+        let kept = memory.kept_bytes();
+        memory.drop_unused();
+        (kept.all, kept.used)
+    };
+    let (first, _) = kept_after_blurs(1);
+    let (all, used) = kept_after_blurs(3);
+    assert!(first > 2 * 2 * 400 && all >= first && used == all);
+    assert_eq!(kept_after_blurs(0), (all, 0));
+    assert_eq!(kept_after_blurs(0), (0, 0));
 }
 
 /// This blur makes a picture 8 pixels wider and higher, and rows end at a

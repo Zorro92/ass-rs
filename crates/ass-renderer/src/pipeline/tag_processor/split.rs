@@ -1,32 +1,21 @@
 //! Splitting an override block into its tags, as libass's `ass_parse_tags`
-//! does. A tag is a backslash, a name from [`NAMES`] and its arguments: those
-//! in parentheses, then the value right after the name.
+//! does. A tag is a backslash, a [`TagName`] and its arguments: those in
+//! parentheses, then the value right after the name.
 
 #[cfg(feature = "nostd")]
 use alloc::vec::Vec;
 
 use smallvec::SmallVec;
 
+use super::tag_name::TagName;
+
 /// What libass skips around names and arguments.
 const BLANKS: [char; 2] = [' ', '\t'];
-
-/// The names of the tags in the order libass tries them. A tag is called what
-/// its text starts with, whatever follows: `\fsize` is `\fs` with the value
-/// `ize`.
-const NAMES: [&str; 54] = [
-    "xbord", "ybord", "xshad", "yshad", "fax", "fay", "iclip", "blur", "fscx", "fscy", "fsc",
-    "fsp", "fs", "bord", "move", "frx", "fry", "frz", "fr", "fn", "alpha", "an", "a", "pos",
-    "fade", "fad", "org", "t", "clip", "c", "1c", "2c", "3c", "4c", "1a", "2a", "3a", "4a", "r",
-    "be", "b", "i", "kt", "kf", "K", "ko", "k", "shad", "s", "u", "pbo", "p", "q", "fe",
-];
-
-/// The tags that take no value outside of parentheses.
-const ONLY_IN_PARENTHESES: [&str; 8] = ["iclip", "move", "pos", "fade", "fad", "org", "t", "clip"];
 
 /// One tag of an override block.
 #[derive(Debug, PartialEq)]
 pub(super) struct Tag<'a> {
-    pub(super) name: &'static str,
+    pub(super) name: TagName,
     /// The arguments that are not empty.
     pub(super) args: SmallVec<[&'a str; 8]>,
     /// Whether the last argument in parentheses holds tags, as in a `\t`.
@@ -34,6 +23,14 @@ pub(super) struct Tag<'a> {
 }
 
 impl<'a> Tag<'a> {
+    fn new(name: TagName) -> Self {
+        Self {
+            name,
+            args: SmallVec::new(),
+            holds_tags: false,
+        }
+    }
+
     /// The value of a tag that takes one.
     pub(super) fn value(&self) -> Option<&'a str> {
         self.args.first().copied()
@@ -77,21 +74,21 @@ pub(super) fn split_tags(block: &str) -> impl Iterator<Item = Tag<'_>> {
         let after = after.trim_start_matches(BLANKS);
         let (text, after) = after.split_at(after.find(['(', '\\']).unwrap_or(after.len()));
         rest = after;
-        let name = NAMES.iter().copied().find(|name| text.starts_with(name));
-        let mut tag = Tag {
-            name: name.unwrap_or_default(),
-            args: SmallVec::new(),
-            holds_tags: false,
+        let inside = rest.strip_prefix('(').filter(|_| !text.is_empty());
+        let Some((name, value)) = TagName::split(text) else {
+            if let Some(inside) = inside {
+                rest = Tag::new(TagName::T).read_args(inside);
+            }
+            continue;
         };
-        if let Some(inside) = rest.strip_prefix('(').filter(|_| !text.is_empty()) {
+        let mut tag = Tag::new(name);
+        if let Some(inside) = inside {
             rest = tag.read_args(inside);
         }
-        if let Some(name) = name {
-            if !ONLY_IN_PARENTHESES.contains(&name) {
-                tag.push(&text[name.len()..]);
-            }
-            return Some(tag);
+        if !name.needs_parentheses() {
+            tag.push(value);
         }
+        return Some(tag);
     })
 }
 
@@ -101,7 +98,7 @@ mod tests {
 
     fn split(block: &str) -> Vec<(&'static str, Vec<&str>, bool)> {
         split_tags(block)
-            .map(|tag| (tag.name, tag.args.to_vec(), tag.holds_tags))
+            .map(|tag| (tag.name.as_str(), tag.args.to_vec(), tag.holds_tags))
             .collect()
     }
 

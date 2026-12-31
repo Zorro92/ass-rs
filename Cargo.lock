@@ -212,7 +212,6 @@ dependencies = [
  "pollster",
  "pretty_assertions",
  "proptest",
- "rayon",
  "read-fonts",
  "serde",
  "serde_json",

@@ -1,9 +1,9 @@
 //! `Pipeline` trait implementation and per-event processing for the software pipeline.
 
 #[cfg(feature = "nostd")]
-use alloc::vec::Vec;
+use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::vec::Vec;
+use std::{sync::Arc, vec::Vec};
 
 #[cfg(feature = "analysis-integration")]
 use ass_core::analysis::ScriptAnalysis;
@@ -21,7 +21,7 @@ use crate::pipeline::tag_processor::TagContext;
 use crate::pipeline::text_segmenter::{segment_text_with_tags, TextSegment};
 use crate::pipeline::{IntermediateLayer, Pipeline};
 use crate::renderer::RenderContext;
-use crate::utils::{DirtyRegion, EventTimes, FrameTime, RenderError};
+use crate::utils::{DirtyRegion, EventTimes, FrameTime, Moment, RenderError};
 
 impl super::SoftwarePipeline {
     fn process_event(
@@ -30,30 +30,29 @@ impl super::SoftwarePipeline {
         time: FrameTime,
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {
-        let transition = self.event_transition(event, time, context);
+        let moment = EventTimes::of(event).at(time);
+        let transition = self.event_transition(event, moment, context);
         let banner = matches!(transition, Some(Transition::Banner { .. }));
 
-        // Clone the style to avoid borrow issues
-        let style = self.styles.of_event(event).clone();
-        let segments = self.read_segments(event, &style, time, banner);
+        let style = Arc::clone(self.styles.of_event(event));
+        let segments = self.read_segments(event, &style, moment, banner);
 
         // Process text segments with proper style inheritance
-        self.process_text_segments(segments, event, &style, time, context)
+        self.process_text_segments(segments, event, &style, moment, transition, context)
     }
 
     /// The text of `event`, drawn in `style`, with its tags as they are at
-    /// `time`. A null character ends it.
+    /// a `moment`. A null character ends it.
     fn read_segments(
         &self,
         event: &Event,
         style: &OwnedStyle,
-        time: FrameTime,
+        moment: Moment,
         banner: bool,
     ) -> Vec<TextSegment> {
-        let times = EventTimes::of(event);
         let context = TagContext {
-            now_ms: times.elapsed_ms(time),
-            duration_ms: times.duration_ms(),
+            now_ms: moment.elapsed_ms,
+            duration_ms: moment.duration_ms,
             wrap_style: self.wrap_style,
             play_res: (self.play_res_x.into(), self.play_res_y.into()),
             style: self.resolve_text_defaults(style).style_values(),
@@ -86,6 +85,10 @@ impl Pipeline for super::SoftwarePipeline {
         #[cfg(feature = "analysis-integration")] analysis: Option<&ScriptAnalysis>,
         #[cfg(not(feature = "analysis-integration"))] _analysis: Option<()>,
     ) -> Result<(), RenderError> {
+        if self.prepared == Some(script.revision()) {
+            return Ok(());
+        }
+        self.prepared = Some(script.revision());
         self.stacking.set_script(script);
         self.styles = StyleSheet::of_script(script);
 

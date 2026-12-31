@@ -10,6 +10,7 @@ use std::string::ToString;
 use super::karaoke::KaraokeData;
 use super::split::{split_tags, Tag};
 use super::step::Step;
+use super::tag_name::TagName;
 use super::timing::TransformTiming;
 use super::{Boldness, ProcessedTags, StyleValues, TagContext};
 use crate::pipeline::edge_blur;
@@ -45,7 +46,7 @@ impl<'c> TagReader<'c> {
     /// another one changes the progress of the tags after it as well.
     fn read(&mut self, tags: &str, mut progress: f64, nested: bool) {
         for tag in split_tags(tags) {
-            if tag.name == "t" {
+            if tag.name == TagName::T {
                 let inner = self.read_transform(&tag);
                 progress = if nested { inner } else { progress };
             } else {
@@ -76,57 +77,66 @@ impl<'c> TagReader<'c> {
         let tags = &mut self.tags;
         let (font, format) = (&mut tags.font, &mut tags.formatting);
         match tag.name {
-            "fs" => step.font_size(&mut font.size, style.font_size),
-            "fscx" => step.scale(&mut font.scale_x, style.scale.0),
-            "fscy" => step.scale(&mut font.scale_y, style.scale.1),
-            "fsc" => (font.scale_x, font.scale_y) = (None, None),
-            "fsp" => step.number(&mut font.spacing, style.spacing),
-            "fn" => {
+            TagName::Fs => step.font_size(&mut font.size, style.font_size),
+            TagName::Fscx => step.scale(&mut font.scale_x, style.scale.0),
+            TagName::Fscy => step.scale(&mut font.scale_y, style.scale.1),
+            TagName::Fsc => (font.scale_x, font.scale_y) = (None, None),
+            TagName::Fsp => step.number(&mut font.spacing, style.spacing),
+            TagName::Fn => {
                 let name = value.filter(|&name| name != "0").map(str::trim_start);
                 font.name = name.map(ToString::to_string);
             }
-            "frx" => step.number(&mut font.rotation_x, 0.0),
-            "fry" => step.number(&mut font.rotation_y, 0.0),
-            "frz" | "fr" => step.number(&mut font.rotation_z, style.angle),
-            "fax" => step.number(&mut tags.shear_x, 0.0),
-            "fay" => step.number(&mut tags.shear_y, 0.0),
-            "b" => format.bold = value.and_then(Boldness::of_tag),
-            "i" => step.flag(&mut format.italic),
-            "u" => step.flag(&mut format.underline),
-            "s" => step.flag(&mut format.strikeout),
-            "bord" => {
+            TagName::Frx => step.number(&mut font.rotation_x, 0.0),
+            TagName::Fry => step.number(&mut font.rotation_y, 0.0),
+            TagName::Frz | TagName::Fr => step.number(&mut font.rotation_z, style.angle),
+            TagName::Fax => step.number(&mut tags.shear_x, 0.0),
+            TagName::Fay => step.number(&mut tags.shear_y, 0.0),
+            TagName::B => format.bold = value.and_then(Boldness::of_tag),
+            TagName::I => step.flag(&mut format.italic),
+            TagName::U => step.flag(&mut format.underline),
+            TagName::S => step.flag(&mut format.strikeout),
+            TagName::Bord => {
                 step.length(&mut format.border_x, style.border);
                 step.length(&mut format.border_y, style.border);
             }
-            "xbord" => step.length(&mut format.border_x, style.border),
-            "ybord" => step.length(&mut format.border_y, style.border),
-            "shad" => {
+            TagName::Xbord => step.length(&mut format.border_x, style.border),
+            TagName::Ybord => step.length(&mut format.border_y, style.border),
+            TagName::Shad => {
                 step.length(&mut format.shadow_x, style.shadow);
                 step.length(&mut format.shadow_y, style.shadow);
             }
-            "xshad" => step.number(&mut format.shadow_x, style.shadow),
-            "yshad" => step.number(&mut format.shadow_y, style.shadow),
-            "blur" => {
+            TagName::Xshad => step.number(&mut format.shadow_x, style.shadow),
+            TagName::Yshad => step.number(&mut format.shadow_y, style.shadow),
+            TagName::Blur => {
                 step.length(&mut format.blur, 0.0);
                 format.blur = format.blur.map(|blur| blur.min(MAX_BLUR));
             }
-            "be" => {
+            TagName::Be => {
                 let from = format.blur_edges.unwrap_or(0.0);
                 format.blur_edges = value.map(|value| {
                     let passes = step.between(from, c_atof(value));
                     edge_blur::passes(passes).into()
                 });
             }
-            "c" | "1c" | "2c" | "3c" | "4c" | "alpha" | "1a" | "2a" | "3a" | "4a" => {
+            TagName::C
+            | TagName::Color1
+            | TagName::Color2
+            | TagName::Color3
+            | TagName::Color4
+            | TagName::Alpha
+            | TagName::Alpha1
+            | TagName::Alpha2
+            | TagName::Alpha3
+            | TagName::Alpha4 => {
                 tags.colors.apply(tag.name, step, &style.colors);
             }
-            "p" => tags.drawing_mode = Some(drawing_level(value)),
-            "pbo" => tags.baseline_offset = Some(value.map_or(0.0, c_atof).trunc()),
-            "k" | "kf" | "K" | "ko" | "kt" => tags
+            TagName::P => tags.drawing_mode = Some(drawing_level(value)),
+            TagName::Pbo => tags.baseline_offset = Some(value.map_or(0.0, c_atof).trunc()),
+            TagName::K | TagName::Kf | TagName::UpperK | TagName::Ko | TagName::Kt => tags
                 .karaoke
                 .get_or_insert_with(KaraokeData::default)
                 .apply(tag.name, value),
-            "r" => {
+            TagName::R => {
                 let name = value.unwrap_or_default();
                 tags.reset_overrides(name);
                 self.style = (self.context.named_style)(name).unwrap_or(self.context.style);

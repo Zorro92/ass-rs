@@ -9,6 +9,7 @@ use alloc::{boxed::Box, vec::Vec};
 use crate::parser::ast::Section;
 use crate::parser::errors::ParseError;
 
+use super::revision::Revision;
 use super::types::{Change, LineContent};
 use super::Script;
 
@@ -37,6 +38,7 @@ impl<'a> Script<'a> {
         new_line: &'a str,
         line_number: u32,
     ) -> core::result::Result<LineContent<'a>, ParseError> {
+        self.revision = Revision::new();
         // Find which section contains this offset
         let section_index = self
             .sections
@@ -115,11 +117,13 @@ impl<'a> Script<'a> {
 
     /// Update format for styles section
     pub fn set_styles_format(&mut self, format: Vec<&'a str>) {
+        self.revision = Revision::new();
         self.styles_format = Some(format);
     }
 
     /// Update format for events section
     pub fn set_events_format(&mut self, format: Vec<&'a str>) {
+        self.revision = Revision::new();
         self.events_format = Some(format);
     }
 }

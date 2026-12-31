@@ -1,87 +1,86 @@
-//! Owned style storage plus ASS colour/alpha parsing for the software pipeline.
+//! The styles of a script, read once for all of its events.
 
 #[cfg(feature = "nostd")]
-use alloc::{
-    format,
-    string::{String, ToString},
-};
-#[cfg(not(feature = "nostd"))]
-use std::{
-    format,
-    string::{String, ToString},
-};
+use alloc::string::{String, ToString};
 
 use ass_core::parser::Style;
 use ass_core::Spans;
 
+use super::style_numbers::{colour, flag, not_below_zero, numpad_alignment};
 use crate::layout::convert_ssa_alignment;
 use crate::pipeline::script_res::parse_int_header;
 use crate::pipeline::tag_processor::Boldness;
+use crate::utils::c_atof;
 
-/// Owned style for storing in pipeline
-#[derive(Clone)]
+/// A style with the numbers in its fields as libass reads them
+/// (`process_style`). Colours are RGBA.
 pub(super) struct OwnedStyle {
     pub(super) name: String,
     pub(super) fontname: String,
-    pub(super) fontsize: String,
-    pub(super) primary_colour: String,
-    pub(super) secondary_colour: String,
-    pub(super) outline_colour: String,
-    pub(super) back_colour: String,
+    /// The font size, which is drawn as large below zero as above. At a size of
+    /// zero the font says how large its text is.
+    pub(super) font_size: f64,
+    pub(super) primary_colour: [u8; 4],
+    pub(super) secondary_colour: [u8; 4],
+    pub(super) outline_colour: [u8; 4],
+    pub(super) back_colour: [u8; 4],
     pub(super) bold: Boldness,
-    pub(super) italic: String,
-    pub(super) underline: String,
-    pub(super) strikeout: String,
-    pub(super) scale_x: String,
-    pub(super) scale_y: String,
-    pub(super) spacing: String,
-    pub(super) angle: String,
-    pub(super) border_style: String,
-    pub(super) outline: String,
-    pub(super) shadow: String,
-    pub(super) alignment: String,
-    pub(super) margin_l: String,
-    pub(super) margin_r: String,
-    pub(super) margin_v: String,
-    pub(super) encoding: String,
+    pub(super) italic: bool,
+    pub(super) underline: bool,
+    pub(super) strikeout: bool,
+    /// `ScaleX` and `ScaleY`, 1 for 100 percent.
+    pub(super) scale: (f64, f64),
+    pub(super) letter_spacing: f64,
+    /// The style's Angle in degrees.
+    pub(super) rotation: f64,
+    /// 3 for opaque boxes, 4 for a box behind the event, else an outline.
+    pub(super) border_style: i32,
+    pub(super) border_width: f64,
+    pub(super) shadow_offset: f64,
+    /// The place on the numpad, see [`numpad_alignment`].
+    pub(super) alignment: u8,
+    pub(super) margin_l: i32,
+    pub(super) margin_r: i32,
+    pub(super) margin_v: i32,
+    /// The character set the style is for, of which only -1 has a meaning.
+    pub(super) encoding: i32,
 }
 
 impl OwnedStyle {
-    /// Copy a `style` of the script `source`, applying libass's rules for SSA
+    /// Read a `style` of the script `source`, applying libass's rules for SSA
     /// styles when `ssa`. A style that has no field for its scale, not even an
     /// empty one, is drawn at 100 percent.
     pub(super) fn from_style(style: &Style, source: Spans, ssa: bool) -> Self {
         let scale = |field: &str| {
             let is_missing = field.is_empty() && !source.validate_span(field);
-            if is_missing { "100" } else { field }.to_string()
+            not_below_zero(if is_missing { "100" } else { field }) / 100.0
         };
         let mut owned = Self {
             name: style.name.to_string(),
             fontname: style.fontname.to_string(),
-            fontsize: style.fontsize.to_string(),
-            primary_colour: style.primary_colour.to_string(),
-            secondary_colour: style.secondary_colour.to_string(),
-            outline_colour: style.outline_colour.to_string(),
-            back_colour: style.back_colour.to_string(),
-            bold: Boldness::of_style(style_flag(style.bold)),
-            italic: style.italic.to_string(),
-            underline: style.underline.to_string(),
-            strikeout: style.strikeout.to_string(),
-            scale_x: scale(style.scale_x),
-            scale_y: scale(style.scale_y),
-            spacing: style.spacing.to_string(),
-            angle: style.angle.to_string(),
-            border_style: style.border_style.to_string(),
-            outline: style.outline.to_string(),
-            shadow: style.shadow.to_string(),
-            alignment: style.alignment.to_string(),
-            margin_l: style.margin_l.to_string(),
-            margin_r: style.margin_r.to_string(),
-            margin_v: style.margin_v.to_string(),
-            encoding: style.encoding.to_string(),
+            font_size: c_atof(style.fontsize),
+            primary_colour: colour(style.primary_colour),
+            secondary_colour: colour(style.secondary_colour),
+            outline_colour: colour(style.outline_colour),
+            back_colour: colour(style.back_colour),
+            bold: Boldness::of_style(flag(style.bold)),
+            italic: flag(style.italic),
+            underline: flag(style.underline),
+            strikeout: flag(style.strikeout),
+            scale: (scale(style.scale_x), scale(style.scale_y)),
+            letter_spacing: not_below_zero(style.spacing),
+            rotation: c_atof(style.angle),
+            border_style: parse_int_header(style.border_style.trim()),
+            border_width: not_below_zero(style.outline),
+            shadow_offset: not_below_zero(style.shadow),
+            alignment: numpad_alignment(parse_int_header(style.alignment.trim())),
+            margin_l: parse_int_header(style.margin_l),
+            margin_r: parse_int_header(style.margin_r),
+            margin_v: parse_int_header(style.margin_v),
+            encoding: parse_int_header(style.encoding.trim()),
         };
         if ssa {
-            owned.apply_ssa_rules(style.alpha_level);
+            owned.apply_ssa_rules(style);
         }
         owned
     }
@@ -91,86 +90,51 @@ impl OwnedStyle {
         Self {
             name: "Default".into(),
             fontname: "Arial".into(),
-            fontsize: "18".into(),
-            primary_colour: "&H00FFFFFF".into(),
-            secondary_colour: "&H00FFFF00".into(),
-            outline_colour: "&H00000000".into(),
-            back_colour: "&H80000000".into(),
+            font_size: 18.0,
+            primary_colour: [255; 4],
+            secondary_colour: [0, 255, 255, 255],
+            outline_colour: [0, 0, 0, 255],
+            back_colour: [0, 0, 0, 127],
             bold: Boldness::BUILT_IN,
-            italic: "0".into(),
-            underline: "0".into(),
-            strikeout: "0".into(),
-            scale_x: "100".into(),
-            scale_y: "100".into(),
-            spacing: "0".into(),
-            angle: "0".into(),
-            border_style: "1".into(),
-            outline: "2".into(),
-            shadow: "3".into(),
-            alignment: "2".into(),
-            margin_l: "20".into(),
-            margin_r: "20".into(),
-            margin_v: "20".into(),
-            encoding: "0".into(),
+            italic: false,
+            underline: false,
+            strikeout: false,
+            scale: (1.0, 1.0),
+            letter_spacing: 0.0,
+            rotation: 0.0,
+            border_style: 1,
+            border_width: 2.0,
+            shadow_offset: 3.0,
+            alignment: 2,
+            margin_l: 20,
+            margin_r: 20,
+            margin_v: 20,
+            encoding: 0,
         }
     }
 
-    /// libass's reading of an SSA style: the border takes the back colour,
+    /// libass's reading of an SSA `style`: the border takes the back colour,
     /// `AlphaLevel` (clamped to 0-255) is the alpha of the primary, secondary
     /// and border colours and the back colour's alpha is 0x80, and
     /// `Alignment` is an SSA number, with 8 read as 3 and 4 as 11.
-    fn apply_ssa_rules(&mut self, alpha_level: Option<&str>) {
-        let front = alpha_level.map_or(0, parse_int_header).clamp(0, 255);
+    fn apply_ssa_rules(&mut self, style: &Style) {
+        let front = style.alpha_level.map_or(0, parse_int_header).clamp(0, 255);
         let front = u8::try_from(front).unwrap_or(u8::MAX);
-        self.outline_colour.clone_from(&self.back_colour);
+        self.outline_colour = self.back_colour;
         for colour in [
             &mut self.primary_colour,
             &mut self.secondary_colour,
             &mut self.outline_colour,
         ] {
-            *colour = with_ass_alpha(colour, front);
+            colour[3] = 255 - front;
         }
-        self.back_colour = with_ass_alpha(&self.back_colour, 0x80);
-        let alignment = match parse_int_header(self.alignment.trim()) {
+        self.back_colour[3] = 255 - 0x80;
+        let alignment = match parse_int_header(style.alignment.trim()) {
             8 => 3,
             4 => 11,
             other => other & 15,
         };
-        self.alignment =
-            convert_ssa_alignment(u8::try_from(alignment).unwrap_or_default()).to_string();
-    }
-}
-
-/// A style's Bold, Italic, Underline or StrikeOut field as libass reads it:
-/// an integer header value that is on when non-zero (`-1` and `1` alike).
-pub(super) fn style_flag(value: &str) -> bool {
-    parse_int_header(value.trim()) != 0
-}
-
-/// `colour` (`&H[AA]BBGGRR`) with its ASS alpha (0 opaque) set to `alpha`.
-fn with_ass_alpha(colour: &str, alpha: u8) -> String {
-    let [r, g, b, _] = super::SoftwarePipeline::parse_ass_color(colour);
-    format!("&H{alpha:02X}{b:02X}{g:02X}{r:02X}")
-}
-
-impl super::SoftwarePipeline {
-    /// The colour of a style's field as RGBA. The field is a number (see
-    /// [`parse_int_header`]) with red in its lowest byte, then green, blue and
-    /// how transparent the colour is.
-    pub(super) fn parse_ass_color(color: &str) -> [u8; 4] {
-        let [red, green, blue, alpha] = parse_int_header(color.trim()).to_le_bytes();
-        [red, green, blue, 255 - alpha]
-    }
-
-    /// Parse alpha from ASS format
-    #[allow(dead_code)] // Utility for parsing ASS alpha values
-    fn parse_ass_alpha(alpha: &str) -> u8 {
-        if let Some(hex) = alpha.strip_prefix("&H") {
-            if let Ok(value) = u8::from_str_radix(hex, 16) {
-                // ASS alpha is inverted (00 = opaque, FF = transparent)
-                return 255 - value;
-            }
-        }
-        255 // Default opaque
+        let alignment = convert_ssa_alignment(u8::try_from(alignment).unwrap_or_default());
+        self.alignment = numpad_alignment(alignment.into());
     }
 }

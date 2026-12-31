@@ -84,39 +84,6 @@ pub(crate) fn covers((tile, x, y): &Positioned, area: PixelArea) -> bool {
     is_around && tile.data.iter().all(|&coverage| coverage == 255)
 }
 
-/// Per-pixel maximum of two positioned tiles over their combined bounds.
-///
-/// The border of a glyph is what either of its two outlines covers.
-#[must_use]
-pub fn union(a: &Positioned, b: &Positioned) -> Positioned {
-    let (ta, ax, ay) = a;
-    let (tb, bx, by) = b;
-    let left = (*ax).min(*bx);
-    let top = (*ay).min(*by);
-    let right = (ax + ta.width as i32).max(bx + tb.width as i32);
-    let bottom = (ay + ta.height as i32).max(by + tb.height as i32);
-    let width = (right - left).unsigned_abs();
-    let height = (bottom - top).unsigned_abs();
-    let mut data = vec![0u8; width as usize * height as usize];
-    for (tile, x, y) in [a, b] {
-        let tile = (tile, x - left, y - top);
-        under_tile(&mut data, (width, height), tile, |row, tile_row| {
-            for (coverage, &other) in row.iter_mut().zip(tile_row) {
-                *coverage = other.max(*coverage);
-            }
-        });
-    }
-    (
-        CoverageTile {
-            width,
-            height,
-            data: Arc::new(data),
-        },
-        left,
-        top,
-    )
-}
-
 /// Remove the fill's coverage from a border tile, keeping the border's position.
 ///
 /// Mirrors libass's outline fix-up: where the border is denser than the fill,
@@ -173,6 +140,9 @@ pub fn pad((tile, x, y): &Positioned, pad: u32) -> Positioned {
 /// Cut `tile` to `size`, unless something in it is outside of that.
 pub(super) fn trim(tile: &mut CoverageTile, size: (u32, u32)) {
     let (width, height) = (size.0.min(tile.width), size.1.min(tile.height));
+    if (width, height) == (tile.width, tile.height) {
+        return;
+    }
     let (row_size, columns) = (tile.width as usize, width as usize);
     let is_empty = |pixels: &[u8]| pixels.iter().all(|&coverage| coverage == 0);
     let (kept, below) = tile.data.split_at(row_size * height as usize);
@@ -257,7 +227,7 @@ pub fn shift((tile, x, y): &Positioned, part: (u8, u8), room: (bool, bool)) -> P
 
 #[cfg(test)]
 mod tests {
-    use super::{covers, cut_fill, has_room, pad, shift, sum, trim, union, Arc, CoverageTile};
+    use super::{covers, cut_fill, has_room, pad, shift, sum, trim, Arc, CoverageTile};
 
     fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
         CoverageTile {
@@ -290,30 +260,6 @@ mod tests {
         }
         let holed = (tile(3, 2, &[255, 255, 255, 255, 254, 255]), -1, 4);
         assert!(!covers(&holed, (-1, 4, 2, 6)));
-    }
-
-    #[test]
-    fn union_takes_maximum_over_combined_bounds() {
-        let a = (tile(2, 1, &[10, 200]), 0, 0);
-        let b = (tile(2, 1, &[50, 60]), 1, 0);
-        let (t, x, y) = union(&a, &b);
-        assert_eq!((t.width, t.height, x, y), (3, 1, 0, 0));
-        assert_eq!(t.data.as_slice(), &[10, 200, 60]);
-    }
-
-    #[test]
-    fn union_handles_tiles_overhanging_on_different_sides() {
-        let a = (tile(2, 2, &[1, 2, 3, 4]), 4, 1);
-        let b = (tile(3, 3, &[10, 11, 12, 13, 14, 15, 16, 17, 18]), 2, 2);
-        let (t, x, y) = union(&a, &b);
-        assert_eq!((t.width, t.height, x, y), (4, 4, 2, 1));
-        assert_eq!(
-            t.data.as_slice(),
-            &[0, 0, 1, 2, 10, 11, 12, 4, 13, 14, 15, 0, 16, 17, 18, 0]
-        );
-        let (swapped, sx, sy) = union(&b, &a);
-        assert_eq!((swapped.width, swapped.height, sx, sy), (4, 4, 2, 1));
-        assert_eq!(swapped.data, t.data);
     }
 
     #[test]

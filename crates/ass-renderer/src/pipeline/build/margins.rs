@@ -18,14 +18,14 @@ impl Margins {
     /// libass reads integer fields, and each event field that reads as zero
     /// falls back to the style's field.
     pub(super) fn resolve(event: &Event, style: &OwnedStyle) -> Self {
-        let pick = |event_field: &str, style_field: &str| match parse_int_header(event_field) {
-            0 => parse_int_header(style_field),
-            value => value,
+        let pick = |event_field: &str, style_margin: i32| match parse_int_header(event_field) {
+            0 => style_margin,
+            margin => margin,
         };
         Self {
-            left: pick(event.margin_l, &style.margin_l),
-            right: pick(event.margin_r, &style.margin_r),
-            vertical: pick(event.margin_v, &style.margin_v),
+            left: pick(event.margin_l, style.margin_l),
+            right: pick(event.margin_r, style.margin_r),
+            vertical: pick(event.margin_v, style.margin_v),
         }
     }
 }

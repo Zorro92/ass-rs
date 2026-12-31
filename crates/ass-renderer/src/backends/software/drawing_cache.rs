@@ -12,6 +12,7 @@ use std::sync::Arc;
 use tiny_skia::{Path, PathSegment, Point, Transform};
 
 use crate::backends::blur::blur_tile;
+use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
 use crate::cache::KeptBytes;
 use crate::pipeline::VectorData;
@@ -91,7 +92,8 @@ impl DrawingMasks {
             return Some(mask);
         }
         let tile = CoverageTile::rasterize(local)?;
-        let mask = Arc::new(blur_tile(tile, (blur.into(), blur.into()), 0));
+        let radius = (blur.into(), blur.into());
+        let mask = Arc::new(blur_tile(tile, radius, 0, &mut BlurMemory::default()));
         let size = key.size() + mask.0.data.len();
         self.0.store(key, Arc::clone(&mask), size);
         Some(mask)

@@ -1,5 +1,6 @@
 //! Fixed software pipeline implementation with proper style resolution
 
+use ass_core::parser::script::Revision;
 use fontdb::Database as FontDatabase;
 
 use crate::pipeline::font_set::FontSet;
@@ -26,6 +27,8 @@ pub struct SoftwarePipeline {
     /// Fonts of the last [`RenderContext`](crate::renderer::RenderContext), none
     /// before the first events
     fonts: FontSet,
+    /// The script that all of the below is for
+    prepared: Option<Revision>,
     /// Keeps simultaneous events clear of each other
     stacking: Stacking,
     /// Render cache for performance
@@ -61,6 +64,7 @@ impl SoftwarePipeline {
     pub fn new() -> Self {
         Self {
             fonts: FontSet::new(FontDatabase::new()),
+            prepared: None,
             stacking: Stacking::default(),
             cache: crate::cache::RenderCache::new(),
             styles: StyleSheet::default(),

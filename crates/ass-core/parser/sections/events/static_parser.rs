@@ -4,7 +4,7 @@
 //! a single event line against an explicit format specification without needing
 //! a live parser instance, returning [`ParseError`] on malformed input.
 
-use super::fields::{read_event, split_event_type, DEFAULT_FORMAT};
+use super::fields::{split_event_type, EventFormat};
 use super::EventsParser;
 use crate::parser::{
     ast::{Event, Span},
@@ -40,19 +40,15 @@ impl<'a> EventsParser<'a> {
         let (event_type, data) = split_event_type(line).ok_or(ParseError::InvalidEventType {
             line: line_number as usize,
         })?;
-        let format = if format.is_empty() {
-            &DEFAULT_FORMAT
-        } else {
-            format
-        };
+        let format = EventFormat::of(Some(format).filter(|names| !names.is_empty()));
         let span = Span::new(0, 0, line_number, 1);
 
-        read_event(event_type, data, format, span).map_err(|missing| {
-            ParseError::InsufficientFields {
+        format
+            .read_event(event_type, data, span)
+            .map_err(|missing| ParseError::InsufficientFields {
                 expected: missing.expected,
                 found: missing.found,
                 line: line_number as usize,
-            }
-        })
+            })
     }
 }

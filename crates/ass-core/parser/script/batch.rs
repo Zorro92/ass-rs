@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use crate::parser::ast::Section;
 use crate::parser::errors::ParseError;
 
+use super::revision::Revision;
 use super::types::{BatchUpdateResult, EventBatch, StyleBatch, UpdateOperation};
 use super::Script;
 
@@ -64,6 +65,7 @@ impl<'a> Script<'a> {
     ///
     /// Indices of the added styles within the styles section
     pub fn batch_add_styles(&mut self, batch: StyleBatch<'a>) -> Vec<usize> {
+        self.revision = Revision::new();
         let mut indices = Vec::with_capacity(batch.styles.len());
 
         // Find or create styles section
@@ -100,6 +102,7 @@ impl<'a> Script<'a> {
     ///
     /// Indices of the added events within the events section
     pub fn batch_add_events(&mut self, batch: EventBatch<'a>) -> Vec<usize> {
+        self.revision = Revision::new();
         let mut indices = Vec::with_capacity(batch.events.len());
 
         // Find or create events section

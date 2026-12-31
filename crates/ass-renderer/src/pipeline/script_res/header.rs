@@ -115,7 +115,7 @@ impl HeaderScan {
 }
 
 /// The source without the fonts and graphics in it, which can be nearly all
-/// of a script. This is read for every frame.
+/// of a script.
 fn parts_without_files<'a>(script: &Script<'a>) -> Vec<&'a str> {
     let source = script.source();
     let mut parts = Vec::new();

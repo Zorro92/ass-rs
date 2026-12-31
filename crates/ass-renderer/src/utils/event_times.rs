@@ -13,6 +13,15 @@ pub(crate) struct EventTimes {
     pub(crate) end: i64,
 }
 
+/// How far an event is, in milliseconds, at most as many as tags can count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Moment {
+    /// The time since the event's start.
+    pub(crate) elapsed_ms: i32,
+    /// How long the event is shown.
+    pub(crate) duration_ms: i32,
+}
+
 impl EventTimes {
     /// The times of `event`.
     pub(crate) fn of(event: &Event) -> Self {
@@ -25,7 +34,7 @@ impl EventTimes {
     /// Whether the event is shown at `time`: from its start to right before its
     /// end.
     pub(crate) fn contain(self, time: FrameTime) -> bool {
-        self.has_started(time) && ms(time) < self.end
+        self.has_started(time) && !self.is_over(time)
     }
 
     /// Whether the event is shown at `time`, unless it is over by then.
@@ -33,15 +42,17 @@ impl EventTimes {
         self.start <= ms(time)
     }
 
-    /// Milliseconds from the event's start to `time`, at most as many as tags
-    /// can count.
-    pub(crate) fn elapsed_ms(self, time: FrameTime) -> i32 {
-        self.ms_since_start(ms(time))
+    /// Whether the event has ended at `time`.
+    pub(crate) fn is_over(self, time: FrameTime) -> bool {
+        self.end <= ms(time)
     }
 
-    /// How long the event is shown, in milliseconds.
-    pub(crate) fn duration_ms(self) -> i32 {
-        self.ms_since_start(self.end)
+    /// How far the event is at `time`.
+    pub(crate) fn at(self, time: FrameTime) -> Moment {
+        Moment {
+            elapsed_ms: self.ms_since_start(ms(time)),
+            duration_ms: self.ms_since_start(self.end),
+        }
     }
 
     fn ms_since_start(self, ms: i64) -> i32 {
@@ -59,6 +70,9 @@ fn ms(time: FrameTime) -> i64 {
 /// with `sscanf`): each part is a whole number of any size, so `0:00:60.00` is
 /// a minute and `.5` five centiseconds. A time without all four parts is 0.
 fn read_time(text: &str) -> i64 {
+    if let Some(time) = read_usual_time(text.as_bytes()) {
+        return time;
+    }
     let parts = || {
         let (hours, rest) = take_int(text)?;
         let (minutes, rest) = take_int(rest.strip_prefix(':')?)?;
@@ -66,14 +80,31 @@ fn read_time(text: &str) -> i64 {
         let (centiseconds, _) = take_int(rest.strip_prefix('.')?)?;
         Some([hours, minutes, seconds, centiseconds].map(i64::from))
     };
-    parts().map_or(0, |[hours, minutes, seconds, centiseconds]| {
-        ((hours * 60 + minutes) * 60 + seconds) * 100 + centiseconds
-    })
+    parts().map_or(0, in_centiseconds)
+}
+
+/// The centiseconds of a time of the usual ten characters, in which each part
+/// but the hour has two digits.
+fn read_usual_time(text: &[u8]) -> Option<i64> {
+    let &[h, b':', m1, m0, b':', s1, s0, b'.', c1, c0] = text else {
+        return None;
+    };
+    let digits = [h, m1, m0, s1, s0, c1, c0];
+    if !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let [h, m1, m0, s1, s0, c1, c0] = digits.map(|digit| i64::from(digit - b'0'));
+    let parts = [h, m1 * 10 + m0, s1 * 10 + s0, c1 * 10 + c0];
+    Some(in_centiseconds(parts))
+}
+
+fn in_centiseconds([hours, minutes, seconds, centiseconds]: [i64; 4]) -> i64 {
+    ((hours * 60 + minutes) * 60 + seconds) * 100 + centiseconds
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{read_time, EventTimes, FrameTime};
+    use super::{read_time, EventTimes, FrameTime, Moment};
 
     #[test]
     fn a_time_is_four_whole_numbers() {
@@ -81,6 +112,10 @@ mod tests {
             ("1:02:03.45", 372_345),
             ("0:00:60.00", 6_000),
             ("99:99:99.99", 36_243_999),
+            ("9:87:65.43", 3_768_543),
+            ("0:00:0-.05", 0),
+            ("0:0-1:01.00", 0),
+            ("0:01:+1.00", 6_100),
             (" 0: 0: 1. 5x", 105),
             ("+0:+0:+9.+0", 900),
             ("0:00:00.6000", 6_000),
@@ -120,12 +155,16 @@ mod tests {
             [0, 199, 200].map(|ms| times.contain(at(ms))),
             [true, true, false]
         );
-        assert_eq!((times.elapsed_ms(at(3)), times.duration_ms()), (53, 250));
+        let moment = |elapsed_ms, duration_ms| Moment {
+            elapsed_ms,
+            duration_ms,
+        };
+        assert_eq!(times.at(at(3)), moment(53, 250));
         let late = EventTimes {
             start: 90,
             end: i64::MAX,
         };
-        assert_eq!((late.elapsed_ms(at(89)), late.duration_ms()), (0, i32::MAX));
+        assert_eq!(late.at(at(89)), moment(0, i32::MAX));
         assert!(!late.has_started(at(89)) && !late.contain(at(u64::MAX)));
     }
 }

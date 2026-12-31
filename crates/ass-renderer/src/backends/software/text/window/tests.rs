@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tiny_skia::{PathBuilder, Point};
 
 use super::{RunEffects, Window};
+use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::ops::Positioned;
 use crate::backends::software::text::glyph_mask::GlyphMasks;
 use crate::backends::software::text::placement::{Placement, RunGlyph};
@@ -108,7 +109,8 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
         let (cut, pixel) = masks(place, FRAME);
         let (whole, _) = masks(place, (4000, 4000));
         assert!(cut.cut.is_some() && whole.cut.is_none());
-        let (cut, whole) = (cut.softened(&effects()), whole.softened(&effects()));
+        let soften = |masks: &RunMasks| masks.softened(&effects(), &mut BlurMemory::default());
+        let (cut, whole) = (soften(&cut), soften(&whole));
         for (kind, under_fill) in [
             ("fill", true),
             ("border", true),
@@ -156,11 +158,11 @@ fn a_mask_cut_for_soft_edges_does_not_serve_a_blur() {
         radius_y: 1.0,
     });
     let edges = run(TextEffect::EdgeBlur { radius: 4.0 });
-    let window = |run: &RunEffects| Window::new(run, (0, 0), FRAME);
-    let (blurred, soft) = (window(&blur), window(&edges));
-    assert_eq!(blurred.cut.area, soft.cut.area);
-    assert!(blurred.shows(Some(blurred.cut)) && soft.shows(Some(soft.cut)));
-    assert!(!blurred.shows(Some(soft.cut)));
+    let [blurred, soft] = [&blur, &edges].map(|run| Window::new(run, (0, 0), FRAME));
+    let (blurred_part, soft_part) = (blurred.part_in_frame(), soft.part_in_frame());
+    assert_eq!(blurred_part.area, soft_part.area);
+    assert!(blurred.shows(Some(blurred_part)) && soft.shows(Some(soft_part)));
+    assert!(!blurred.shows(Some(soft_part)));
 }
 
 #[test]

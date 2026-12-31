@@ -26,24 +26,30 @@ pub(super) struct Cut {
 }
 
 /// A frame around the pixel that a run's masks are placed from.
-pub(super) struct Window {
-    cut: Cut,
-    /// The pixels of the largest mask that is kept whole.
-    whole: i64,
+pub(super) struct Window<'a> {
+    run: &'a RunEffects,
+    pixel: (i32, i32),
+    /// The width and height of the frame.
+    frame: (i32, i32),
 }
 
-impl Window {
+impl<'a> Window<'a> {
     /// The window of a `frame`-sized picture for a run placed from `pixel`.
-    pub(super) fn new(run: &RunEffects, pixel: (i32, i32), frame: (u32, u32)) -> Self {
+    pub(super) fn new(run: &'a RunEffects, pixel: (i32, i32), frame: (u32, u32)) -> Self {
         let frame = (
             i32::try_from(frame.0).unwrap_or(i32::MAX),
             i32::try_from(frame.1).unwrap_or(i32::MAX),
         );
-        let reach = blur_reach(run.blur);
+        Self { run, pixel, frame }
+    }
+
+    /// What masks that are too large to be kept whole are cut to.
+    fn part_in_frame(&self) -> Cut {
+        let reach = blur_reach(self.run.blur);
         let blur = reach.map(|(x, y)| (x.spread, y.spread));
         let blur = blur.unwrap_or_default();
-        let edge = run.edge_blur as i32 + 1;
-        let shadow = run.shadow_place();
+        let edge = self.run.edge_blur as i32 + 1;
+        let shadow = self.run.shadow_place();
         let along = |pixel: i32, size: i32, shadow: i32, blur: i32| {
             let spread = blur.saturating_add(edge);
             let shadow = (shadow.saturating_add(63) >> 6).clamp(-size, size);
@@ -54,27 +60,25 @@ impl Window {
                 end.saturating_sub(shadow.min(0)),
             )
         };
-        let (left, right) = along(pixel.0, frame.0, shadow.0, blur.0);
-        let (top, bottom) = along(pixel.1, frame.1, shadow.1, blur.1);
-        Self {
-            cut: Cut {
-                area: (left, top, right, bottom),
-                steps: reach.map(|(x, y)| (x.period, y.period)),
-            },
-            whole: MAX_FRAMES * i64::from(frame.0) * i64::from(frame.1),
+        let (left, right) = along(self.pixel.0, self.frame.0, shadow.0, blur.0);
+        let (top, bottom) = along(self.pixel.1, self.frame.1, shadow.1, blur.1);
+        Cut {
+            area: (left, top, right, bottom),
+            steps: reach.map(|(x, y)| (x.period, y.period)),
         }
     }
 
     /// Whether masks with this `cut` have all that shows in this window.
     pub(super) fn shows(&self, cut: Option<Cut>) -> bool {
-        cut.is_none_or(|cut| cut == self.cut)
+        cut.is_none_or(|cut| cut == self.part_in_frame())
     }
 
     /// What the masks of `shapes` are cut to, or `None` when they are small
     /// enough together to be whole.
-    pub(super) fn cut<'a>(&self, shapes: impl Iterator<Item = &'a GlyphShape>) -> Option<Cut> {
+    pub(super) fn cut<'b>(&self, shapes: impl Iterator<Item = &'b GlyphShape>) -> Option<Cut> {
         let (width, height) = size(shapes.map(GlyphShape::area).reduce(around)?);
-        (width.saturating_mul(height) > self.whole).then_some(self.cut)
+        let whole = MAX_FRAMES * i64::from(self.frame.0) * i64::from(self.frame.1);
+        (width.saturating_mul(height) > whole).then(|| self.part_in_frame())
     }
 }
 

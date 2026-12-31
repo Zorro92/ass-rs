@@ -125,7 +125,6 @@ Optimized for high performance:
 - SIMD acceleration (when enabled)
 - Incremental rendering support
 - Extensive caching
-- Parallel processing with rayon
 
 ## Feature Flags
 

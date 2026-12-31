@@ -9,6 +9,7 @@ use alloc::vec;
 use crate::parser::ast::{Event, Section, Style};
 use crate::parser::errors::ParseError;
 
+use super::revision::Revision;
 use super::types::Change;
 use super::Script;
 
@@ -23,6 +24,7 @@ impl<'a> Script<'a> {
     ///
     /// The index of the added section
     pub fn add_section(&mut self, section: Section<'a>) -> usize {
+        self.revision = Revision::new();
         let index = self.sections.len();
         self.change_tracker.record(Change::SectionAdded {
             section: section.clone(),
@@ -49,6 +51,7 @@ impl<'a> Script<'a> {
         &mut self,
         index: usize,
     ) -> core::result::Result<Section<'a>, ParseError> {
+        self.revision = Revision::new();
         if index < self.sections.len() {
             let section = self.sections.remove(index);
             self.change_tracker.record(Change::SectionRemoved {
@@ -73,6 +76,7 @@ impl<'a> Script<'a> {
     ///
     /// The index of the style within the styles section
     pub fn add_style(&mut self, style: Style<'a>) -> usize {
+        self.revision = Revision::new();
         // Find or create styles section
         let styles_section_index = self
             .sections
@@ -105,6 +109,7 @@ impl<'a> Script<'a> {
     ///
     /// The index of the event within the events section
     pub fn add_event(&mut self, event: Event<'a>) -> usize {
+        self.revision = Revision::new();
         // Find or create events section
         let events_section_index = self
             .sections

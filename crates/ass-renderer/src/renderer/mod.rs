@@ -2,9 +2,10 @@
 
 use crate::backends::RenderBackend;
 use crate::cache::CacheLimits;
-use crate::pipeline::Pipeline;
-use crate::utils::{FrameTime, RenderError};
-use ass_core::parser::Script;
+use crate::pipeline::script_res::ScriptResolution;
+use crate::pipeline::{IntermediateLayer, Pipeline};
+use crate::utils::{FrameTime, PerScript, RenderError};
+use ass_core::parser::{Event, Script};
 
 #[cfg(feature = "nostd")]
 use alloc::{boxed::Box, vec::Vec};
@@ -36,6 +37,7 @@ pub struct Renderer {
     frame_cache: frame_cache::FrameCache,
     script_fonts: script_fonts::ScriptFonts,
     cache_limits: CacheLimits,
+    play_res: PerScript<(u32, u32)>,
 }
 
 impl Renderer {
@@ -56,6 +58,7 @@ impl Renderer {
             frame_cache: frame_cache::FrameCache::default(),
             script_fonts: script_fonts::ScriptFonts::default(),
             cache_limits: CacheLimits::default(),
+            play_res: PerScript::default(),
         })
     }
 
@@ -74,6 +77,7 @@ impl Renderer {
             frame_cache: frame_cache::FrameCache::default(),
             script_fonts: script_fonts::ScriptFonts::default(),
             cache_limits: CacheLimits::default(),
+            play_res: PerScript::default(),
         })
     }
 
@@ -90,8 +94,8 @@ impl Renderer {
     /// whatever the caller set: `LayoutResX`/`LayoutResY` belong to the
     /// script and are read by the pipeline.
     fn update_playback_resolution(&mut self, script: &Script) {
-        let (play_x, play_y) =
-            crate::pipeline::script_res::ScriptResolution::from_script(script).play_res;
+        let play_res = || ScriptResolution::from_script(script).play_res;
+        let (play_x, play_y) = *self.play_res.of(script, play_res);
         self.context.set_playback_resolution(play_x, play_y);
     }
 
@@ -115,38 +119,23 @@ impl Renderer {
         let time = time.into();
         self.update_playback_resolution(script);
 
-        let active = self.event_selector.select_active(script, time)?;
-        let events = active.events;
-
+        let events = self.event_selector.events_at(script, time);
+        let (width, height) = (self.context.width(), self.context.height());
         if events.is_empty() {
-            return Ok(Frame::empty(
-                self.context.width(),
-                self.context.height(),
-                time,
-            ));
+            self.frame_cache.clear();
+            return Ok(Frame::empty(width, height, time));
         }
 
-        self.trim_caches();
         let context = self.script_context(script);
         let key = self.frame_cache.key(script, &events, &context);
-        if let Some(frame) = self.frame_cache.get(key, time) {
+        if let Some(frame) = self.frame_cache.frame(key, time) {
             return Ok(frame);
         }
 
-        // The pipeline does not consume a ScriptAnalysis, so it is not computed
-        // here — analysing the whole script every frame was pathologically slow on
-        // large files (tens of seconds for a full episode).
-        self.pipeline.prepare_script(script, None)?;
-        let layers = self.pipeline.process_events(&events, time, &context)?;
-        let frame_data = self.backend.composite_layers(&layers, &context)?;
-
-        let frame = Frame::new(
-            frame_data,
-            self.context.width(),
-            self.context.height(),
-            time,
-        );
-        self.frame_cache.store(key, &frame);
+        let layers = self.layers(script, &events, time, &context)?;
+        let pixels = self.backend.composite_layers(&layers, &context)?;
+        let frame = Frame::new(pixels, width, height, time);
+        self.frame_cache.store_frame(key, &frame);
         Ok(frame)
     }
 
@@ -157,6 +146,9 @@ impl Renderer {
     /// bitmaps. This skips the renderer's full-frame clear, the final composite
     /// blend and the frame-buffer copy — the model real integrations use, and the
     /// apples-to-apples shape of libass's own output. Requires a software backend.
+    ///
+    /// While nothing changes, the bitmaps of the last call are returned again.
+    /// They share their pixels with those.
     #[cfg(feature = "software-backend")]
     pub fn render_frame_bitmaps(
         &mut self,
@@ -166,17 +158,39 @@ impl Renderer {
         let time = time.into();
         self.update_playback_resolution(script);
 
-        let active = self.event_selector.select_active(script, time)?;
-        let events = active.events;
+        let events = self.event_selector.events_at(script, time);
         if events.is_empty() {
+            self.frame_cache.clear();
             return Ok(Vec::new());
         }
 
-        self.trim_caches();
         let context = self.script_context(script);
+        let key = self.frame_cache.key(script, &events, &context);
+        if let Some(bitmaps) = self.frame_cache.bitmaps(key) {
+            return Ok(bitmaps);
+        }
+
+        let layers = self.layers(script, &events, time, &context)?;
+        let bitmaps = self.backend.render_layers_to_bitmaps(&layers, &context)?;
+        self.frame_cache.store_bitmaps(key, &bitmaps);
+        Ok(bitmaps)
+    }
+
+    /// The layers of `events`, which are those that `script` shows at `time`.
+    ///
+    /// The pipeline does not consume a `ScriptAnalysis`, so it is not computed
+    /// here: analysing the whole script every frame was pathologically slow on
+    /// large files (tens of seconds for a full episode).
+    fn layers(
+        &mut self,
+        script: &Script,
+        events: &[&Event],
+        time: FrameTime,
+        context: &RenderContext,
+    ) -> Result<Vec<IntermediateLayer>, RenderError> {
+        self.trim_caches();
         self.pipeline.prepare_script(script, None)?;
-        let layers = self.pipeline.process_events(&events, time, &context)?;
-        self.backend.render_layers_to_bitmaps(&layers, &context)
+        self.pipeline.process_events(events, time, context)
     }
 
     /// Render the frame at `time` from `previous_frame`, which was drawn of the
@@ -196,9 +210,9 @@ impl Renderer {
         self.update_playback_resolution(script);
 
         let previous_time = previous_frame.time();
-        let before = self.event_selector.select_active(script, previous_time)?;
-        let events = self.event_selector.select_active(script, time)?.events;
-        let shown = [before.events.as_slice(), events.as_slice()].concat();
+        let before = self.event_selector.events_at(script, previous_time);
+        let events = self.event_selector.events_at(script, time);
+        let shown = [before.as_slice(), events.as_slice()].concat();
         let dirty_regions = self
             .pipeline
             .compute_dirty_regions(&shown, time, previous_time)?;
@@ -207,10 +221,9 @@ impl Renderer {
             return Ok(previous_frame.with_timestamp(time));
         }
 
-        self.trim_caches();
+        self.frame_cache.clear();
         let context = self.script_context(script);
-        self.pipeline.prepare_script(script, None)?;
-        let layers = self.pipeline.process_events(&events, time, &context)?;
+        let layers = self.layers(script, &events, time, &context)?;
         let frame_data = self.backend.composite_layers_incremental(
             &layers,
             &dirty_regions,

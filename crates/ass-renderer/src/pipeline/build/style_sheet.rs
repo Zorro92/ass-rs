@@ -2,9 +2,9 @@
 //! (`ass_lookup_style` and `lookup_style_strict`).
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, vec::Vec};
+use std::{string::String, sync::Arc, vec::Vec};
 
 use ahash::AHashMap;
 use ass_core::parser::{Event, Script, Section};
@@ -21,12 +21,12 @@ pub(super) struct StyleSheet {
     /// The styles with each name, in the order of the script.
     named: AHashMap<String, Vec<Entry>>,
     /// The style `Default` until the script has one.
-    built_in: OwnedStyle,
+    built_in: Arc<OwnedStyle>,
 }
 
 /// One of the styles with the same name, of which the last one counts.
 struct Entry {
-    style: OwnedStyle,
+    style: Arc<OwnedStyle>,
     /// Where in the script it is if there are events before it, else 0. Those
     /// events do not know it.
     known_from: usize,
@@ -36,7 +36,7 @@ impl Default for StyleSheet {
     fn default() -> Self {
         Self {
             named: AHashMap::new(),
-            built_in: OwnedStyle::built_in(),
+            built_in: Arc::new(OwnedStyle::built_in()),
         }
     }
 }
@@ -63,14 +63,17 @@ impl StyleSheet {
                     name => name.into(),
                 };
                 let same_name = sheet.named.entry(style.name.clone()).or_default();
-                same_name.push(Entry { style, known_from });
+                same_name.push(Entry {
+                    style: Arc::new(style),
+                    known_from,
+                });
             }
         }
         sheet
     }
 
     /// The style of exactly this `name`, which is how `\r` looks for one.
-    pub(super) fn named(&self, name: &str) -> Option<&OwnedStyle> {
+    pub(super) fn named(&self, name: &str) -> Option<&Arc<OwnedStyle>> {
         let last = self.named.get(name).and_then(|entries| entries.last());
         last.map(|entry| &entry.style)
             .or_else(|| (name == DEFAULT).then_some(&self.built_in))
@@ -80,7 +83,7 @@ impl StyleSheet {
     /// its name mean nothing, `Default` can be written in any case, and an
     /// unknown name stands for `Default` too. Without a field for a name, it has
     /// the built-in style.
-    pub(super) fn of_event(&self, event: &Event) -> &OwnedStyle {
+    pub(super) fn of_event(&self, event: &Event) -> &Arc<OwnedStyle> {
         if lacks_style_field(event) {
             return &self.built_in;
         }

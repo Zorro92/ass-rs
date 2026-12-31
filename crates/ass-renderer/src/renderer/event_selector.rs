@@ -1,9 +1,6 @@
 //! Event selection and dirty region tracking for incremental rendering
 
-use core::hash::{BuildHasher, Hash, Hasher};
-
-use crate::utils::{EventTimes, FrameTime, RenderError};
-use ahash::RandomState;
+use crate::utils::{EventTimes, FrameTime, PerScript, RenderError};
 use ass_core::parser::{Event, Script, Section};
 
 use super::time_index::TimeIndex;
@@ -31,12 +28,8 @@ pub struct EventSelector {
     /// Whether to render comment events (for signs and complex effects)
     render_comments: bool,
 
-    /// Cached, parsed time index for the current script. Rebuilt only when the
-    /// events change. Avoids re-parsing every event's start/end time string on
-    /// every frame (the dominant per-frame cost for large scripts).
-    time_index: Option<TimeIndex>,
-    /// Hashes the key of the time index
-    hasher: RandomState,
+    /// The times of the script's events
+    time_index: PerScript<TimeIndex>,
 }
 
 /// A region that needs re-rendering
@@ -108,14 +101,39 @@ impl EventSelector {
             // and disabled alternates — rendering them duplicates/overlaps the
             // real `Dialogue` lines. Opt in via `set_render_comments(true)`.
             render_comments: false,
-            time_index: None,
-            hasher: RandomState::new(),
+            time_index: PerScript::default(),
         }
     }
 
     /// Set whether to render comment events
     pub fn set_render_comments(&mut self, render: bool) {
         self.render_comments = render;
+        self.time_index.clear();
+    }
+
+    /// The events of `script` that are shown at `time`, in the order of the
+    /// script, and their indices.
+    fn shown_at<'a>(
+        &mut self,
+        script: &'a Script<'a>,
+        time: FrameTime,
+    ) -> (Vec<&'a Event<'a>>, Vec<usize>) {
+        let events = EventList::of(script);
+        let build = || TimeIndex::build(events.iter(), self.render_comments);
+        let indices = self.time_index.of(script, build).shown_at(time);
+        let shown = indices.iter().filter_map(|index| events.get(*index));
+        (shown.collect(), indices)
+    }
+
+    /// The events of `script` that are shown at `time`. Unlike
+    /// [`select_active`](Self::select_active), it leaves the tracked changes
+    /// alone.
+    pub(super) fn events_at<'a>(
+        &mut self,
+        script: &'a Script<'a>,
+        time: FrameTime,
+    ) -> Vec<&'a Event<'a>> {
+        self.shown_at(script, time).0
     }
 
     /// Select active events and track changes for incremental rendering.
@@ -131,31 +149,11 @@ impl EventSelector {
         time: impl Into<FrameTime>,
     ) -> Result<ActiveEvents<'a>, RenderError> {
         let time = time.into();
-        let mut active_events = Vec::new();
+        let (active_events, indices) = self.shown_at(script, time);
         #[cfg(not(feature = "nostd"))]
-        let mut current_active = HashSet::new();
+        let current_active: HashSet<usize> = indices.into_iter().collect();
         #[cfg(feature = "nostd")]
-        let mut current_active = BTreeSet::new();
-
-        // Answer the query from the cached, parsed time index. Active events
-        // satisfy `start <= t < end`; entries are start-sorted, so
-        // `partition_point` bounds the scan to events that have already started,
-        // and the original index restores file order.
-        let events = EventList::of(script);
-        let index = self.index_of(&events);
-        let started = index
-            .by_start
-            .partition_point(|(times, _)| times.has_started(time));
-        let mut active_idx: Vec<usize> = index.by_start[..started]
-            .iter()
-            .filter(|(times, _)| times.contain(time))
-            .map(|&(_, idx)| idx)
-            .collect();
-        active_idx.sort_unstable();
-        for idx in active_idx {
-            active_events.extend(events.get(idx));
-            current_active.insert(idx);
-        }
+        let current_active: BTreeSet<usize> = indices.into_iter().collect();
 
         // Track changes for incremental rendering
         let newly_active: Vec<usize> = current_active
@@ -191,24 +189,6 @@ impl EventSelector {
         })
     }
 
-    /// Build (or reuse) the parsed time index for `events`.
-    ///
-    /// The index is keyed by a hash of the events' types and times and of the
-    /// comment-rendering flag; when that key is unchanged the existing index is
-    /// kept, so each event's start/end time string is parsed only once per script
-    /// rather than on every frame.
-    fn index_of(&mut self, events: &EventList) -> &TimeIndex {
-        let mut hasher = self.hasher.build_hasher();
-        self.render_comments.hash(&mut hasher);
-        for event in events.iter() {
-            (event.event_type, event.start, event.end).hash(&mut hasher);
-        }
-        let key = hasher.finish();
-        let index = self.time_index.take().filter(|index| index.key == key);
-        let build = || TimeIndex::build(events.iter(), self.render_comments, key);
-        self.time_index.insert(index.unwrap_or_else(build))
-    }
-
     /// Check if any events have active animations
     fn has_animated_events(&self, events: &[&Event], time: FrameTime) -> bool {
         for event in events {
@@ -223,7 +203,7 @@ impl EventSelector {
             }
             // Check for karaoke
             let is_karaoke = text.contains(r"\k") || text.contains(r"\K");
-            if is_karaoke && EventTimes::of(event).elapsed_ms(time) > 0 {
+            if is_karaoke && EventTimes::of(event).at(time).elapsed_ms > 0 {
                 return true;
             }
         }

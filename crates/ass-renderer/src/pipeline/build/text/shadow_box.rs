@@ -35,7 +35,7 @@ impl ShadowBox {
         defaults: &TextDefaults,
         scales: &Scales,
     ) -> Option<Self> {
-        if style.border_style() != 4 {
+        if style.border_style != 4 {
             return None;
         }
         let shadow = script_shadow(tags, defaults);

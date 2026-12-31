@@ -64,7 +64,7 @@ impl KaraokeTags {
         for segment in lines.iter_mut().flatten() {
             let start = start_of(segment);
             let after = runs.partition_point(|(at, _)| *at <= start);
-            segment.tags.karaoke = runs[..after].last().and_then(|(_, run)| *run);
+            segment.tags_mut().karaoke = runs[..after].last().and_then(|(_, run)| *run);
         }
     }
 

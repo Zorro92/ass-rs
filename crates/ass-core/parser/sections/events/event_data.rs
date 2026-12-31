@@ -3,7 +3,7 @@
 //! Reads one line with the section's format and collects an issue for a line
 //! that has too few fields.
 
-use super::fields::{read_event, split_event_type, DEFAULT_FORMAT};
+use super::fields::split_event_type;
 use super::EventsParser;
 use crate::parser::{
     ast::{Event, Span},
@@ -19,9 +19,7 @@ impl<'a> EventsParser<'a> {
         span: Span,
     ) -> Option<Event<'a>> {
         let (event_type, data) = split_event_type(line)?;
-        let format = self.format.as_deref().unwrap_or(&DEFAULT_FORMAT);
-
-        match read_event(event_type, data, format, span) {
+        match self.columns.read_event(event_type, data, span) {
             Ok(event) => Some(event),
             Err(missing) => {
                 self.issues.push(ParseIssue::new(

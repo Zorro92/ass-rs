@@ -23,6 +23,7 @@
 use crate::backends::stroker::PRECISION;
 use crate::backends::whole_path::{WholePath, MAX_PLACE};
 use crate::pipeline::outline::UNITS;
+use crate::utils::nearest_whole;
 
 use super::glyph_mask::BorderSteps;
 use super::matrix::Matrix;
@@ -200,7 +201,7 @@ impl GlyphMap {
 /// The nearest whole number of steps, or `None` when they are too many to be
 /// drawn.
 fn whole_steps(steps: f64) -> Option<i32> {
-    (steps.abs() < MAX_STEPS).then(|| steps.round_ties_even() as i32)
+    (steps.abs() < MAX_STEPS).then(|| nearest_whole(steps))
 }
 
 /// The exponent of the least power of two above `value`, and 0 for 0.

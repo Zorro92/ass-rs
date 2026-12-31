@@ -10,13 +10,14 @@ use crate::parser::ast::{Section, SectionType};
 use crate::parser::errors::ParseIssue;
 use crate::ScriptVersion;
 
+use super::revision::Revision;
 use super::types::ChangeTracker;
 
 /// Main ASS script container with zero-copy lifetime-generic design
 ///
 /// Uses `&'a str` spans throughout the AST to avoid allocations during parsing.
 /// Thread-safe via immutable design after construction.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Script<'a> {
     /// Input source text for span validation
@@ -47,6 +48,22 @@ pub struct Script<'a> {
     /// Internal incremental-edit state; reset to default on deserialization.
     #[cfg_attr(feature = "serde", serde(skip))]
     pub(super) change_tracker: ChangeTracker<'a>,
+
+    /// Changes with every change of the script
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub(super) revision: Revision,
+}
+
+impl PartialEq for Script<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+            && self.version == other.version
+            && self.sections == other.sections
+            && self.issues == other.issues
+            && self.styles_format == other.styles_format
+            && self.events_format == other.events_format
+            && self.change_tracker == other.change_tracker
+    }
 }
 
 impl<'a> Script<'a> {
@@ -113,6 +130,7 @@ impl<'a> Script<'a> {
             styles_format,
             events_format,
             change_tracker: ChangeTracker::default(),
+            revision: Revision::new(),
         }
     }
 }

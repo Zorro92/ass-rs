@@ -12,23 +12,25 @@
 use ass_core::parser::Event;
 
 use crate::renderer::RenderContext;
-use crate::utils::{c_atoi, EventTimes, FrameTime};
+use crate::utils::{c_atoi, Moment};
 
 impl super::SoftwarePipeline {
-    /// The transition of `event` at `time`, if its Effect field has one.
+    /// The transition of `event` at a `moment`, if its Effect field has one.
     pub(super) fn event_transition(
         &self,
         event: &Event,
-        time: FrameTime,
+        moment: Moment,
         context: &RenderContext,
     ) -> Option<Transition> {
-        let elapsed_ms = EventTimes::of(event).elapsed_ms(time);
+        if event.effect.is_empty() {
+            return None;
+        }
         let (layout_x, layout_y) = self.layout_size(context);
         let layout_per_play = (
             layout_x / f64::from(self.play_res_x),
             layout_y / f64::from(self.play_res_y),
         );
-        Transition::parse(event.effect, f64::from(elapsed_ms), layout_per_play)
+        Transition::parse(event.effect, f64::from(moment.elapsed_ms), layout_per_play)
     }
 }
 

@@ -39,7 +39,7 @@ impl RunBorder {
             shadow_color,
             width: border_width(tags, defaults, &ctx.scales),
             shadow: (shadow.0 * scale.0, shadow.1 * scale.1),
-            boxed: style.border_style() == 3,
+            boxed: style.border_style == 3,
         }
     }
 }

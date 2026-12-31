@@ -46,9 +46,10 @@ mod resize;
 #[cfg(test)]
 mod tests;
 
-use coeff::{find_best_method, Method};
+use crate::cache::KeptBytes;
+use coeff::Method;
 use filters::{blur_horz, blur_vert};
-use plane::{pack, unpack};
+use plane::Planes;
 use resize::{expand_horz, expand_vert, shrink_horz, shrink_vert};
 
 /// A blurred A8 bitmap, larger than its source by the blur's spread.
@@ -80,9 +81,9 @@ pub(crate) struct Reach {
 impl Reach {
     /// The reach of a blur of the variance `r2`.
     pub(crate) fn of(r2: f64) -> Self {
-        let method = find_best_method(r2);
+        let method = Method::of(r2);
         Self {
-            spread: spread(&method),
+            spread: method.spread(),
             period: 1 << method.level.clamp(1, 30),
         }
     }
@@ -98,18 +99,8 @@ const ROW_STEP: i64 = 16;
 /// Whether libass blurs a picture of this width and height at all. It leaves
 /// larger ones as they are.
 pub(crate) fn can_blur((width, height): (i64, i64), r2x: f64, r2y: f64) -> bool {
-    let grown = |length: i64, r2: f64| {
-        let method = find_best_method(r2);
-        let room = ((2 * method.radius as i64 + 9) << method.level) - 5;
-        ((length + room) & (-1 << method.level)) - 4
-    };
-    let row = (grown(width, r2x) + ROW_STEP - 1) & -ROW_STEP;
-    row * grown(height, r2y) <= MAX_PIXELS
-}
-
-/// How far the picture grows on each side.
-fn spread(method: &Method) -> i32 {
-    i32::try_from(((method.radius + 4) << method.level) - 4).unwrap_or(i32::MAX)
+    let row = (Method::of(r2x).grown(width) + ROW_STEP - 1) & -ROW_STEP;
+    row * Method::of(r2y).grown(height) <= MAX_PIXELS
 }
 
 /// Blur a `width * height` A8 bitmap with libass's cascade approximation of
@@ -118,44 +109,85 @@ fn spread(method: &Method) -> i32 {
 /// most 0.001, as libass skips such a blur.
 #[must_use]
 pub fn gaussian_blur(src: &[u8], width: usize, height: usize, r2x: f64, r2y: f64) -> Blurred {
-    if (r2x <= 0.001 && r2y <= 0.001) || width == 0 || height == 0 || src.len() < width * height {
-        return Blurred {
-            width,
-            height,
-            left: 0,
-            top: 0,
-            data: src.to_vec(),
+    BlurMemory::default().blur(src, (width, height), r2x, r2y)
+}
+
+/// The memory that blurs work in, for the next ones to use again.
+#[derive(Default)]
+pub(crate) struct BlurMemory {
+    planes: Planes,
+    /// Whether anything was blurred since [`Self::drop_unused`].
+    is_used: bool,
+}
+
+impl BlurMemory {
+    /// [`gaussian_blur`] in this memory.
+    pub(crate) fn blur(
+        &mut self,
+        src: &[u8],
+        (width, height): (usize, usize),
+        r2x: f64,
+        r2y: f64,
+    ) -> Blurred {
+        let is_empty = width == 0 || height == 0 || src.len() < width * height;
+        if (r2x <= 0.001 && r2y <= 0.001) || is_empty {
+            return Blurred {
+                width,
+                height,
+                left: 0,
+                top: 0,
+                data: src.to_vec(),
+            };
+        }
+        let [blur_x, blur_y] = [r2x, r2y].map(Method::of);
+        let weights_x = blur_x.weights(r2x);
+        let weights_y = if r2y == r2x {
+            weights_x
+        } else {
+            blur_y.weights(r2y)
         };
-    }
-    let blur_x = find_best_method(r2x);
-    let blur_y = if r2y == r2x {
-        blur_x
-    } else {
-        find_best_method(r2y)
-    };
 
-    let mut plane = unpack(&src[..width * height], width, height);
-    for _ in 0..blur_y.level {
-        plane = shrink_vert(&plane);
-    }
-    for _ in 0..blur_x.level {
-        plane = shrink_horz(&plane);
-    }
-    plane = blur_horz(&plane, &blur_x.coeff[..blur_x.radius]);
-    plane = blur_vert(&plane, &blur_y.coeff[..blur_y.radius]);
-    for _ in 0..blur_x.level {
-        plane = expand_horz(&plane);
-    }
-    for _ in 0..blur_y.level {
-        plane = expand_vert(&plane);
+        self.is_used = true;
+        let planes = &mut self.planes;
+        planes.unpack(src, width, height);
+        for _ in 0..blur_y.level {
+            shrink_vert(planes);
+        }
+        for _ in 0..blur_x.level {
+            shrink_horz(planes);
+        }
+        blur_horz(planes, &weights_x[..blur_x.radius]);
+        blur_vert(planes, &weights_y[..blur_y.radius]);
+        for _ in 0..blur_x.level {
+            expand_horz(planes);
+        }
+        for _ in 0..blur_y.level {
+            expand_vert(planes);
+        }
+
+        Blurred {
+            width: planes.current.width,
+            height: planes.current.height,
+            left: -blur_x.spread(),
+            top: -blur_y.spread(),
+            data: planes.pack(),
+        }
     }
 
-    Blurred {
-        width: plane.width,
-        height: plane.height,
-        left: -spread(&blur_x),
-        top: -spread(&blur_y),
-        data: pack(&plane),
+    /// The bytes that are kept for the next blurs.
+    pub(crate) fn kept_bytes(&self) -> KeptBytes {
+        let all = self.planes.kept_bytes();
+        KeptBytes {
+            all,
+            used: if self.is_used { all } else { 0 },
+        }
+    }
+
+    /// Give the memory back if nothing was blurred since the last time.
+    pub(crate) fn drop_unused(&mut self) {
+        if !core::mem::take(&mut self.is_used) {
+            *self = Self::default();
+        }
     }
 }
 

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 use super::be_blur;
-use super::cascade_blur::{self, gaussian_blur, gaussian_blur_in_place, Reach};
+use super::cascade_blur::{self, gaussian_blur_in_place, BlurMemory, Reach};
 use super::coverage::ops::{pad, Positioned};
 use super::coverage::CoverageTile;
 
@@ -73,16 +73,21 @@ pub(crate) fn can_blur(size: (i64, i64), radius: (f64, f64)) -> bool {
 /// `tile` softened by a `\blur` with the `radius` in screen pixels across and
 /// down and by a `\be` with these `passes`, and grown by as much as they
 /// spread. libass makes room for the `\be` first (`ass_composite_construct`).
-pub(crate) fn blur_tile(tile: Positioned, radius: (f64, f64), passes: u32) -> Positioned {
+pub(crate) fn blur_tile(
+    tile: Positioned,
+    radius: (f64, f64),
+    passes: u32,
+    memory: &mut BlurMemory,
+) -> Positioned {
     let steps = (blur_step(radius.0), blur_step(radius.1));
     let (mut tile, mut x, mut y) = match be_blur::padding(passes) {
         0 => tile,
         padding => pad(&tile, padding),
     };
     if steps != (0, 0) {
-        let (width, height) = (tile.width as usize, tile.height as usize);
+        let size = (tile.width as usize, tile.height as usize);
         let (r2x, r2y) = (step_variance(steps.0), step_variance(steps.1));
-        let blurred = gaussian_blur(&tile.data, width, height, r2x, r2y);
+        let blurred = memory.blur(&tile.data, size, r2x, r2y);
         tile = CoverageTile {
             width: blurred.width as u32,
             height: blurred.height as u32,
