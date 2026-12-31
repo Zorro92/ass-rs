@@ -389,7 +389,7 @@ let style_line_v4plusplus = StyleBuilder::new()
 
 ## 10. Format Detection and Automatic Handling
 
-`ass-editor` automatically detects whether a script uses v4+ or v4++ format and handles both seamlessly:
+`ass-editor` automatically detects whether a script uses v4+ or v4++ format and handles both seamlessly. The styles of both are in a `[V4+ Styles]` section: `[V4++ Styles]` is unknown, as in libass, and its styles are left out.
 
 ```rust
 use ass_editor::EditorDocument;
@@ -409,7 +409,7 @@ let doc_v4plusplus = EditorDocument::from_content(r#"
 [Script Info]
 ScriptType: v4.00++
 
-[V4++ Styles]
+[V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginT, MarginB, Encoding, RelativeTo
 Style: Default,Arial,20,&HFFFFFF,&H0,&H0,&H0,0,0,0,0,100,100,0,0,1,2,0,2,10,10,15,25,1,0
 "#).unwrap();

@@ -48,7 +48,7 @@ The `Event` struct represents a single line in the `[Events]` section. This is t
 
 ### `Style`
 
-The `Style` struct represents a single style definition from the `[V4+ Styles]` or `[V4++ Styles]` section. It defines the appearance of dialogue text, including font, colors, margins, and more.
+The `Style` struct represents a single style definition from the `[V4+ Styles]` or `[V4 Styles]` section. It defines the appearance of dialogue text, including font, colors, margins, and more.
 
 -   **`style.name`**: The unique name of the style.
 -   **`style.fontname`**, **`style.fontsize`**: Font properties.
@@ -216,6 +216,8 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginT, MarginB, Encoding, RelativeTo
 ```
 
+A section named `[V4++ Styles]` is unknown, as in libass: its styles are left out, with a warning. The fields of v4++ are read from `[V4+ Styles]` sections.
+
 ### Event Definitions
 
 **V4+ Format:**
@@ -259,7 +261,7 @@ let v4plusplus_script = r#"
 [Script Info]
 ScriptType: v4.00++
 
-[V4++ Styles]
+[V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginT, MarginB, Encoding, RelativeTo
 Style: Default,Arial,20,&HFFFFFF,&H0,&H0,&H0,0,0,0,0,100,100,0,0,1,2,0,2,10,10,15,25,1,0
 
