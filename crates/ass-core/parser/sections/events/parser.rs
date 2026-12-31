@@ -4,7 +4,7 @@
 //! line handling, and the whitespace/comment control helpers used while
 //! scanning event entries.
 
-use super::EventsParser;
+use super::{fields::EventFormat, EventsParser};
 use crate::parser::{
     ast::Section, errors::ParseIssue, position_tracker::PositionTracker,
     sections::SectionParseResult, ParseResult,
@@ -31,6 +31,7 @@ impl<'a> EventsParser<'a> {
             ),
             issues: Vec::new(),
             format: None,
+            columns: EventFormat::of(None),
         }
     }
 
@@ -46,6 +47,7 @@ impl<'a> EventsParser<'a> {
             tracker: PositionTracker::new_at(source, start_position, start_line, 1),
             issues: Vec::new(),
             format: Some(format.to_vec()),
+            columns: EventFormat::of(Some(format)),
         }
     }
 
@@ -97,6 +99,7 @@ impl<'a> EventsParser<'a> {
     fn parse_format_line(&mut self, line: &'a str) {
         if let Some(format_data) = line.strip_prefix("Format:") {
             let fields: Vec<&'a str> = format_data.split(',').map(str::trim).collect();
+            self.columns = EventFormat::of(Some(&fields));
             self.format = Some(fields);
         }
     }

@@ -15,6 +15,7 @@ mod streaming_tests;
 
 use crate::parser::{errors::ParseIssue, position_tracker::PositionTracker};
 use alloc::vec::Vec;
+use fields::EventFormat;
 
 /// The text of an event out of its `field`, the last one of the line. The
 /// spaces before the text belong to it. Of those after it libass drops only
@@ -40,4 +41,6 @@ pub struct EventsParser<'a> {
     issues: Vec<ParseIssue>,
     /// Format fields for the events section
     format: Option<Vec<&'a str>>,
+    /// What the fields of a line are for
+    columns: EventFormat,
 }
