@@ -196,6 +196,11 @@ pub fn segment_text_with_tags(
             pos = block_end;
         } else if is_drawing {
             let end = pos + drawing_len(rest);
+            if end == text.len() {
+                current_text.push_str(rest);
+                segment_start = pos;
+                break;
+            }
             let tags = Arc::new(reader.tags.clone());
             segments.push(TextSegment::new(text[pos..end].into(), pos..end, tags));
             reader.tags.karaoke = None;

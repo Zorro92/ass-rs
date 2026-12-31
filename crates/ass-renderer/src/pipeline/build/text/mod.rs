@@ -2,7 +2,11 @@
 //! per-run colours/alpha/fade, effects, and the positioned `TextData` layers.
 
 #[cfg(feature = "nostd")]
-use alloc::{boxed::Box, string::ToString, vec::Vec};
+use alloc::{
+    boxed::Box,
+    string::{String, ToString},
+    vec::Vec,
+};
 #[cfg(not(feature = "nostd"))]
 use std::{boxed::Box, string::ToString, vec::Vec};
 
@@ -233,8 +237,11 @@ impl super::SoftwarePipeline {
                 let mut layer = TextData {
                     event: 0,
                     fill_pass: DrawPass::Fill,
-                    text: segment.text.clone(),
-                    font_family: font.family.to_string(),
+                    text: segment.text,
+                    font_family: match drawing {
+                        Some(_) => String::new(),
+                        None => font.family.to_string(),
+                    },
                     font_size,
                     color: colors.fill,
                     x: origin.0 + run_x,

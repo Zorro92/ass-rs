@@ -10,6 +10,8 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use smallvec::SmallVec;
+
 use crate::backends::be_blur;
 use crate::backends::blur;
 use crate::backends::cascade_blur::BlurMemory;
@@ -31,7 +33,7 @@ const MAX_BYTES: usize = 64 << 20;
 /// Everything a run's masks depend on.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct RunKey {
-    glyphs: Vec<ShapesKey>,
+    glyphs: SmallVec<[ShapesKey; 1]>,
     /// The steps of the blur across and down.
     blur: (u32, u32),
     edge_blur: u32,

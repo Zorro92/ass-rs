@@ -10,6 +10,7 @@
 
 #[cfg(feature = "nostd")]
 use alloc::{sync::Arc, vec::Vec};
+use smallvec::SmallVec;
 #[cfg(not(feature = "nostd"))]
 use tiny_skia::Point;
 
@@ -23,7 +24,7 @@ use crate::utils::to_64ths;
 #[derive(Clone, Debug, Default)]
 pub struct DrawingShape {
     /// The drawing, which has no outline if it only takes up room, or the boxes.
-    parts: Vec<PlacedOutline>,
+    parts: SmallVec<[PlacedOutline; 1]>,
     /// Horizontal advance: the scaled bounding-box width.
     pub advance: f32,
     /// Room besides that, where upright text follows an italic drawing.
@@ -56,7 +57,7 @@ impl DrawingShape {
         let ascent = (f64::from(outline.bounds.height()) - descent) * scale_y;
         let advance = f64::from(outline.bounds.width()) * scale_x;
         let mut shape = Self {
-            parts: Vec::new(),
+            parts: SmallVec::new(),
             advance: to_64ths(advance) as f32,
             room: 0.0,
             ascent: to_64ths(ascent) as f32,

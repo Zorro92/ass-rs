@@ -193,7 +193,7 @@ pub struct TextData {
     pub fill_pass: DrawPass,
     /// Text content
     pub text: TextPart,
-    /// Font family
+    /// Font family, empty for a drawing
     pub font_family: String,
     /// Font size in pixels, scaled by `\fscx` and `\fscy`
     pub font_size: shaping::GlyphSize,

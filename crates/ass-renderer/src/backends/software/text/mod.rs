@@ -125,12 +125,12 @@ impl super::SoftwareBackend {
         if let Some((colour, ..)) = run.shadow {
             let shadow = masks.shadow(run.shadow_place(), data.shadow_under_fill);
             let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));
-            passes.extend(DrawPass::Shadow, self.clipped(bitmap, &run));
+            self.push_clipped(bitmap, &run, DrawPass::Shadow, passes);
         }
         if let Some((colour, _, _)) = run.border {
             let border = masks.border(data.border_under_fill);
             let bitmap = border.map(|mask| coloured(mask, pixel, colour));
-            passes.extend(DrawPass::Border, self.clipped(bitmap, &run));
+            self.push_clipped(bitmap, &run, DrawPass::Border, passes);
         }
         if let Some(mask) = &masks.fill {
             let fill = |colour| coloured(mask, pixel, colour);
@@ -149,7 +149,7 @@ impl super::SoftwareBackend {
                 None => (Some(fill(data.color)), None),
             };
             let bitmaps = sung.into_iter().chain(unsung);
-            passes.extend(data.fill_pass, self.clipped(bitmaps, &run));
+            self.push_clipped(bitmaps, &run, data.fill_pass, passes);
         }
         Ok(())
     }
@@ -238,13 +238,20 @@ impl super::SoftwareBackend {
         masks
     }
 
-    /// What the run's clips keep of its `bitmaps`, moved clear of other events.
-    /// Of a run that moves, only what was in the frame before is kept.
-    fn clipped(
+    /// Add what the run's clips keep of its `bitmaps`, moved clear of other
+    /// events, to what `pass` draws. Of a run that moves, only what was in the
+    /// frame before is kept.
+    fn push_clipped(
         &mut self,
         bitmaps: impl IntoIterator<Item = RenderBitmap>,
         run: &RunEffects,
-    ) -> Vec<RenderBitmap> {
+        pass: DrawPass,
+        passes: &mut EventPasses,
+    ) {
+        if run.clip.is_none() && run.clip_shape.is_none() && run.shift == 0 {
+            passes.extend(pass, bitmaps);
+            return;
+        }
         let mut bitmaps: Vec<_> = bitmaps.into_iter().collect();
         let frame = self.size;
         let whole = ClipRect::from_corners(0.0, 0.0, frame.0 as f32, frame.1 as f32, false);
@@ -268,7 +275,7 @@ impl super::SoftwareBackend {
         for bitmap in &mut bitmaps {
             bitmap.move_down(run.shift);
         }
-        bitmaps
+        passes.extend(pass, bitmaps);
     }
 }
 
