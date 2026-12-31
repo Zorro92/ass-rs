@@ -245,11 +245,34 @@ fn new_id() -> u64 {
 mod tests {
     use super::*;
 
+    struct NoFonts;
+
+    impl PlatformFonts for NoFonts {
+        fn substitutes(&self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn fallback(&self, _: &str, _: Option<char>) -> Option<String> {
+            None
+        }
+    }
+
     #[test]
     fn files_that_are_not_fonts_are_left_out() {
         let fonts = FontSet::system();
         let same = fonts.with_files_first([Vec::new(), b"not a font".to_vec()]);
         assert_eq!(same.id(), fonts.id());
+    }
+
+    #[test]
+    fn copies_share_the_names() {
+        let fonts = FontSet::new(FontDatabase::new());
+        let copy = fonts.with_platform(NoFonts);
+        fonts.names();
+        assert!(copy.names.get().is_some());
+        let changed = &mut fonts.clone();
+        changed.database_mut();
+        assert!(changed.names.get().is_none());
     }
 
     #[test]

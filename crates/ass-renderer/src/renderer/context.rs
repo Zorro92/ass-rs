@@ -23,7 +23,9 @@ pub struct RenderContext {
 }
 
 impl RenderContext {
-    /// Create a new render context with the given dimensions
+    /// Create a new render context with the given dimensions and the installed
+    /// fonts, which are looked for once. A font file is read again for every such
+    /// context, see [`with_fonts_of`](Self::with_fonts_of).
     pub fn new(width: u32, height: u32) -> Self {
         Self::with_fonts(width, height, FontSet::system())
     }
@@ -32,6 +34,26 @@ impl RenderContext {
     /// installed fonts
     pub fn with_font_database(width: u32, height: u32, font_database: FontDatabase) -> Self {
         Self::with_fonts(width, height, FontSet::new(font_database))
+    }
+
+    /// Create a context for frames of another size with the fonts of `other`,
+    /// also those that were added to it. All else is as in a new context.
+    ///
+    /// Both share what was read of the fonts. That takes much of the time for the
+    /// first frame of a renderer, so a player should keep one context as long as
+    /// it runs, and make those for its renderers from that one:
+    ///
+    /// ```
+    /// use ass_renderer::RenderContext;
+    ///
+    /// let fonts = RenderContext::new(0, 0);
+    /// fonts.read_font_names();
+    ///
+    /// let context = RenderContext::with_fonts_of(&fonts, 1920, 1080);
+    /// assert_eq!(context.width(), 1920);
+    /// ```
+    pub fn with_fonts_of(other: &Self, width: u32, height: u32) -> Self {
+        Self::with_fonts(width, height, other.fonts.clone())
     }
 
     fn with_fonts(width: u32, height: u32, fonts: FontSet) -> Self {
@@ -98,6 +120,12 @@ impl RenderContext {
     /// loaded first is used: see [`add_fonts`](Self::add_fonts).
     pub fn font_database_mut(&mut self) -> &mut FontDatabase {
         self.fonts.database_mut()
+    }
+
+    /// Read the names of all fonts now instead of for the first text. They are
+    /// read once for a context and those that share its fonts.
+    pub fn read_font_names(&self) {
+        self.fonts.names();
     }
 
     /// Add font files, such as those that come with a video. They are used

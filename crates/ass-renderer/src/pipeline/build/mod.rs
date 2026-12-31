@@ -1,7 +1,8 @@
 //! Fixed software pipeline implementation with proper style resolution
 
+use fontdb::Database as FontDatabase;
+
 use crate::pipeline::font_set::FontSet;
-use crate::pipeline::shaping::GlyphRenderer;
 
 mod animated;
 mod drawing;
@@ -22,11 +23,9 @@ use style_sheet::StyleSheet;
 
 /// Software rendering pipeline with proper style inheritance
 pub struct SoftwarePipeline {
-    /// Fonts of the last [`RenderContext`](crate::renderer::RenderContext)
+    /// Fonts of the last [`RenderContext`](crate::renderer::RenderContext), none
+    /// before the first events
     fonts: FontSet,
-    /// Glyph renderer
-    #[allow(dead_code)] // Glyph rendering component - used in future rendering features
-    glyph_renderer: GlyphRenderer,
     /// Keeps simultaneous events clear of each other
     stacking: Stacking,
     /// Render cache for performance
@@ -61,8 +60,7 @@ impl SoftwarePipeline {
     /// Create a new fixed software pipeline
     pub fn new() -> Self {
         Self {
-            fonts: FontSet::system(),
-            glyph_renderer: GlyphRenderer::new(),
+            fonts: FontSet::new(FontDatabase::new()),
             stacking: Stacking::default(),
             cache: crate::cache::RenderCache::new(),
             styles: StyleSheet::default(),
@@ -79,18 +77,9 @@ impl SoftwarePipeline {
     /// Create with specific dimensions
     pub fn with_dimensions(width: f32, height: f32) -> Self {
         Self {
-            fonts: FontSet::system(),
-            glyph_renderer: GlyphRenderer::new(),
-            stacking: Stacking::default(),
-            cache: crate::cache::RenderCache::new(),
-            styles: StyleSheet::default(),
             play_res_x: width.max(1.0) as u32, // Use provided dimensions as default
             play_res_y: height.max(1.0) as u32, // Use provided dimensions as default
-            layout_res: None,
-            scaled_border_and_shadow: false,
-            wrap_style: 0,
-            kerning: false,
-            language: None,
+            ..Self::new()
         }
     }
 }

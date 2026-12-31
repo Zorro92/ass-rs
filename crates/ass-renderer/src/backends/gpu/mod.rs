@@ -65,8 +65,7 @@ impl GpuBackend {
         ))
         .map_err(|e| RenderError::BackendError(format!("wgpu request_device failed: {e}")))?;
 
-        let context = RenderContext::new(width, height);
-        let software = SoftwareBackend::new(&context)?;
+        let software = SoftwareBackend::without_fonts(width, height)?;
         let compositor = Compositor::new(&device);
 
         Ok(Self {

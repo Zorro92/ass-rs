@@ -199,8 +199,7 @@ pub fn create_backend(
 
         #[cfg(feature = "software-backend")]
         BackendType::Software => {
-            let context = crate::renderer::RenderContext::new(width, height);
-            let backend = software::SoftwareBackend::new(&context)?;
+            let backend = software::SoftwareBackend::without_fonts(width, height)?;
             Ok(Box::new(backend))
         }
 
