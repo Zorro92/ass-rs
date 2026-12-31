@@ -29,44 +29,47 @@ pub fn blur(buf: &mut [u8], width: usize, height: usize, channels: usize, passes
     if passes == 0 || channels == 0 || buf.len() != width * height * channels || buf.is_empty() {
         return;
     }
-    let mut rows = vec![0u16; buf.len()];
+    let stride = width * channels;
+    let mut sums = vec![0; buf.len() + 2 * stride];
     if passes > 1 {
         for value in buf.iter_mut() {
             *value = ((*value >> 1) + 1) >> 1;
         }
         for _ in 1..passes {
-            blur_pass(buf, &mut rows, width * channels, channels);
+            blur_pass(buf, &mut sums, stride, channels);
         }
         for value in buf.iter_mut() {
-            let wide = u16::from(*value) << 2;
-            *value = u8::try_from(wide - u16::from(*value > 32)).unwrap_or(u8::MAX);
+            *value = (*value << 2).wrapping_sub(u8::from(*value > 32));
         }
     }
-    blur_pass(buf, &mut rows, width * channels, channels);
+    blur_pass(buf, &mut sums, stride, channels);
 }
 
 /// One `[1 2 1] × [1 2 1] / 16` pass over rows of `stride` bytes, with
-/// neighbouring samples `channels` bytes apart horizontally. `rows` is
-/// scratch space the size of `buf` for the horizontal sums.
-fn blur_pass(buf: &mut [u8], rows: &mut [u16], stride: usize, channels: usize) {
-    for (row, sums) in buf.chunks_exact(stride).zip(rows.chunks_exact_mut(stride)) {
-        for (i, sum) in sums.iter_mut().enumerate() {
-            let left = if i >= channels { row[i - channels] } else { 0 };
-            let right = row.get(i + channels).copied().unwrap_or(0);
-            *sum = u16::from(left) + 2 * u16::from(row[i]) + u16::from(right);
+/// neighbouring samples `channels` bytes apart horizontally. `sums` is
+/// scratch space for the horizontal sums, with a row of zeros above and below
+/// them.
+fn blur_pass(buf: &mut [u8], sums: &mut [u16], stride: usize, channels: usize) {
+    let rows = buf.chunks_exact(stride);
+    for (row, sums) in rows.zip(sums[stride..].chunks_exact_mut(stride)) {
+        for (sum, &value) in sums.iter_mut().zip(row) {
+            *sum = 2 * u16::from(value);
+        }
+        for (sum, &left) in sums[channels..].iter_mut().zip(row) {
+            *sum += u16::from(left);
+        }
+        for (sum, &right) in sums.iter_mut().zip(&row[channels..]) {
+            *sum += u16::from(right);
         }
     }
-    let height = buf.len() / stride;
-    for (index, value) in buf.iter_mut().enumerate() {
-        let y = index / stride;
-        let up = if y > 0 { rows[index - stride] } else { 0 };
-        let down = if y + 1 < height {
-            rows[index + stride]
-        } else {
-            0
-        };
-        let total = up + 2 * rows[index] + down;
-        *value = u8::try_from(total >> 4).unwrap_or(u8::MAX);
+    let around = sums.windows(3 * stride).step_by(stride);
+    for (row, sums) in buf.chunks_exact_mut(stride).zip(around) {
+        let (above, others) = sums.split_at(stride);
+        let (middle, below) = others.split_at(stride);
+        let sums = above.iter().zip(middle).zip(below);
+        for (value, ((above, middle), below)) in row.iter_mut().zip(sums) {
+            *value = ((above + 2 * middle + below) >> 4) as u8;
+        }
     }
 }
 
