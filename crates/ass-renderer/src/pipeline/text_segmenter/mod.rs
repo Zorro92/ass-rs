@@ -4,9 +4,9 @@ use core::mem;
 use core::ops::Range;
 
 #[cfg(feature = "nostd")]
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
-use std::{string::String, vec::Vec};
+use std::{string::String, sync::Arc, vec::Vec};
 
 use super::shaping::TextFlow;
 use super::tag_processor::{ProcessedTags, TagContext, TagReader};
@@ -36,7 +36,7 @@ pub struct TextSegment {
     /// Ending position in original text  
     pub end: usize,
     /// Active tags for this segment
-    pub tags: ProcessedTags,
+    pub tags: Arc<ProcessedTags>,
     /// Where the letter is in `text` that takes as much room as it covers,
     /// because upright text follows its slant.
     pub roomy_letter: Option<usize>,
@@ -50,6 +50,25 @@ pub struct TextSegment {
 }
 
 impl TextSegment {
+    /// The `text` at the bytes `place` of the event's, all of it with `tags`.
+    fn new(text: TextPart, place: Range<usize>, tags: Arc<ProcessedTags>) -> Self {
+        Self {
+            text,
+            start: place.start,
+            end: place.end,
+            tags,
+            roomy_letter: None,
+            later_fade: None,
+            breaks: Vec::new(),
+            piece: None,
+        }
+    }
+
+    /// The tags, to change those of this segment alone.
+    pub(crate) fn tags_mut(&mut self) -> &mut ProcessedTags {
+        Arc::make_mut(&mut self.tags)
+    }
+
     /// Whether the text is a `\p` drawing.
     pub(crate) fn is_drawing(&self) -> bool {
         self.tags.drawing_mode.is_some_and(|level| level > 0)
@@ -61,7 +80,7 @@ impl TextSegment {
         self.drop_start(len);
         if let Some((at, fade)) = self.later_fade.take() {
             if at <= len {
-                self.tags.fade = Some(fade);
+                self.tags_mut().fade = Some(fade);
             } else {
                 self.later_fade = Some((at - len, fade));
             }
@@ -166,16 +185,9 @@ pub fn segment_text_with_tags(
             let block_end = pos + block.len() + "{}".len();
             if block.contains('\\') {
                 if !current_text.is_empty() {
-                    segments.push(TextSegment {
-                        text: mem::take(&mut current_text).into(),
-                        start: segment_start,
-                        end: pos,
-                        tags: reader.tags.clone(),
-                        roomy_letter: None,
-                        later_fade: None,
-                        breaks: Vec::new(),
-                        piece: None,
-                    });
+                    let text = mem::take(&mut current_text).into();
+                    let tags = Arc::new(reader.tags.clone());
+                    segments.push(TextSegment::new(text, segment_start..pos, tags));
                     reader.tags.karaoke = None;
                 }
                 reader.read_block(block);
@@ -184,16 +196,8 @@ pub fn segment_text_with_tags(
             pos = block_end;
         } else if is_drawing {
             let end = pos + drawing_len(rest);
-            segments.push(TextSegment {
-                text: text[pos..end].into(),
-                start: pos,
-                end,
-                tags: reader.tags.clone(),
-                roomy_letter: None,
-                later_fade: None,
-                breaks: Vec::new(),
-                piece: None,
-            });
+            let tags = Arc::new(reader.tags.clone());
+            segments.push(TextSegment::new(text[pos..end].into(), pos..end, tags));
             reader.tags.karaoke = None;
             pos = end;
         } else {
@@ -202,25 +206,20 @@ pub fn segment_text_with_tags(
         }
     }
 
-    let last_tags = reader.tags;
+    let last_tags = Arc::new(reader.tags);
     let ends_in_segment = segments
         .last()
         .is_some_and(|segment| segment.end == text.len());
     if !ends_in_segment {
-        segments.push(TextSegment {
-            text: current_text.into(),
-            start: segment_start,
-            end: text.len(),
-            tags: last_tags.clone(),
-            roomy_letter: None,
-            later_fade: None,
-            breaks: Vec::new(),
-            piece: None,
-        });
+        let place = segment_start..text.len();
+        let tags = Arc::clone(&last_tags);
+        segments.push(TextSegment::new(current_text.into(), place, tags));
     }
 
     for segment in &mut segments {
-        segment.tags.copy_event_tags(&last_tags);
+        if !Arc::ptr_eq(&segment.tags, &last_tags) {
+            segment.tags_mut().copy_event_tags(&last_tags);
+        }
     }
     segments
 }

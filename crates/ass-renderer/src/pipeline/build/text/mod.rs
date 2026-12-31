@@ -112,7 +112,7 @@ impl super::SoftwarePipeline {
         let clip_shape = self.clip_shape(&segments[0].tags, scales.frame);
 
         for segment in &mut segments {
-            let rotation_z = &mut segment.tags.font.rotation_z;
+            let rotation_z = &mut segment.tags_mut().font.rotation_z;
             rotation_z.get_or_insert(defaults.angle);
         }
 
@@ -192,12 +192,12 @@ impl super::SoftwarePipeline {
             let mut line_layers = Vec::with_capacity(line_segments.len());
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 climb.reach(&segment);
-                let tags = segment.tags.clone();
+                let tags = &*segment.tags;
                 let karaoke_letters = karaoke.letters_of(&segment);
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
                 // Shape the text first to get dimensions for proper alignment
-                let font = RunFont::resolve(&tags, &defaults, &scales);
+                let font = RunFont::resolve(tags, &defaults, &scales);
                 let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
 
@@ -220,14 +220,14 @@ impl super::SoftwarePipeline {
                 }
 
                 // Resolve colours, alpha overrides, and fade for this run.
-                let mut colors = resolve_run_colors(&tags, &defaults);
+                let mut colors = resolve_run_colors(tags, &defaults);
                 let karaoke = tags.karaoke.and_then(|run| {
                     let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
                     karaoke_effect(run, now_ms, rotation_z, &mut colors)
                 });
 
                 let border = RunBorder::resolve(
-                    &tags,
+                    tags,
                     segment_style,
                     &defaults,
                     &run_ctx,
@@ -267,7 +267,7 @@ impl super::SoftwarePipeline {
 
                 // Add effects (formatting, outline/shadow/blur, rotation, shear,
                 // scale, clip).
-                self.push_text_effects(&mut layer, &tags, &border, &run_ctx, &defaults);
+                self.push_text_effects(&mut layer, tags, &border, &run_ctx, &defaults);
                 climb.lift(&mut layer, &shaped);
                 if border.boxed {
                     let run = BoxedRun {

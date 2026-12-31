@@ -36,7 +36,7 @@ impl super::super::SoftwarePipeline {
             }
             if let Some(style) = found.iter().find(|style| style.name == name) {
                 let defaults = self.resolve_text_defaults(style);
-                fill_unset(&mut segment.tags, &defaults);
+                fill_unset(segment.tags_mut(), &defaults);
             }
         }
         found

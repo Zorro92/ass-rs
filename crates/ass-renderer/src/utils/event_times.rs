@@ -70,6 +70,9 @@ fn ms(time: FrameTime) -> i64 {
 /// with `sscanf`): each part is a whole number of any size, so `0:00:60.00` is
 /// a minute and `.5` five centiseconds. A time without all four parts is 0.
 fn read_time(text: &str) -> i64 {
+    if let Some(time) = read_usual_time(text.as_bytes()) {
+        return time;
+    }
     let parts = || {
         let (hours, rest) = take_int(text)?;
         let (minutes, rest) = take_int(rest.strip_prefix(':')?)?;
@@ -77,9 +80,26 @@ fn read_time(text: &str) -> i64 {
         let (centiseconds, _) = take_int(rest.strip_prefix('.')?)?;
         Some([hours, minutes, seconds, centiseconds].map(i64::from))
     };
-    parts().map_or(0, |[hours, minutes, seconds, centiseconds]| {
-        ((hours * 60 + minutes) * 60 + seconds) * 100 + centiseconds
-    })
+    parts().map_or(0, in_centiseconds)
+}
+
+/// The centiseconds of a time of the usual ten characters, in which each part
+/// but the hour has two digits.
+fn read_usual_time(text: &[u8]) -> Option<i64> {
+    let &[h, b':', m1, m0, b':', s1, s0, b'.', c1, c0] = text else {
+        return None;
+    };
+    let digits = [h, m1, m0, s1, s0, c1, c0];
+    if !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let [h, m1, m0, s1, s0, c1, c0] = digits.map(|digit| i64::from(digit - b'0'));
+    let parts = [h, m1 * 10 + m0, s1 * 10 + s0, c1 * 10 + c0];
+    Some(in_centiseconds(parts))
+}
+
+fn in_centiseconds([hours, minutes, seconds, centiseconds]: [i64; 4]) -> i64 {
+    ((hours * 60 + minutes) * 60 + seconds) * 100 + centiseconds
 }
 
 #[cfg(test)]
@@ -92,6 +112,10 @@ mod tests {
             ("1:02:03.45", 372_345),
             ("0:00:60.00", 6_000),
             ("99:99:99.99", 36_243_999),
+            ("9:87:65.43", 3_768_543),
+            ("0:00:0-.05", 0),
+            ("0:0-1:01.00", 0),
+            ("0:01:+1.00", 6_100),
             (" 0: 0: 1. 5x", 105),
             ("+0:+0:+9.+0", 900),
             ("0:00:00.6000", 6_000),
