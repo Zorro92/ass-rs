@@ -100,3 +100,32 @@ fn a_shape_without_coverage_has_nothing_inside() {
     let kept = parts(nothing.clip_bitmap(all(), true));
     assert_eq!(kept, Some((4, 3, 2, vec![9, 8])));
 }
+
+/// Blocks that the mask covers wholly, partly and not at all.
+#[test]
+fn every_pixel_of_a_long_row_is_multiplied() {
+    let coverage: Vec<u8> = (0..70_u8)
+        .map(|at| match at {
+            0..=20 => 255,
+            21..=40 | 48..=69 => 0,
+            _ => at * 5,
+        })
+        .collect();
+    let row = |data: Vec<u8>| CoverageTile {
+        width: 70,
+        height: 1,
+        data: Arc::new(data),
+    };
+    let mask = ShapeMask::new(Some((row(coverage.clone()), 3, 0)));
+    let values: Vec<u8> = (0..70).map(|at| 255 - at).collect();
+    for inverse in [false, true] {
+        let out = parts(mask.clip_bitmap(bitmap(4, 0, 70, &values), inverse)).expect("overlap");
+        for (at, &value) in values[..69].iter().enumerate() {
+            let covered = u16::from(coverage[at + 1]);
+            let kept = if inverse { 255 - covered } else { covered };
+            let want = (u16::from(value) * kept + 255) >> 8;
+            assert_eq!(u16::from(out.3[at]), want, "{at} {inverse}");
+        }
+        assert_eq!(out.3.get(69), inverse.then_some(&values[69]));
+    }
+}
