@@ -95,7 +95,7 @@ impl super::SoftwarePipeline {
         let end = &segments[segments.len() - 1];
         let end_style = segment_style(end, &reset_styles, style);
         let margins = Margins::resolve(event, end_style);
-        let shadow_box = ShadowBox::of_event(&end.tags, end_style, &defaults, &scales);
+        let shadow_box = ShadowBox::of_event(&end.tags, end_style, &defaults, &scales, moment);
         let position = script_position(event_tags, moment);
         let is_pinned = event_tags.is_pinned();
         let encoding = end.tags.formatting.encoding;
@@ -220,7 +220,7 @@ impl super::SoftwarePipeline {
                 }
 
                 // Resolve colours, alpha overrides, and fade for this run.
-                let mut colors = resolve_run_colors(tags, &defaults);
+                let mut colors = resolve_run_colors(tags, &defaults, moment);
                 let karaoke = tags.karaoke.and_then(|run| {
                     let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
                     karaoke_effect(run, now_ms, rotation_z, &mut colors)

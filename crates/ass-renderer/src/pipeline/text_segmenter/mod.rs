@@ -9,7 +9,7 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 use std::{string::String, sync::Arc, vec::Vec};
 
 use super::shaping::TextFlow;
-use super::tag_processor::{ProcessedTags, TagContext, TagReader};
+use super::tag_processor::{Fade, ProcessedTags, TagContext, TagReader};
 use super::TextPart;
 
 /// The place of a run in the text of its event, or that of a piece of a run where
@@ -40,9 +40,9 @@ pub struct TextSegment {
     /// Where the letter is in `text` that takes as much room as it covers,
     /// because upright text follows its slant.
     pub roomy_letter: Option<usize>,
-    /// Where in `text` a fade starts and its alpha. As in libass, the text
-    /// on the same line still looks like the start of the segment.
-    pub later_fade: Option<(usize, i32)>,
+    /// Where in `text` a fade starts. As in libass, the text on the same line
+    /// still looks like the start of the segment.
+    pub later_fade: Option<(usize, Fade)>,
     /// Where in `text` lines start that would not fit on the one before.
     pub breaks: Vec<usize>,
     /// The place of `text` in the event's text, if there is more than this run.
@@ -263,51 +263,52 @@ fn push_next_char(text: &str, soft_breaks: bool, out: &mut String) -> usize {
 mod tests {
     use super::{segment_text_with_tags, TagContext, TextSegment};
 
-    fn run(text: &str, later_fade: Option<(usize, i32)>) -> TextSegment {
-        let segments = segment_text_with_tags("a", &TagContext::default(), false);
-        TextSegment {
-            text: text.into(),
-            later_fade,
-            ..segments[0].clone()
-        }
+    fn run(text: &str, fade_start: Option<usize>) -> TextSegment {
+        let segments = segment_text_with_tags(r"{\fad(1,2)}a", &TagContext::default(), false);
+        let mut run = segments[0].clone();
+        run.text = text.into();
+        let fade = run.tags_mut().fade.take().expect("a fade");
+        run.later_fade = fade_start.map(|start| (start, fade));
+        run
     }
 
-    /// The text of a part, how far it is faded and where a fade starts in it.
-    fn state(part: &TextSegment) -> (&str, Option<i32>, Option<(usize, i32)>) {
-        (&part.text, part.tags.fade, part.later_fade)
+    /// The text of a part, whether it is faded and where a fade starts in it.
+    fn state(part: &TextSegment) -> (&str, bool, Option<usize>) {
+        let later_fade = part.later_fade.map(|(start, _)| start);
+        (&part.text, part.tags.fade.is_some(), later_fade)
     }
 
     #[test]
     fn a_run_goes_on_after_a_cut_in_its_line() {
         let mut start = run("abcd", None);
         let end = start.split_off(3);
-        assert_eq!(state(&start), ("abc", None, None));
-        assert_eq!(state(&end), ("d", None, None));
+        assert_eq!(state(&start), ("abc", false, None));
+        assert_eq!(state(&end), ("d", false, None));
     }
 
     #[test]
     fn a_later_fade_stays_where_it_is() {
         let parts = |fade: usize| {
-            let mut start = run("abcd", Some((fade, 9)));
+            let mut start = run("abcd", Some(fade));
             let end = start.split_off(2);
-            [start.later_fade, end.later_fade]
+            [start, end].map(|part| state(&part).2)
         };
-        assert_eq!(parts(1), [Some((1, 9)), Some((0, 9))]);
-        assert_eq!(parts(2), [None, Some((0, 9))]);
-        assert_eq!(parts(3), [None, Some((1, 9))]);
+        assert_eq!(parts(1), [Some(1), Some(0)]);
+        assert_eq!(parts(2), [None, Some(0)]);
+        assert_eq!(parts(3), [None, Some(1)]);
     }
 
     #[test]
     fn a_part_on_a_later_line_is_like_the_start_of_that_line() {
         let parts = |fade: usize| {
-            let mut start = run("a\nbcd", Some((fade, 9)));
+            let mut start = run("a\nbcd", Some(fade));
             let end = start.split_off(3);
             (start, end)
         };
         let (start, end) = parts(1);
-        assert_eq!(state(&start), ("a\nb", None, Some((1, 9))));
-        assert_eq!(state(&end), ("cd", Some(9), None));
+        assert_eq!(state(&start), ("a\nb", false, Some(1)));
+        assert_eq!(state(&end), ("cd", true, None));
         let (_, end) = parts(4);
-        assert_eq!(state(&end), ("cd", None, Some((1, 9))));
+        assert_eq!(state(&end), ("cd", false, Some(1)));
     }
 }

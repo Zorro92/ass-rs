@@ -3,7 +3,7 @@
 //! whose state at the end of the text counts.
 
 use super::alignment::{parse_alignment_tag, AlignmentTag};
-use super::fade::fade_alpha;
+use super::fade::Fade;
 use super::reader::TagReader;
 use super::split::Tag;
 use super::tag_name::TagName;
@@ -25,8 +25,7 @@ impl TagReader<'_> {
                 tags.set_alignment(tag.name.as_str(), tag.value().unwrap_or_default())
             }
             TagName::Fad | TagName::Fade => {
-                let fade = || fade_alpha(args, context.now_ms, context.duration_ms);
-                tags.fade = tags.fade.or_else(fade);
+                tags.fade = tags.fade.or_else(|| Fade::parse(args));
             }
             TagName::Clip => tags.set_clip(args, false, progress, context.play_res),
             TagName::Iclip => tags.set_clip(args, true, progress, context.play_res),

@@ -14,6 +14,7 @@ use crate::pipeline::{
     text_segmenter::TextSegment,
     TextPart,
 };
+use crate::utils::Moment;
 
 use super::trim::has_visible_text;
 use super::types::TextDefaults;
@@ -122,14 +123,18 @@ pub(super) fn run_palette(tags: &ProcessedTags, defaults: &TextDefaults) -> [[u8
     })
 }
 
-/// Resolve the colours of a run, applying the alpha overrides and any
-/// `\fad`/`\fade` effect.
+/// Resolve the colours of a run at a `moment`, applying the alpha overrides and
+/// any `\fad`/`\fade` effect.
 ///
 /// Like libass, the border keeps the area under the fill only while the
 /// primary and secondary colours are opaque and no fade is in progress, and
 /// the shadow keeps it unless the fill is fully transparent (or the run uses
 /// `\kf`/`\K`/`\ko` karaoke).
-pub(super) fn resolve_run_colors(tags: &ProcessedTags, defaults: &TextDefaults) -> RunColors {
+pub(super) fn resolve_run_colors(
+    tags: &ProcessedTags,
+    defaults: &TextDefaults,
+    moment: Moment,
+) -> RunColors {
     let palette = run_palette(tags, defaults);
     let fill_opaque = palette[0][3] == 255 && palette[1][3] == 255;
     let shadow_under_fill = palette[0][3] != 0
@@ -137,7 +142,7 @@ pub(super) fn resolve_run_colors(tags: &ProcessedTags, defaults: &TextDefaults) 
             .karaoke
             .and_then(|karaoke| karaoke.style)
             .is_some_and(|style| style != KaraokeStyle::Basic);
-    let fade = tags.fade.unwrap_or(0);
+    let fade = tags.fade.map_or(0, |fade| fade.alpha_at(moment));
     let [fill, unsung, outline, shadow] =
         palette.map(|[red, green, blue, opacity]| [red, green, blue, faded(opacity, fade)]);
     RunColors {

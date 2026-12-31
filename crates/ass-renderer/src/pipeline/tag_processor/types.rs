@@ -3,7 +3,7 @@
 use super::alignment::AlignmentTag;
 use super::clip::ClipDrawing;
 use super::karaoke::KaraokeData;
-use super::Boldness;
+use super::{Boldness, Fade};
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
@@ -33,8 +33,8 @@ pub struct ProcessedTags {
     pub clip: Option<ClipData>,
     /// Clipping shape, which applies together with `clip`
     pub clip_drawing: Option<ClipDrawing>,
-    /// ASS alpha (0 opaque) of a `\fad` or `\fade` at the moment
-    pub fade: Option<i32>,
+    /// The first `\fad` or `\fade`
+    pub fade: Option<Fade>,
     /// Karaoke tags before the text
     pub karaoke: Option<KaraokeData>,
     /// Reset style
