@@ -15,6 +15,8 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+use core::ops::Range;
+
 use super::fill::{self, Tile};
 use super::segment::{Segment, Sides, DIAGONAL, DOWN, LEFT};
 
@@ -170,6 +172,8 @@ impl Output {
         }
     }
 
+    /// Draw what is on one side of a line. The full tiles next to each other are
+    /// filled at once.
     fn half_plane(&mut self, area: Region, line: Segment, scale: i32) {
         let [x, y] = area.origin;
         let [w, h] = area.size;
@@ -180,17 +184,21 @@ impl Output {
             ((-start).max(0) & !15..size.min((limit as i32).saturating_sub(start))).step_by(16)
         };
         for dy in visible(y, h, self.height) {
+            let mut solid: Option<Range<i32>> = None;
             for dx in visible(x, w, self.width) {
                 let c = line.c - ((a * i64::from(dx) + b * i64::from(dy)) << 6);
                 let distance = center - c;
                 if (w == 16 && h == 16) || distance.abs() < radius {
                     self.tile(x + dx, y + dy, &fill::half_plane(line.ab, c, scale));
                 } else if (distance < 0) != (scale < 0) {
-                    self.solid(Region {
-                        origin: [x + dx, y + dy],
-                        size: [16, 16],
-                    });
+                    solid.get_or_insert(dx..dx).end = dx + 16;
                 }
+            }
+            if let Some(Range { start, end }) = solid {
+                self.solid(Region {
+                    origin: [x + start, y + dy],
+                    size: [end - start, 16],
+                });
             }
         }
     }
