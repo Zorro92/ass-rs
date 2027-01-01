@@ -21,8 +21,10 @@ pub struct Rasterizer {
     lines: Vec<Segment>,
     /// Where the lines of the second side of a border start, if it has one.
     second: Option<usize>,
-    /// Room for the lines that wait while others are drawn.
-    waiting: Vec<Segment>,
+    /// The lines of the area that is drawn.
+    list: Vec<u32>,
+    /// Those of the areas that wait until then.
+    waiting: Vec<u32>,
 }
 
 /// About as many lines as a part of a path is drawn with.
@@ -63,7 +65,8 @@ impl Rasterizer {
 
     /// The bytes that are kept for the next shapes.
     pub(crate) fn kept_bytes(&self) -> usize {
-        (self.lines.capacity() + self.waiting.capacity()) * size_of::<Segment>()
+        let lists = self.list.capacity() + self.waiting.capacity();
+        self.lines.capacity() * size_of::<Segment>() + lists * size_of::<u32>()
     }
 
     /// Add the edges of `path`, or some of them and return `None` if one of its
@@ -165,8 +168,12 @@ impl Rasterizer {
         let Some(grid) = self.grid() else {
             return vec![0; self.width * self.height];
         };
-        let (mut lines, mut waiting) = (self.lines.clone(), Vec::new());
-        draw(&mut lines, &mut waiting, self.second, grid, [0, 0], size)
+        let mut shape = Self {
+            lines: self.lines.clone(),
+            second: self.second,
+            ..Self::default()
+        };
+        shape.draw(grid, [0, 0], size)
     }
 
     /// The grid that libass draws the edges in, or `None` without any.
@@ -178,37 +185,31 @@ impl Rasterizer {
     pub(crate) fn render(&mut self, area: PixelArea, grid: Grid) -> Vec<u8> {
         let (left, top, right, bottom) = area;
         let size = [right - left, bottom - top].map(|length| length.max(0) as usize);
-        let (lines, waiting) = (&mut self.lines, &mut self.waiting);
-        draw(lines, waiting, self.second, grid, [left, top], size)
+        self.draw(grid, [left, top], size)
     }
-}
 
-/// The coverage of a bitmap of this `size` whose corner is at `offset`. The
-/// lines of another side start at `second`.
-fn draw(
-    lines: &mut Vec<Segment>,
-    waiting: &mut Vec<Segment>,
-    second: Option<usize>,
-    grid: Grid,
-    offset: [i32; 2],
-    size: [usize; 2],
-) -> Vec<u8> {
-    let [width, height] = size;
-    if width == 0 || height == 0 {
-        return Vec::new();
+    /// The coverage of a bitmap of this `size` whose corner is at `offset`.
+    fn draw(&mut self, grid: Grid, offset: [i32; 2], size: [usize; 2]) -> Vec<u8> {
+        let [width, height] = size;
+        if width == 0 || height == 0 {
+            return Vec::new();
+        }
+        let mut output = Output {
+            width,
+            height,
+            data: vec![0; width * height],
+        };
+        let lines = &mut self.lines;
+        let area = grid.prepare(lines, offset);
+        self.list.clear();
+        self.list.extend(0..lines.len() as u32);
+        let sides = Sides {
+            second: self.second.unwrap_or(lines.len()),
+            winding: [0, 0],
+        };
+        output.draw(lines, area, (&mut self.list, 0), sides, &mut self.waiting);
+        output.data
     }
-    let mut output = Output {
-        width,
-        height,
-        data: vec![0; width * height],
-    };
-    let area = grid.prepare(lines, offset);
-    let sides = Sides {
-        second: second.unwrap_or(lines.len()),
-        winding: [0, 0],
-    };
-    output.draw(area, lines, 0, sides, waiting);
-    output.data
 }
 
 #[cfg(test)]

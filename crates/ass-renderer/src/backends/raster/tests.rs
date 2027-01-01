@@ -219,3 +219,17 @@ fn a_side_with_a_point_that_is_nowhere_is_left_out() {
         assert_eq!(coverage(sides, 0), None);
     }
 }
+
+/// The long lines are cut at every tile that they cross.
+#[test]
+fn parts_of_lines_are_only_kept_until_they_are_drawn() {
+    let points: Vec<_> = (0..200)
+        .map(|n| (64 * 1600 * (n % 2), 64 * 4 * n + 31))
+        .collect();
+    let zigzag = WholePath::polygon(&points);
+    let mut raster = Rasterizer::default();
+    raster.set([&zigzag].into_iter(), Some);
+    let grid = raster.grid().expect("grid");
+    let _ = raster.render((0, 0, 1600, 800), grid);
+    assert!(raster.lines.capacity() <= 8 * points.len());
+}

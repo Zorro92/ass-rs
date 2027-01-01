@@ -63,6 +63,7 @@ impl Segment {
         self.flags & bits == bits
     }
 
+    /// Go on with coordinates that are relative to this `origin`.
     pub fn translate(&mut self, origin: [i32; 2]) {
         for (axis, offset) in origin.into_iter().enumerate() {
             self.min[axis] -= offset;
@@ -73,7 +74,7 @@ impl Segment {
 
     /// When a previous cut made the bound inexact, evaluate the line
     /// equation at the corresponding end of the other axis instead.
-    fn past<const AXIS: usize>(&self, at: i32, far: bool, flag: u8, c: i64) -> bool {
+    fn past<const AXIS: usize>(&self, at: i32, far: bool, flag: u8) -> bool {
         if self.has(flag) {
             return if far {
                 self.max[AXIS] <= at
@@ -87,7 +88,8 @@ impl Segment {
         } else {
             self.min[cross]
         };
-        let distance = c - i64::from(self.ab[cross]) * i64::from(bound);
+        let along = i64::from(self.ab[AXIS]) * i64::from(at);
+        let distance = self.c - along - i64::from(self.ab[cross]) * i64::from(bound);
         let reverse = if far {
             self.ab[AXIS] > 0
         } else {
@@ -100,81 +102,37 @@ impl Segment {
         }
     }
 
-    /// Split the lines from `start` on along X (axis 0) or Y (axis 1), of both
-    /// sides. The lines of the first half take the place of the split ones, and
-    /// those of the second one go to `other`.
-    #[inline(never)]
-    pub fn split<const AXIS: usize>(
-        lines: &mut Vec<Self>,
-        start: usize,
-        sides: Sides,
-        other: &mut Vec<Self>,
-        at: i32,
-    ) -> (Sides, Sides) {
-        other.reserve(lines.len() - start);
-        let (mut first, mut second) = (sides, sides);
-        let mut write = start;
-        for (side, range) in [start..sides.second, sides.second..lines.len()]
-            .into_iter()
-            .enumerate()
-        {
-            if side == 1 {
-                (first.second, second.second) = (write, other.len());
-            }
-            let mut winding = second.winding[side];
-            for read in range {
-                let (is_kept, turns) = lines[read].halve::<AXIS>(at, other);
-                winding += turns;
-                if is_kept {
-                    if write < read {
-                        lines[write] = lines[read];
-                    }
-                    write += 1;
-                }
-            }
-            second.winding[side] = winding;
-        }
-        lines.truncate(write);
-        (first, second)
-    }
-
-    /// Cut the line to its part before `at`. What is after it goes to `other`.
-    /// Returns whether any of it is left here, and the winding change that the
-    /// line makes at the origin of what is after `at`.
+    /// Cut the line to its part before `at`, in an area that starts at `start` on
+    /// the other axis.
     #[inline(always)]
-    fn halve<const AXIS: usize>(&mut self, at: i32, other: &mut Vec<Self>) -> (bool, i32) {
+    fn cut<const AXIS: usize>(&mut self, at: i32, start: i32) -> Cut {
         let [near, far, cross_near, cross_far] = if AXIS == 0 {
             [LEFT, RIGHT, TOP, BOTTOM]
         } else {
             [TOP, BOTTOM, LEFT, RIGHT]
         };
-        let a = self.ab[AXIS];
-        let turns = match self.min[1 - AXIS] == 0 && self.has(cross_near) {
-            true if a < 0 => 1,
+        let turns = match self.min[1 - AXIS] == start && self.has(cross_near) {
+            true if self.ab[AXIS] < 0 => 1,
             true => -1,
             false => 0,
         };
-        let c = self.c - i64::from(a) * i64::from(at);
-        if self.past::<AXIS>(at, true, far, c) {
-            let is_kept = self.min[AXIS] < at;
-            if is_kept && self.max[AXIS] > at {
-                self.max[AXIS] = at;
+        if self.past::<AXIS>(at, true, far) {
+            if self.min[AXIS] >= at {
+                return Cut::Gone(turns);
             }
-            return (is_kept, turns);
+            self.max[AXIS] = self.max[AXIS].min(at);
+            return Cut::Before(turns);
+        }
+        if self.past::<AXIS>(at, false, near) {
+            self.min[AXIS] = self.min[AXIS].max(at);
+            if self.min[AXIS] == at && self.has(near | DIAGONAL) {
+                self.flags &= !cross_near;
+            }
+            return Cut::After;
         }
         let mut next = *self;
-        next.c = c;
-        next.max[AXIS] -= at;
-        if self.past::<AXIS>(at, false, near, c) {
-            next.min[AXIS] = (self.min[AXIS] - at).max(0);
-            if next.min[AXIS] == 0 && self.has(near | DIAGONAL) {
-                next.flags &= !cross_near;
-            }
-            other.push(next);
-            return (false, 0);
-        }
         let is_diagonal = self.has(DIAGONAL);
-        next.min[AXIS] = 0;
+        next.min[AXIS] = at;
         self.max[AXIS] = at;
         self.flags &= !cross_near;
         next.flags &= !cross_far;
@@ -183,9 +141,67 @@ impl Segment {
         }
         self.flags |= far;
         next.flags |= near;
-        other.push(next);
-        (true, if is_diagonal { turns } else { 0 })
+        Cut::Both(next, if is_diagonal { turns } else { 0 })
     }
+}
+
+/// Where a line is once its area is cut in two, and the winding change that it
+/// makes at the origin of the second part.
+enum Cut {
+    /// It touches the cut from before it, and there is nothing of it in either
+    /// part.
+    Gone(i32),
+    Before(i32),
+    After,
+    /// It was cut as well, and this is its second part.
+    Both(Segment, i32),
+}
+
+/// Split the `lines` that `list` has from `first` on along X (axis 0) or Y (axis
+/// 1), of both sides. Those of the first half take the place of the split ones,
+/// and those of the second one go to `other`. The cut is `at` this place, in an
+/// area that starts at `start` on the other axis.
+pub(super) fn split<const AXIS: usize>(
+    lines: &mut Vec<Segment>,
+    (list, first): (&mut Vec<u32>, usize),
+    sides: Sides,
+    other: &mut Vec<u32>,
+    (at, start): (i32, i32),
+) -> (Sides, Sides) {
+    other.reserve(list.len() - first);
+    let (mut before, mut after) = (sides, sides);
+    let mut write = first;
+    for (side, range) in [first..sides.second, sides.second..list.len()]
+        .into_iter()
+        .enumerate()
+    {
+        if side == 1 {
+            (before.second, after.second) = (write, other.len());
+        }
+        let mut winding = after.winding[side];
+        for read in range {
+            let line = list[read];
+            match lines[line as usize].cut::<AXIS>(at, start) {
+                Cut::Gone(turns) => winding += turns,
+                Cut::Before(turns) => {
+                    winding += turns;
+                    list[write] = line;
+                    write += 1;
+                }
+                Cut::After => other.push(line),
+                Cut::Both(next, turns) => {
+                    winding += turns;
+                    list[write] = line;
+                    write += 1;
+                    other.push(lines.len() as u32);
+                    lines.push(next);
+                }
+            }
+        }
+        after.winding[side] = winding;
+    }
+    list.truncate(write);
+    (before, after)
 }
 
 /// The two sides of a shape in one list of lines, each with its own winding. A
