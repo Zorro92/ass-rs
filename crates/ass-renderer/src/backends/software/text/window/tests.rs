@@ -148,6 +148,17 @@ fn a_small_mask_is_whole_and_serves_every_window() {
     assert!(!window((x + 1, y)).shows(cut.cut));
 }
 
+/// The mask of the wheel has about 820 by 820 pixels with its border.
+#[test]
+fn a_mask_of_up_to_four_frames_is_whole() {
+    let is_whole = |frame| masks((0.0, 0.0), frame).0.cut.is_none();
+    for (width, height) in [(1000, 180), (420, 420), (180, 1000)] {
+        assert!(is_whole((width, height)), "{width}x{height}");
+        let (width, height) = (width * 19 / 20, height * 19 / 20);
+        assert!(!is_whole((width, height)), "{width}x{height}");
+    }
+}
+
 /// The blur and the `\\be` spread equally far, but only the blur needs a mask
 /// that starts at the right pixel.
 #[test]

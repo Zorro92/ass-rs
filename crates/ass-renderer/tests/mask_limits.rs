@@ -69,6 +69,16 @@ fn a_mask_that_is_too_large_is_not_drawn() {
     assert!(is_like(&bordered, &sharp()));
 }
 
+/// The room for a `\be` counts on both sides. This width and height are the
+/// largest multiples of 16 without it.
+#[test]
+fn a_mask_without_room_for_soft_edges_is_not_drawn() {
+    let softened = rectangle(r"\be1", 100, 100);
+    assert!(is_like(&rectangle("", 30_062, 71_390), &sharp()));
+    assert!(is_like(&rectangle(r"\be1", 30_062, 71_374), &softened));
+    assert_eq!(rectangle(r"\be1", 30_062, 71_390), [0; 100]);
+}
+
 #[test]
 fn nothing_is_left_by_a_clip_that_is_too_large() {
     let clipped = |size: u32, tag: &str| {

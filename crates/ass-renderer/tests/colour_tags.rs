@@ -43,3 +43,11 @@ fn transforms_read_colours_like_tags() {
     assert_eq!(fill(r"\t(0,1000,\c&FF0000&)", 500), [0, 0, 255]);
     assert_eq!(fill(r"\t(0,1000,\c&HFF&)", 500), [255, 0, 0]);
 }
+
+/// The colour of a syllable before it is sung.
+#[test]
+fn the_second_colour_is_read() {
+    assert_eq!(fill(r"\k100\k500", 50), [255, 0, 0]);
+    assert_eq!(fill(r"\k100\k500\2c&HFF00&", 50), [0, 255, 0]);
+    assert_eq!(fill(r"\k100\k500\2c&HFF00&\2c", 50), [255, 0, 0]);
+}

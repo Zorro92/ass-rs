@@ -152,3 +152,45 @@ fn boundaries_match_libass_inclusive_start_exclusive_end() {
         .iter()
         .all(|s| !s.starts_with("F ")));
 }
+
+/// Whether the second of two frames, which has the same events as the first and
+/// the time `later`, has to be drawn again.
+fn is_drawn_again(text: &str, later: u32) -> bool {
+    let source = ADVERSARIAL.replace("A overlaps", text);
+    let script = Script::parse(&source).expect("parse");
+    let mut selector = EventSelector::new();
+    [later, later].map(|time| {
+        let active = selector
+            .select_active(&script, time)
+            .expect("select_active");
+        assert!(active.events.iter().any(|event| event.text == text));
+        active.is_dirty
+    })[1]
+}
+
+#[test]
+fn only_events_that_change_are_drawn_again() {
+    for text in ["Still", r"{\b1\pos(1,2)}Still", r"{\t\fade}Still"] {
+        assert!(!is_drawn_again(text, 200), "{text}");
+    }
+    for tag in [
+        r"\t(\fs20)",
+        r"\move(1,2,3,4)",
+        r"\fad(1,2)",
+        r"\fade(1,2,3,4,5,6,7)",
+        r"\k100",
+        r"\K100",
+    ] {
+        let text = format!("{{{tag}}}Moving");
+        assert!(is_drawn_again(&text, 200), "{tag}");
+    }
+}
+
+#[test]
+fn a_karaoke_is_drawn_again_once_it_has_begun() {
+    let text = r"{\k100}Sung";
+    assert_eq!(
+        [100, 101].map(|time| is_drawn_again(text, time)),
+        [false, true]
+    );
+}

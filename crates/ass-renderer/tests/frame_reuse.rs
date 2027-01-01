@@ -136,6 +136,16 @@ fn an_unchanged_event_keeps_its_frame() {
     assert!(render(&mut renderer, SCRIPT, 200) == first);
 }
 
+#[test]
+fn an_unchanged_event_shares_its_pixels() {
+    let script = Script::parse(SCRIPT).expect("parse");
+    let mut renderer = new_renderer((640, 360));
+    let [first, second] =
+        [100_u32, 200].map(|time| renderer.render_frame(&script, time).expect("render"));
+    assert_eq!(first.data().as_ptr(), second.data().as_ptr());
+    assert_ne!(first.time(), second.time());
+}
+
 /// A clip cuts the bitmaps anew for every frame that is drawn.
 #[test]
 fn an_unchanged_event_keeps_its_bitmaps() {
