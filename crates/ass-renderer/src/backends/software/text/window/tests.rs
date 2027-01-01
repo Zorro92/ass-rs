@@ -9,7 +9,7 @@ use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::ops::Positioned;
 use crate::backends::software::text::glyph_mask::GlyphMasks;
 use crate::backends::software::text::placement::{Placement, RunGlyph};
-use crate::backends::software::text::run_masks::RunMasks;
+use crate::backends::software::text::run_masks::{RunKey, RunMasks};
 use crate::backends::software::text::run_projection::RunProjection;
 use crate::pipeline::outline::{GlyphPlace, PlacedOutline, SourceOutline};
 use crate::pipeline::{RunView, TextEffect};
@@ -58,7 +58,12 @@ fn wheel() -> PlacedOutline {
 /// The masks of the wheel at `(x, y)` in a `frame`-sized picture, and the pixel
 /// they are placed from.
 fn masks(origin: (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
-    let run = effects();
+    let (placement, masks) = place(&effects(), origin, frame);
+    (masks, placement.pixel)
+}
+
+/// Where the wheel is as part of a `run` at `origin`, and its masks.
+fn place(run: &RunEffects, origin: (f64, f64), frame: (u32, u32)) -> (Placement, RunMasks) {
     let wheel = [RunGlyph {
         glyph: wheel(),
         backdrop: None,
@@ -69,13 +74,18 @@ fn masks(origin: (f64, f64), frame: (u32, u32)) -> (RunMasks, (i32, i32)) {
         camera: 300.0,
         ..RunView::default()
     };
-    let projection = RunProjection::new(&view, 1.0, &run);
+    let projection = RunProjection::new(&view, 1.0, run);
     let mut kept = GlyphMasks::default();
-    let placement = Placement::new(&wheel, &projection, Some((9.0, 9.0)), &mut kept);
+    let border = run.border.map(|(_, x, y)| (x, y));
+    let placement = Placement::new(&wheel, &projection, border, &mut kept);
     let placement = placement.expect("a glyph that is drawn");
-    let window = Window::new(&run, placement.pixel, frame);
-    let masks = RunMasks::new(&placement.shapes, &run, &window, &mut kept);
-    (masks, placement.pixel)
+    let window = Window::new(run, placement.pixel, frame);
+    let masks = RunMasks::new(&placement.shapes, run, &window, &mut kept);
+    (placement, masks)
+}
+
+fn soften(masks: &RunMasks, run: &RunEffects) -> RunMasks {
+    masks.softened(run, &mut BlurMemory::default())
 }
 
 /// What shows of `mask` in the frame when the run is placed from `pixel`.
@@ -109,8 +119,7 @@ fn a_cut_mask_shows_what_the_whole_one_does() {
         let (cut, pixel) = masks(place, FRAME);
         let (whole, _) = masks(place, (4000, 4000));
         assert!(cut.cut.is_some() && whole.cut.is_none());
-        let soften = |masks: &RunMasks| masks.softened(&effects(), &mut BlurMemory::default());
-        let (cut, whole) = (soften(&cut), soften(&whole));
+        let (cut, whole) = [&cut, &whole].map(|masks| soften(masks, &effects())).into();
         for (kind, under_fill) in [
             ("fill", true),
             ("border", true),
@@ -204,5 +213,46 @@ fn the_size_of_masks_counts_those_that_the_run_needs() {
             run.abs_diff(expected) < expected / 100,
             "{run}, not {expected}"
         );
+    }
+}
+
+#[test]
+fn the_softened_masks_are_cut_and_have_room_like_the_sharp_ones() {
+    let (cut, _) = masks((0.0, 0.0), FRAME);
+    let softened = soften(&cut, &effects());
+    assert!(softened.cut.is_some() && softened.cut == cut.cut);
+    let (whole, _) = masks((0.0, 0.0), (4000, 4000));
+    for masks in [soften(&whole, &effects()), whole] {
+        let size = |mask: &Positioned| (mask.0.width, mask.0.height);
+        let (width, height) = masks.border(true).map(size).expect("border");
+        let shadow = masks.shadow((32, 32), true).expect("shadow");
+        assert_eq!(size(&shadow), (width + 1, height + 1));
+    }
+}
+
+/// The wheel has no box behind it here, like one that is too large.
+#[test]
+fn there_is_no_shadow_without_the_boxes_of_a_run() {
+    for boxed in [true, false] {
+        let mut run = effects();
+        (run.boxed, run.border) = (boxed, None);
+        let (_, masks) = place(&run, (0.0, 0.0), (4000, 4000));
+        for masks in [soften(&masks, &run), masks] {
+            assert!(masks.fill.is_some() && masks.border(true).is_none());
+            assert_eq!(masks.shadow((64, 64), true).is_none(), boxed);
+        }
+    }
+}
+
+#[test]
+fn the_sharp_masks_of_a_run_are_kept_as_those_of_one_that_is_not_soft() {
+    for (blur, edge_blur) in [((0.0, 0.0), 0), ((4.0, 0.0), 0), ((0.0, 0.0), 1)] {
+        let mut run = effects();
+        (run.blur, run.edge_blur) = (blur, edge_blur);
+        let (placement, _) = place(&run, (0.0, 0.0), FRAME);
+        let sharp = RunKey::new(&run, &placement).sharp();
+        let is_soft = blur != (0.0, 0.0) || edge_blur > 0;
+        assert_eq!(sharp.is_some(), is_soft, "{blur:?} {edge_blur}");
+        assert!(sharp.is_none_or(|key| key.sharp().is_none()));
     }
 }
