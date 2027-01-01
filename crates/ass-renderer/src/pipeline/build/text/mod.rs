@@ -39,6 +39,7 @@ mod position;
 mod reset_style;
 mod rotation_origin;
 mod run_font;
+mod run_shape;
 mod shadow_box;
 mod style_runs;
 mod trim;
@@ -57,6 +58,7 @@ use position::{align_lines, baselines, EventBox, EventPlace};
 use reset_style::segment_style;
 use rotation_origin::EventCentre;
 use run_font::RunFont;
+use run_shape::{RunShape, RunShapes};
 use shadow_box::{drop_shadow, ShadowBox};
 use style_runs::join_runs;
 use trim::trim_spaces;
@@ -145,10 +147,11 @@ impl super::SoftwarePipeline {
             }
         }
 
-        let mut measures: SmallVec<[LineMeasure; 1]> = logical_lines
-            .iter()
-            .map(|line| self.measure_line(line, &defaults, &scales))
-            .collect();
+        let (mut measures, shapes): (SmallVec<[LineMeasure; 1]>, SmallVec<[RunShapes; 1]>) =
+            logical_lines
+                .iter()
+                .map(|line| self.measure_line(line, &defaults, &scales))
+                .unzip();
         // The lines of a banner are lined up with the widest one.
         let room = match transition {
             Some(Transition::Banner { .. }) => {
@@ -182,38 +185,34 @@ impl super::SoftwarePipeline {
         let centre = EventCentre::new(origin, &event_box, event_alignment, org, &scales);
         let first_baseline = to_64ths(origin.1);
         let places = measures.iter().zip(baselines(&measures));
-        for (line_segments, (measure, step)) in logical_lines.into_iter().zip(places) {
+        let lines = logical_lines.into_iter().zip(shapes);
+        for ((line_segments, shapes), (measure, step)) in lines.zip(places) {
             if measure.is_blank {
                 continue;
             }
             let mut pen_x = measure.start;
             let mut climb = Climb::default();
             let mut line_layers = SmallVec::with_capacity(line_segments.len());
-            for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
+            let runs = line_segments.into_iter().zip(shapes);
+            for (segment, shape) in runs.filter(|(segment, _)| !segment.text.is_empty()) {
                 climb.reach(&segment);
                 let tags = &*segment.tags;
                 let karaoke_letters = karaoke.letters_of(&segment);
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
-                // Shape the text first to get dimensions for proper alignment
+                let shape = shape?;
                 let font = RunFont::resolve(tags, &defaults, &scales);
                 let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
-
-                let drawing = self.drawing_shape(&segment, defaults.scale(), &scales);
-                let shaped = match &drawing {
-                    Some(shape) => shape.shaped(),
-                    None => font.shape_run(&segment, &self.fonts)?,
-                };
-                // As in libass, letter spacing does not apply to drawings.
-                let (font_size, spacing, run_width) = match &drawing {
-                    Some(shape) => (shaped.height.into(), 0.0, shape.width()),
-                    None => (font.size, font.spacing, font.width(&shaped)),
-                };
                 // The next run on the line starts where this one ends, even
                 // when this one has no width or height to be drawn with.
                 let run_x = pen_x;
-                pen_x += f64::from(run_width);
+                pen_x += f64::from(shape.width(&font));
+                let RunShape { drawing, shaped } = shape;
+                let (font_size, spacing) = match &drawing {
+                    Some(_) => (shaped.height.into(), 0.0),
+                    None => (font.size, font.spacing),
+                };
                 if font_scale_x == 0.0 || font_scale_y == 0.0 {
                     continue;
                 }
