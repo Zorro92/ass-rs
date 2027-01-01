@@ -132,6 +132,7 @@ Optimized for high performance:
 - `software-backend`: CPU rendering support
 - `gpu`: wgpu hybrid GPU compositor (native; requires `software-backend`)
 - `simd`: SIMD acceleration
+- `avx2`: twice as many pixels at once on x86-64 processors with AVX2, which is looked for at run time (requires `software-backend`)
 - `arena`: Arena allocator for reduced allocations
 - `analysis-integration`: Integration with ass-core analysis
 - `backend-metrics`: Performance metrics collection

@@ -2,14 +2,14 @@
 
 use core::mem::take;
 
-use wide::u16x8;
+use crate::backends::lanes::Block;
 
 /// The last rows of a picture that is given from the top down, two at a time.
 /// What is above and below it is zero.
 #[derive(Default)]
 pub(super) struct Window {
     /// The rows, each in the place of the one that was `count` rows before it.
-    data: Vec<u16x8>,
+    data: Vec<Block>,
     /// How many blocks a row has.
     blocks: usize,
     /// How many rows are kept, which is an even number.
@@ -25,13 +25,13 @@ impl Window {
     /// keep the last `count` of them.
     pub(super) fn start(&mut self, height: usize, blocks: usize, count: usize) {
         self.data.clear();
-        self.data.resize(blocks * count, u16x8::ZERO);
+        self.data.resize(blocks * count, Block::ZERO);
         (self.blocks, self.count) = (blocks, count);
         (self.next, self.left) = (0, height);
     }
 
     /// Go on by two rows, which `draw` makes if the first is in the picture.
-    pub(super) fn push(&mut self, draw: impl FnOnce([&mut [u16x8]; 2])) {
+    pub(super) fn push(&mut self, draw: impl FnOnce([&mut [Block]; 2])) {
         let start = self.next * self.blocks;
         let rows = &mut self.data[start..start + 2 * self.blocks];
         self.next += 2;
@@ -43,7 +43,7 @@ impl Window {
             let (upper, lower) = rows.split_at_mut(self.blocks);
             draw([upper, lower]);
         } else {
-            rows.fill(u16x8::ZERO);
+            rows.fill(Block::ZERO);
         }
     }
 
@@ -59,15 +59,15 @@ impl Window {
 
     /// The bytes that the rows take.
     pub(super) fn kept_bytes(&self) -> usize {
-        self.data.capacity() * size_of::<u16x8>()
+        self.data.capacity() * size_of::<Block>()
     }
 }
 
 /// Rows of a [`Window`], from the top down.
 pub(super) struct Rows<'a> {
-    first: &'a [u16x8],
+    first: &'a [Block],
     /// Those that follow the `first` ones.
-    last: &'a [u16x8],
+    last: &'a [Block],
     /// How many blocks a row has.
     blocks: usize,
 }
@@ -75,7 +75,7 @@ pub(super) struct Rows<'a> {
 impl<'a> Rows<'a> {
     /// The next `N` rows.
     #[inline(always)]
-    pub(super) fn take<const N: usize>(&mut self) -> [&'a [u16x8]; N] {
+    pub(super) fn take<const N: usize>(&mut self) -> [&'a [Block]; N] {
         let mut rows = [&[][..]; N];
         for row in &mut rows {
             if self.first.is_empty() {

@@ -2,24 +2,13 @@
 //! `c/blur_template.h` (ISC licence, notice in `mod.rs`). Each halves or
 //! doubles a picture in one direction with libass's exact rounding.
 
-use wide::u16x8;
-
 use super::line::EDGE;
-use super::samples::{load, LANES};
+use crate::backends::lanes::{words, words_mut, Block, Lanes};
 
-/// Half the sum of `a` and `b`, rounded up. Compilers know this way to write it
-/// as one instruction.
+/// The numbers with all bits flipped.
 #[inline(always)]
-fn mean_up(a: u16x8, b: u16x8) -> u16x8 {
-    let (a, b) = (a.to_array(), b.to_array());
-    let mean = |k: usize| (u32::from(a[k]) + u32::from(b[k]) + 1) >> 1;
-    u16x8::new(core::array::from_fn(|k| mean(k) as u16))
-}
-
-/// The samples with all bits flipped.
-#[inline(always)]
-fn flipped(a: u16x8) -> u16x8 {
-    a ^ u16x8::new([u16::MAX; LANES])
+fn flipped<L: Lanes>(lanes: L, samples: L::Words) -> L::Words {
+    lanes.sub(lanes.splat(-1), samples)
 }
 
 /// libass `shrink_func`: kernel `[1, 5, 10, 10, 5, 1] / 32` with its exact
@@ -28,70 +17,111 @@ fn flipped(a: u16x8) -> u16x8 {
 /// It takes means that are rounded down. They are those of the flipped samples,
 /// rounded up and flipped.
 #[inline(always)]
-fn shrink([p1p, p1n, z0p, z0n, n1p, n1n]: [u16x8; 6]) -> u16x8 {
-    let middle = flipped(z0p + z0n);
-    let r = mean_up(flipped(p1p + p1n), flipped(n1p + n1n));
-    let r = mean_up(r, middle);
-    let r = mean_up(r, flipped(p1n + n1p));
-    (flipped(mean_up(r, middle)) + 1) >> 1_i32
+fn shrink<L: Lanes>(lanes: L, [p1p, p1n, z0p, z0n, n1p, n1n]: [L::Words; 6]) -> L::Words {
+    let middle = flipped(lanes, lanes.add(z0p, z0n));
+    let before = flipped(lanes, lanes.add(p1p, p1n));
+    let after = flipped(lanes, lanes.add(n1p, n1n));
+    let r = lanes.mean_up(lanes.mean_up(before, after), middle);
+    let r = lanes.mean_up(r, flipped(lanes, lanes.add(p1n, n1p)));
+    let r = flipped(lanes, lanes.mean_up(r, middle));
+    lanes.shift_right::<1>(lanes.add(r, lanes.splat(1)))
+}
+
+/// Half the sum of `a` and `b`, rounded down.
+#[inline(always)]
+fn half_sum<L: Lanes>(lanes: L, a: L::Words, b: L::Words) -> L::Words {
+    lanes.shift_right::<1>(lanes.add(a, b))
 }
 
 /// libass `expand_func`: kernels `[5, 10, 1] / 16` and `[1, 10, 5] / 16`.
 #[inline(always)]
-fn expand([p1, z0, n1]: [u16x8; 3]) -> [u16x8; 2] {
-    let half = |sum: u16x8| sum >> 1_i32;
-    let r = half(half(p1 + n1) + z0);
-    [p1, n1].map(|side| mean_up(half(r + side), z0))
+fn expand<L: Lanes>(lanes: L, [p1, z0, n1]: [L::Words; 3]) -> [L::Words; 2] {
+    let r = half_sum(lanes, half_sum(lanes, p1, n1), z0);
+    [
+        lanes.mean_up(half_sum(lanes, r, p1), z0),
+        lanes.mean_up(half_sum(lanes, r, n1), z0),
+    ]
 }
 
 /// Halve the rows of a picture: one row `out` of six.
-pub(super) fn halve_down(rows: [&[u16x8]; 6], out: &mut [u16x8]) {
-    let [a, b, c, d, e, f] = rows.map(|row| &row[..out.len()]);
-    for (at, out) in out.iter_mut().enumerate() {
-        *out = shrink([a[at], b[at], c[at], d[at], e[at], f[at]]);
+#[inline(always)]
+pub(super) fn halve_down<L: Lanes>(lanes: L, rows: [&[Block]; 6], out: &mut [Block]) {
+    let [a, b, c, d, e, f] = rows.map(|row| words::<L>(&row[..out.len()]));
+    for (at, out) in words_mut::<L>(out).iter_mut().enumerate() {
+        *out = shrink(lanes, [a[at], b[at], c[at], d[at], e[at], f[at]]);
     }
 }
 
 /// Double the rows of a picture: two rows of three.
-pub(super) fn double_down(rows: [&[u16x8]; 3], [upper, lower]: [&mut [u16x8]; 2]) {
-    let [a, b, c] = rows.map(|row| &row[..upper.len()]);
-    for (at, (upper, lower)) in upper.iter_mut().zip(lower).enumerate() {
-        [*upper, *lower] = expand([a[at], b[at], c[at]]);
+#[inline(always)]
+pub(super) fn double_down<L: Lanes>(
+    lanes: L,
+    rows: [&[Block]; 3],
+    [upper, lower]: [&mut [Block]; 2],
+) {
+    let [a, b, c] = rows.map(|row| words::<L>(&row[..upper.len()]));
+    let pairs = words_mut::<L>(upper).iter_mut().zip(words_mut::<L>(lower));
+    for (at, (upper, lower)) in pairs.enumerate() {
+        [*upper, *lower] = expand(lanes, [a[at], b[at], c[at]]);
     }
 }
 
 /// Halve a `line` that starts at [`EDGE`]. `halves` have room for its even and
 /// odd samples.
-pub(super) fn halve_across(line: &[u16], halves: &mut [Vec<u16>; 2], out: &mut [u16x8]) {
-    let count = out.len() * LANES + 2;
+#[inline(always)]
+pub(super) fn halve_across<L: Lanes>(
+    lanes: L,
+    line: &[u16],
+    halves: &mut [Vec<u16>; 2],
+    out: &mut [Block],
+) {
+    let out = words_mut::<L>(out);
+    let count = out.len() * L::COUNT + 2;
     let [even, odd] = halves.each_mut().map(|half| &mut half[..count]);
     let pairs = line[EDGE - 4..].chunks_exact(2);
     for ((pair, even), odd) in pairs.zip(&mut *even).zip(&mut *odd) {
         (*even, *odd) = (pair[0], pair[1]);
     }
-    for (out, start) in out.iter_mut().zip((0..).step_by(LANES)) {
-        let end = start + LANES + 2;
+    let mut start = 0;
+    for out in out {
+        let end = start + L::COUNT + 2;
         let (even, odd) = (&even[start..end], &odd[start..end]);
-        *out = shrink([
-            load(even),
-            load(odd),
-            load(&even[1..]),
-            load(&odd[1..]),
-            load(&even[2..]),
-            load(&odd[2..]),
-        ]);
+        start += L::COUNT;
+        let samples = [
+            lanes.load(even),
+            lanes.load(odd),
+            lanes.load(&even[1..]),
+            lanes.load(&odd[1..]),
+            lanes.load(&even[2..]),
+            lanes.load(&odd[2..]),
+        ];
+        *out = shrink(lanes, samples);
     }
 }
 
+/// Two registers of doubled samples from `start` of a line on.
+#[inline(always)]
+fn doubled_at<L: Lanes>(lanes: L, line: &[u16], start: usize) -> [L::Words; 2] {
+    let line = &line[start..start + L::COUNT + 2];
+    let samples = [
+        lanes.load(line),
+        lanes.load(&line[1..]),
+        lanes.load(&line[2..]),
+    ];
+    let [left, right] = expand(lanes, samples);
+    lanes.interleave(left, right)
+}
+
 /// Double a `line` that starts at [`EDGE`].
-pub(super) fn double_across(line: &[u16], out: &mut [u16x8]) {
-    let starts = (EDGE - 2..).step_by(LANES);
-    for (out, start) in out.chunks_exact_mut(2).zip(starts) {
-        let line = &line[start..start + LANES + 2];
-        let [left, right] = expand([load(line), load(&line[1..]), load(&line[2..])]);
-        let [a, b, c, d, e, f, g, h] = left.to_array();
-        let [i, j, k, l, m, n, o, p] = right.to_array();
-        out[0] = u16x8::new([a, i, b, j, c, k, d, l]);
-        out[1] = u16x8::new([e, m, f, n, g, o, h, p]);
+#[inline(always)]
+pub(super) fn double_across<L: Lanes>(lanes: L, line: &[u16], out: &mut [Block]) {
+    let mut start = EDGE - 2;
+    let mut pairs = words_mut::<L>(out).chunks_exact_mut(2);
+    for pair in &mut pairs {
+        pair.copy_from_slice(&doubled_at(lanes, line, start));
+        start += L::COUNT;
+    }
+    if let [last] = pairs.into_remainder() {
+        [*last, _] = doubled_at(lanes, line, start);
     }
 }

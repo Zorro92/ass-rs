@@ -53,6 +53,11 @@ serde_json = { version = "1.0", optional = true }
 # Debug and visualization
 image = { version = "0.24", optional = true }
 
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+# Safe AVX2 on processors that have it, chosen while the program runs. Releases
+# from 0.22 on need `paste`, which nobody maintains any more.
+pulp = { version = "0.21.5", default-features = false, features = ["std", "x86-v3"], optional = true }
+
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
 proptest = "1.5"
@@ -60,15 +65,18 @@ pretty_assertions = "1.4"
 env_logger = "0.11"
 
 [features]
-default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "hinting"]
+default = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "hinting", "avx2"]
 
 # Main feature sets
 minimal = ["nostd", "analysis-integration"]
-full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "hinting"]
+full = ["analysis-integration", "software-backend", "backend-probing", "simd", "image", "serde", "legacy-encodings", "hinting", "avx2"]
 
 # Core features
 analysis-integration = ["ass-core/analysis"]
 software-backend = ["dep:wide", "bytemuck"]
+# Registers of twice the size on x86-64 processors with AVX2, which is looked for
+# while the program runs. The pictures are the same without it.
+avx2 = ["dep:pulp", "software-backend"]
 # Native hybrid GPU compositor: reuses the software backend's cached coverage/RGBA
 # tiles and composites them on the GPU via wgpu (offscreen render + readback).
 gpu = ["wgpu", "pollster", "bytemuck", "software-backend"]
