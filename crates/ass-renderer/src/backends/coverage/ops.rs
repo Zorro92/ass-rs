@@ -5,10 +5,12 @@ use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
+use self::combine::{AddTiles, Cut};
 use self::shift::Shift;
 use super::{CoverageTile, PixelArea};
 use crate::backends::lanes;
 
+mod combine;
 mod shift;
 
 /// A coverage tile plus the `(x, y)` of its top-left corner.
@@ -16,36 +18,6 @@ pub type Positioned = (CoverageTile, i32, i32);
 
 /// The size of libass's masks is a multiple of this many pixels.
 const SIZE_STEP: u32 = 16;
-
-/// Call `apply` with each row of `below`, a picture `size.0` pixels wide and
-/// `size.1` high, that has a part of `tile` over it: the pixels under the tile
-/// and the tile's. The tile's top-left corner is at `(x, y)` of the picture.
-fn under_tile(
-    below: &mut [u8],
-    size: (u32, u32),
-    (tile, x, y): (&CoverageTile, i32, i32),
-    mut apply: impl FnMut(&mut [u8], &[u8]),
-) {
-    let span = |start: i32, length: u32, size: u32| {
-        let end = (i64::from(start) + i64::from(length)).clamp(0, i64::from(size)) as usize;
-        let skipped = start.min(0).unsigned_abs() as usize;
-        (start.max(0) as usize, end, skipped)
-    };
-    let (left, right, skipped_columns) = span(x, tile.width, size.0);
-    let (top, bottom, skipped_rows) = span(y, tile.height, size.1);
-    if left >= right || top >= bottom {
-        return;
-    }
-    let rows = below.chunks_exact_mut(size.0 as usize);
-    let tile_rows = tile.data.chunks_exact(tile.width as usize);
-    for (row, tile_row) in rows
-        .take(bottom)
-        .skip(top)
-        .zip(tile_rows.skip(skipped_rows))
-    {
-        apply(&mut row[left..right], &tile_row[skipped_columns..]);
-    }
-}
 
 /// The coverage of `tiles` added up over their combined bounds, as libass adds
 /// the glyphs of a run, or `None` without a tile.
@@ -61,14 +33,13 @@ pub fn sum(tiles: &[Positioned]) -> Option<Positioned> {
     })?;
     let (width, height) = ((right - left).unsigned_abs(), (bottom - top).unsigned_abs());
     let mut data = vec![0u8; width as usize * height as usize];
-    for (tile, x, y) in tiles {
-        let tile = (tile, x - left, y - top);
-        under_tile(&mut data, (width, height), tile, |row, tile_row| {
-            for (coverage, &other) in row.iter_mut().zip(tile_row) {
-                *coverage = coverage.saturating_add(other);
-            }
-        });
-    }
+    lanes::run(AddTiles {
+        tiles,
+        data: &mut data,
+        width: width as usize,
+        left,
+        top,
+    });
     let data = Arc::new(data);
     let tile = CoverageTile {
         width,
@@ -99,14 +70,10 @@ pub fn cut_fill(border: &Positioned, fill: &Positioned) -> Positioned {
     let (tf, fx, fy) = fill;
     let mut data = tb.data.to_vec();
     let fill = (tf, fx - bx, fy - by);
-    under_tile(&mut data, (tb.width, tb.height), fill, |row, fill_row| {
-        for (coverage, &filled) in row.iter_mut().zip(fill_row) {
-            *coverage = if *coverage > filled {
-                *coverage - filled / 2
-            } else {
-                0
-            };
-        }
+    lanes::run(Cut {
+        data: &mut data,
+        size: (tb.width, tb.height),
+        fill,
     });
     (
         CoverageTile {
