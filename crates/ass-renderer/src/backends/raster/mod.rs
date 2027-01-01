@@ -3,6 +3,7 @@
 mod curves;
 mod fill;
 mod grid;
+mod output;
 mod segment;
 mod tree;
 
@@ -10,8 +11,8 @@ use super::coverage::PixelArea;
 use super::whole_path::{Part, Place, WholePath};
 use curves::{point, Point};
 pub(crate) use grid::{has_mask, Grid};
+use output::Output;
 use segment::{Segment, Sides};
-use tree::Output;
 
 /// A set of directed edges and the size of the A8 bitmap to render.
 #[derive(Default)]
