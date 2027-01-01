@@ -5,7 +5,11 @@ use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
+use self::shift::Shift;
 use super::{CoverageTile, PixelArea};
+use crate::backends::lanes;
+
+mod shift;
 
 /// A coverage tile plus the `(x, y)` of its top-left corner.
 pub type Positioned = (CoverageTile, i32, i32);
@@ -190,38 +194,18 @@ pub(crate) fn has_room(tiles: &[Positioned]) -> (bool, bool) {
 /// `room` for that. Elsewhere the last pixels keep what they have.
 #[must_use]
 pub fn shift((tile, x, y): &Positioned, part: (u8, u8), room: (bool, bool)) -> Positioned {
-    let share = |coverage: u8, part: u8| ((u16::from(coverage) * u16::from(part)) >> 6) as u8;
     let (width, height) = (
         tile.width + u32::from(room.0),
         tile.height + u32::from(room.1),
     );
     let row_size = (width as usize).max(1);
     let mut data = vec![0u8; width as usize * height as usize];
-    let rows = tile.data.chunks_exact((tile.width as usize).max(1));
-    for (from, to) in rows.zip(data.chunks_exact_mut(row_size)) {
-        let (mut handed, mut kept) = (0, 0);
-        for (coverage, moved) in from.iter().chain(&[0]).zip(&mut *to) {
-            kept = share(*coverage, part.0);
-            *moved = coverage - kept + handed;
-            handed = kept;
-        }
-        if let Some(last) = to.last_mut() {
-            *last = last.saturating_add(kept);
-        }
-    }
-    let mut handed = vec![0u8; row_size];
-    for row in data.chunks_exact_mut(row_size) {
-        for (coverage, handed) in row.iter_mut().zip(&mut handed) {
-            let next = share(*coverage, part.1);
-            *coverage = *coverage - next + *handed;
-            *handed = next;
-        }
-    }
-    if let Some(last) = data.chunks_exact_mut(row_size).last() {
-        for (coverage, kept) in last.iter_mut().zip(handed) {
-            *coverage = coverage.saturating_add(kept);
-        }
-    }
+    lanes::run(Shift {
+        tile,
+        data: &mut data,
+        row_size,
+        part,
+    });
     let data = Arc::new(data);
     let tile = CoverageTile {
         width,
