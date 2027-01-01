@@ -21,6 +21,8 @@ pub struct Rasterizer {
     lines: Vec<Segment>,
     /// Where the lines of the second side of a border start, if it has one.
     second: Option<usize>,
+    /// Room for the lines that wait while others are drawn.
+    waiting: Vec<Segment>,
 }
 
 /// About as many lines as a part of a path is drawn with.
@@ -37,42 +39,61 @@ impl Rasterizer {
         }
     }
 
-    /// The edges of `path`, which is in 64ths of a pixel, with each of its
-    /// contours closed, and those of the `second` side of a border. What either
-    /// one covers is drawn.
-    pub(crate) fn of(path: &WholePath, second: Option<&WholePath>) -> Self {
-        let mut raster = Self::default();
-        raster.add(path);
-        if let Some(second) = second {
-            raster.second = Some(raster.lines.len());
-            raster.add(second);
+    /// Go on with the edges of the one or two `sides` of a shape, with each of
+    /// their contours closed. What either side covers is drawn. `place` says
+    /// where a point is, in 64ths of a pixel. A side with a point that is nowhere
+    /// is left out.
+    pub(crate) fn set<'a>(
+        &mut self,
+        sides: impl Iterator<Item = &'a WholePath>,
+        place: impl Fn(Place) -> Option<Place>,
+    ) {
+        self.lines.clear();
+        let mut starts = [None; 2];
+        for side in sides {
+            let start = self.lines.len();
+            if self.add(side, &place).is_some() {
+                starts = [starts[1], Some(start)];
+            } else {
+                self.lines.truncate(start);
+            }
         }
-        raster
+        self.second = starts[0].and(starts[1]);
     }
 
-    fn add(&mut self, path: &WholePath) {
+    /// The bytes that are kept for the next shapes.
+    pub(crate) fn kept_bytes(&self) -> usize {
+        (self.lines.capacity() + self.waiting.capacity()) * size_of::<Segment>()
+    }
+
+    /// Add the edges of `path`, or some of them and return `None` if one of its
+    /// points is nowhere.
+    fn add(&mut self, path: &WholePath, place: impl Fn(Place) -> Option<Place>) -> Option<()> {
         self.lines.reserve(path.parts().count() * LINES_OF_PART);
-        let at = |(x, y): Place| (i64::from(x), i64::from(y));
+        let at = |point: Place| place(point).map(|(x, y)| (i64::from(x), i64::from(y)));
         let mut start = (0, 0);
         let mut pen = start;
         for part in path.parts() {
             pen = match part {
                 Part::MoveTo(to) => {
                     self.edge(pen, start);
-                    start = at(to);
+                    start = at(to)?;
                     start
                 }
                 Part::LineTo(to) => {
-                    self.edge(pen, at(to));
-                    at(to)
+                    let to = at(to)?;
+                    self.edge(pen, to);
+                    to
                 }
                 Part::QuadTo(a, to) => {
-                    self.quad_curve([pen, at(a), at(to)]);
-                    at(to)
+                    let to = at(to)?;
+                    self.quad_curve([pen, at(a)?, to]);
+                    to
                 }
                 Part::CubicTo(a, b, to) => {
-                    self.cubic_curve([pen, at(a), at(b), at(to)]);
-                    at(to)
+                    let to = at(to)?;
+                    self.cubic_curve([pen, at(a)?, at(b)?, to]);
+                    to
                 }
                 Part::Close => {
                     self.edge(pen, start);
@@ -81,6 +102,7 @@ impl Rasterizer {
             };
         }
         self.edge(pen, start);
+        Some(())
     }
 
     fn edge(&mut self, start: Point, end: Point) {
@@ -143,7 +165,8 @@ impl Rasterizer {
         let Some(grid) = self.grid() else {
             return vec![0; self.width * self.height];
         };
-        draw(self.lines.clone(), self.second, grid, [0, 0], size)
+        let (mut lines, mut waiting) = (self.lines.clone(), Vec::new());
+        draw(&mut lines, &mut waiting, self.second, grid, [0, 0], size)
     }
 
     /// The grid that libass draws the edges in, or `None` without any.
@@ -151,18 +174,20 @@ impl Rasterizer {
         Grid::new(self.lines.iter())
     }
 
-    /// The coverage of the pixels in `area`, in row order.
-    pub(crate) fn render(self, area: PixelArea, grid: Grid) -> Vec<u8> {
+    /// The coverage of the pixels in `area`, in row order. The edges are used up.
+    pub(crate) fn render(&mut self, area: PixelArea, grid: Grid) -> Vec<u8> {
         let (left, top, right, bottom) = area;
         let size = [right - left, bottom - top].map(|length| length.max(0) as usize);
-        draw(self.lines, self.second, grid, [left, top], size)
+        let (lines, waiting) = (&mut self.lines, &mut self.waiting);
+        draw(lines, waiting, self.second, grid, [left, top], size)
     }
 }
 
 /// The coverage of a bitmap of this `size` whose corner is at `offset`. The
 /// lines of another side start at `second`.
 fn draw(
-    mut lines: Vec<Segment>,
+    lines: &mut Vec<Segment>,
+    waiting: &mut Vec<Segment>,
     second: Option<usize>,
     grid: Grid,
     offset: [i32; 2],
@@ -177,12 +202,12 @@ fn draw(
         height,
         data: vec![0; width * height],
     };
-    let area = grid.prepare(&mut lines, offset);
+    let area = grid.prepare(lines, offset);
     let sides = Sides {
         second: second.unwrap_or(lines.len()),
         winding: [0, 0],
     };
-    output.draw(area, &mut lines, 0, sides, &mut Vec::new());
+    output.draw(area, lines, 0, sides, waiting);
     output.data
 }
 

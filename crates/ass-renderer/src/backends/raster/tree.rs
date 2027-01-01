@@ -40,24 +40,25 @@ impl Region {
 }
 
 /// What a side covers of an area.
-enum Cover {
+#[derive(Clone, Copy)]
+enum Cover<'a> {
     Nothing,
     Everything,
     /// What is on one side of a line, which the sign of the scale gives.
-    HalfPlane(Segment, i32),
+    HalfPlane(&'a Segment, i32),
     Lines,
 }
 
-impl Cover {
-    fn of(lines: &[Segment], winding: i32) -> Self {
+impl<'a> Cover<'a> {
+    fn of(lines: &'a [Segment], winding: i32) -> Self {
         match lines {
             [] if winding == 0 => Self::Nothing,
             [] => Self::Everything,
             [line] => {
                 let add = line.has(DIAGONAL | LEFT) == line.has(DOWN);
                 match winding + i32::from(add) {
-                    0 => Self::HalfPlane(*line, -line.scale),
-                    1 => Self::HalfPlane(*line, line.scale),
+                    0 => Self::HalfPlane(line, -line.scale),
+                    1 => Self::HalfPlane(line, line.scale),
                     _ => Self::Everything,
                 }
             }
@@ -145,6 +146,7 @@ impl Output {
         lines.truncate(start);
     }
 
+    #[inline(never)]
     fn solid(&mut self, area: Region) {
         let [x, y] = area.origin;
         let [w, h] = area.size;
@@ -174,7 +176,8 @@ impl Output {
 
     /// Draw what is on one side of a line. The full tiles next to each other are
     /// filled at once.
-    fn half_plane(&mut self, area: Region, line: Segment, scale: i32) {
+    #[inline(never)]
+    fn half_plane(&mut self, area: Region, line: &Segment, scale: i32) {
         let [x, y] = area.origin;
         let [w, h] = area.size;
         let [a, b] = line.ab.map(i64::from);

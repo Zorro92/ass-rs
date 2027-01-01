@@ -104,27 +104,33 @@ impl CoverageTile {
         Self::rasterize_pair(&WholePath::of(path, 64.0), None, None)
     }
 
-    /// The pixels of libass's whole mask of `path`, or of a border whose other
-    /// side is the `second` one. `None` for one that it does not make.
-    pub(crate) fn area(path: &WholePath, second: Option<&WholePath>) -> Option<PixelArea> {
-        Some(grid(&Rasterizer::of(path, second))?.tiles())
+    /// The pixels of libass's whole mask of `shape`, or `None` for one that it does
+    /// not make.
+    pub(crate) fn area(shape: &Rasterizer) -> Option<PixelArea> {
+        Some(grid(shape)?.tiles())
     }
 
     /// Rasterize what either `path` or the `second` one covers, which are in 64ths
     /// of a pixel, or the part of it in the area `cut`.
+    pub(crate) fn rasterize_pair(
+        path: &WholePath,
+        second: Option<&WholePath>,
+        cut: Option<PixelArea>,
+    ) -> Option<ops::Positioned> {
+        let mut shape = Rasterizer::default();
+        shape.set([path].into_iter().chain(second), Some);
+        Self::draw(&mut shape, cut)
+    }
+
+    /// Draw the `shape`, or the part of it in the area `cut`.
     ///
     /// A border has two independent windings on one grid. Both outlines
     /// determine the grid even if only one intersects the requested area.
     ///
     /// The tile ends at the outlines, unless there is something left of their
     /// lines in the rest of the last tile of libass's grid.
-    pub(crate) fn rasterize_pair(
-        path: &WholePath,
-        second: Option<&WholePath>,
-        cut: Option<PixelArea>,
-    ) -> Option<ops::Positioned> {
-        let shape = Rasterizer::of(path, second);
-        let grid = grid(&shape)?;
+    pub(crate) fn draw(shape: &mut Rasterizer, cut: Option<PixelArea>) -> Option<ops::Positioned> {
+        let grid = grid(shape)?;
         let within_cut = |area: PixelArea| {
             let cut = cut.unwrap_or(area);
             let (left, top) = (area.0.max(cut.0), area.1.max(cut.1));

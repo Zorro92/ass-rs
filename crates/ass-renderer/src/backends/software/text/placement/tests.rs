@@ -80,8 +80,7 @@ fn border(width: f64) -> TextEffect {
 /// The left and top edges of a shape from the pixel of its placement.
 fn edges(shape: Option<&GlyphShape>) -> (f32, f32) {
     let shape = shape.expect("a shape");
-    let bounds = shape.drawn().next().and_then(|outline| outline.bounds());
-    let [left, top, ..] = bounds.expect("outline");
+    let [left, top, ..] = shape.bounds().expect("outline");
     let (x, y) = shape.pixel;
     (x as f32 + left as f32 / 64.0, y as f32 + top as f32 / 64.0)
 }

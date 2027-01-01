@@ -103,6 +103,7 @@ impl Segment {
     /// Split the lines from `start` on along X (axis 0) or Y (axis 1), of both
     /// sides. The lines of the first half take the place of the split ones, and
     /// those of the second one go to `other`.
+    #[inline(never)]
     pub fn split<const AXIS: usize>(
         lines: &mut Vec<Self>,
         start: usize,
@@ -120,23 +121,28 @@ impl Segment {
             if side == 1 {
                 (first.second, second.second) = (write, other.len());
             }
+            let mut winding = second.winding[side];
             for read in range {
-                let (kept, turns) = lines[read].halves::<AXIS>(at, other);
-                second.winding[side] += turns;
-                if let Some(line) = kept {
-                    lines[write] = line;
+                let (is_kept, turns) = lines[read].halve::<AXIS>(at, other);
+                winding += turns;
+                if is_kept {
+                    if write < read {
+                        lines[write] = lines[read];
+                    }
                     write += 1;
                 }
             }
+            second.winding[side] = winding;
         }
         lines.truncate(write);
         (first, second)
     }
 
-    /// The part of the line before `at`, and the winding change that the line
-    /// makes at the origin of what is after it. The part there goes to `other`.
+    /// Cut the line to its part before `at`. What is after it goes to `other`.
+    /// Returns whether any of it is left here, and the winding change that the
+    /// line makes at the origin of what is after `at`.
     #[inline(always)]
-    fn halves<const AXIS: usize>(mut self, at: i32, other: &mut Vec<Self>) -> (Option<Self>, i32) {
+    fn halve<const AXIS: usize>(&mut self, at: i32, other: &mut Vec<Self>) -> (bool, i32) {
         let [near, far, cross_near, cross_far] = if AXIS == 0 {
             [LEFT, RIGHT, TOP, BOTTOM]
         } else {
@@ -150,13 +156,13 @@ impl Segment {
         };
         let c = self.c - i64::from(a) * i64::from(at);
         if self.past::<AXIS>(at, true, far, c) {
-            if self.min[AXIS] >= at {
-                return (None, turns);
+            let is_kept = self.min[AXIS] < at;
+            if is_kept && self.max[AXIS] > at {
+                self.max[AXIS] = at;
             }
-            self.max[AXIS] = self.max[AXIS].min(at);
-            return (Some(self), turns);
+            return (is_kept, turns);
         }
-        let mut next = self;
+        let mut next = *self;
         next.c = c;
         next.max[AXIS] -= at;
         if self.past::<AXIS>(at, false, near, c) {
@@ -165,7 +171,7 @@ impl Segment {
                 next.flags &= !cross_near;
             }
             other.push(next);
-            return (None, 0);
+            return (false, 0);
         }
         let is_diagonal = self.has(DIAGONAL);
         next.min[AXIS] = 0;
@@ -178,7 +184,7 @@ impl Segment {
         self.flags |= far;
         next.flags |= near;
         other.push(next);
-        (Some(self), if is_diagonal { turns } else { 0 })
+        (true, if is_diagonal { turns } else { 0 })
     }
 }
 

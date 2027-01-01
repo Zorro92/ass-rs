@@ -166,15 +166,31 @@ fn a_mask_cut_for_soft_edges_does_not_serve_a_blur() {
 }
 
 #[test]
-fn the_size_of_masks_counts_the_ones_made_later() {
+fn the_size_of_masks_counts_those_that_the_run_needs() {
     let (masks, _) = masks((0.0, 0.0), (4000, 4000));
-    let most = masks.size(&effects());
-    let later = [masks.border(false).cloned(), masks.shadow((32, 32), true)];
-    let made = [masks.fill.clone(), masks.border(true).cloned()];
-    let all = made.iter().chain(&later).flatten();
-    let bytes: usize = all.map(|(tile, ..)| tile.data.len()).sum();
-    assert!(
-        most > bytes * 99 / 100 && most < bytes * 11 / 10,
-        "{most}, not {bytes}"
-    );
+    let bytes = |mask: Option<Positioned>| mask.expect("mask").0.data.len();
+    let whole = bytes(masks.fill.clone()) + bytes(masks.border(true).cloned());
+    let cut = bytes(masks.border(false).cloned());
+    let moved = bytes(masks.shadow((32, 32), true));
+    let size = |under_fill, shadow: Option<f64>| {
+        masks.size(&RunEffects {
+            under_fill,
+            shadow: shadow.map(|offset| ([255; 4], offset, 0.0)),
+            ..effects()
+        })
+    };
+    for (run, expected) in [
+        (size((true, true), None), whole),
+        (size((true, false), None), whole),
+        (size((true, true), Some(3.0)), whole),
+        (size((false, true), None), whole + cut),
+        (size((true, false), Some(3.0)), whole + cut),
+        (size((true, true), Some(3.5)), whole + moved),
+        (size((false, false), Some(3.5)), whole + cut + moved),
+    ] {
+        assert!(
+            run.abs_diff(expected) < expected / 100,
+            "{run}, not {expected}"
+        );
+    }
 }

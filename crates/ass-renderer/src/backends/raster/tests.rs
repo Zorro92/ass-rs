@@ -1,4 +1,5 @@
 use super::Rasterizer;
+use crate::backends::whole_path::WholePath;
 use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
 
 /// Fill `build` into an A8 mask with our rasterizer.
@@ -169,5 +170,52 @@ fn an_empty_window_has_no_coverage() {
             r.line(2., 4., -1., -1.);
         });
         assert!(mask.is_empty());
+    }
+}
+
+/// The coverage of the first 40 by 40 pixels of what `raster` has the edges of.
+fn drawn(raster: &mut Rasterizer) -> Option<Vec<u8>> {
+    let grid = raster.grid()?;
+    Some(raster.render((0, 0, 40, 40), grid))
+}
+
+#[test]
+fn a_rasterizer_draws_one_shape_after_the_other() {
+    let shape = |right, bottom| WholePath::polygon(&[(64, 90), (right, 0), (400, bottom)]);
+    let (wide, high) = (shape(2000, 800), shape(700, 2400));
+    let mut raster = Rasterizer::default();
+    for sides in [
+        &[&wide, &high][..],
+        &[&high],
+        &[],
+        &[&high, &wide],
+        &[&wide],
+    ] {
+        raster.set(sides.iter().copied(), Some);
+        let mut fresh = Rasterizer::default();
+        fresh.set(sides.iter().copied(), Some);
+        let expected = drawn(&mut fresh);
+        assert_eq!(expected.is_some(), !sides.is_empty());
+        assert!(drawn(&mut raster) == expected, "{} sides", sides.len());
+    }
+    assert!(raster.kept_bytes() > 0);
+}
+
+/// Both sides are turned the same way, so what is in both of them would stay
+/// empty if they were one shape with the winding of the other side.
+#[test]
+fn a_side_with_a_point_that_is_nowhere_is_left_out() {
+    let (left, right) = (WholePath::rect(640, 640), WholePath::rect(1280, 320));
+    let coverage = |sides: [&WholePath; 2], nowhere: i32| {
+        let mut raster = Rasterizer::default();
+        let place = |(x, y)| (x != nowhere).then_some((x, y));
+        raster.set(sides.into_iter(), place);
+        drawn(&mut raster).map(|pixels| [5, 7 * 40 + 5, 15].map(|at| pixels[at]))
+    };
+    for sides in [[&left, &right], [&right, &left]] {
+        assert_eq!(coverage(sides, -1), Some([255; 3]));
+        assert_eq!(coverage(sides, 1280), Some([255, 255, 0]));
+        assert_eq!(coverage(sides, 640), Some([255, 0, 255]));
+        assert_eq!(coverage(sides, 0), None);
     }
 }
