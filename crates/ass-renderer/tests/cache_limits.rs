@@ -36,7 +36,7 @@ fn draw(renderer: &mut Renderer, time: u32) -> Vec<u8> {
 /// The limits are checked between frames, so one frame can add to them.
 #[test]
 fn masks_stay_within_their_limit() {
-    let masks = 3 << 18;
+    let masks = 1 << 19;
     let limits = CacheLimits {
         masks,
         ..CacheLimits::default()

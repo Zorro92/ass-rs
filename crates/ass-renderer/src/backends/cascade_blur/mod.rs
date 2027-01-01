@@ -41,15 +41,17 @@
 
 mod coeff;
 mod filters;
-mod plane;
+mod line;
+mod pass;
 mod resize;
+mod samples;
 #[cfg(test)]
 mod tests;
+mod window;
 
 use coeff::Method;
-use filters::{blur_horz, blur_vert};
-use plane::Planes;
-use resize::{expand_horz, expand_vert, shrink_horz, shrink_vert};
+use filters::Blur;
+use pass::{Axis, Pass};
 
 /// A blurred A8 bitmap, larger than its source by the blur's spread.
 #[derive(Debug, PartialEq, Eq)]
@@ -114,7 +116,9 @@ pub fn gaussian_blur(src: &[u8], width: usize, height: usize, r2x: f64, r2y: f64
 /// The memory that blurs work in, for the next ones to use again.
 #[derive(Default)]
 pub(crate) struct BlurMemory {
-    planes: Planes,
+    pass: Pass,
+    /// The variance of the last blur and its main filter.
+    last: Option<(f64, Blur)>,
     /// Whether anything was blurred since [`Self::drop_unused`].
     is_used: bool,
 }
@@ -138,44 +142,32 @@ impl BlurMemory {
                 data: src.to_vec(),
             };
         }
-        let [blur_x, blur_y] = [r2x, r2y].map(Method::of);
-        let weights_x = blur_x.weights(r2x);
-        let weights_y = if r2y == r2x {
-            weights_x
-        } else {
-            blur_y.weights(r2y)
-        };
-
+        let [method_x, method_y] = [r2x, r2y].map(Method::of);
+        let x = Axis::new(method_x, self.filter(method_x, r2x), width);
+        let y = Axis::new(method_y, self.filter(method_y, r2y), height);
         self.is_used = true;
-        let planes = &mut self.planes;
-        planes.unpack(src, width, height);
-        for _ in 0..blur_y.level {
-            shrink_vert(planes);
-        }
-        for _ in 0..blur_x.level {
-            shrink_horz(planes);
-        }
-        blur_horz(planes, &weights_x[..blur_x.radius]);
-        blur_vert(planes, &weights_y[..blur_y.radius]);
-        for _ in 0..blur_x.level {
-            expand_horz(planes);
-        }
-        for _ in 0..blur_y.level {
-            expand_vert(planes);
-        }
-
         Blurred {
-            width: planes.current.width,
-            height: planes.current.height,
-            left: -blur_x.spread(),
-            top: -blur_y.spread(),
-            data: planes.pack(),
+            width: x.length,
+            height: y.length,
+            left: -method_x.spread(),
+            top: -method_y.spread(),
+            data: self.pass.run(&src[..width * height], width, &x, &y),
         }
+    }
+
+    /// The main filter of the `method` for the variance `r2`.
+    fn filter(&mut self, method: Method, r2: f64) -> Blur {
+        if let Some((_, filter)) = self.last.as_ref().filter(|(last, _)| *last == r2) {
+            return filter.clone();
+        }
+        let filter = Blur::new(&method.weights(r2)[..method.radius]);
+        self.last = Some((r2, filter.clone()));
+        filter
     }
 
     /// The bytes that are kept for the next blurs.
     pub(crate) fn kept_bytes(&self) -> usize {
-        self.planes.kept_bytes()
+        self.pass.kept_bytes()
     }
 
     /// Give the memory back if nothing was blurred since the last time.
