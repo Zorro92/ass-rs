@@ -83,3 +83,20 @@ impl Line {
         blocks * size_of::<u16x8>() + samples * size_of::<u16>()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{u16x8, Line};
+
+    #[test]
+    fn all_rows_count_as_memory() {
+        let line = Line {
+            current: Vec::with_capacity(3),
+            next: Vec::with_capacity(50),
+            halves: [700, 9000].map(Vec::with_capacity),
+            width: 0,
+        };
+        let expected = 53 * size_of::<u16x8>() + 9700 * size_of::<u16>();
+        assert_eq!(line.kept_bytes(), expected);
+    }
+}

@@ -347,4 +347,21 @@ mod tests {
         assert_eq!(trimmed(corner, (1, 2)), (3, 3, corner.to_vec()));
         assert_eq!(trimmed(corner, (2, 1)), (3, 3, corner.to_vec()));
     }
+
+    /// A single covered pixel counts, and so do two whose bits are the same.
+    #[test]
+    fn a_wide_tile_is_trimmed_if_all_of_its_sides_are_empty() {
+        let trimmed = |covered: &[usize]| {
+            let mut data = [0; 3 * 40];
+            covered.iter().for_each(|&at| data[at] = 7);
+            let mut tile = tile(40, 3, &data);
+            trim(&mut tile, (4, 2));
+            (tile.width, tile.height)
+        };
+        assert_eq!(trimmed(&[0, 43]), (4, 2));
+        for at in (4..40).chain(44..119) {
+            assert_eq!(trimmed(&[at]), (40, 3), "{at}");
+            assert_eq!(trimmed(&[at, at + 1]), (40, 3), "{at} and the next");
+        }
+    }
 }

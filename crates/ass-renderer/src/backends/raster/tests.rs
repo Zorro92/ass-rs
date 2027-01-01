@@ -1,4 +1,4 @@
-use super::Rasterizer;
+use super::{Rasterizer, Segment};
 use crate::backends::whole_path::WholePath;
 use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
 
@@ -106,6 +106,30 @@ fn matches_tiny_skia_with_curves() {
     assert!(max < 40, "max A8 diff vs tiny-skia too high: {max}");
 }
 
+/// The areas that lines are sorted into are cut at multiples of 16 pixels.
+#[test]
+fn corners_and_edges_between_tiles_are_drawn_once() {
+    for corners in [
+        [(1, 12), (16, 20), (16, 4)],
+        [(8, 20), (4, 16), (1, 1)],
+        [(1, 48), (48, 24), (8, 1)],
+    ] {
+        let [a, b, c] = corners.map(|(x, y): (u8, u8)| (f32::from(x), f32::from(y)));
+        let coverage = ours(64, 64, |r| {
+            for (from, to) in [(a, b), (b, c), (c, a)] {
+                r.line(from.0, from.1, to.0, to.1);
+            }
+        });
+        let mut path = PathBuilder::new();
+        path.move_to(a.0, a.1);
+        path.line_to(b.0, b.1);
+        path.line_to(c.0, c.1);
+        path.close();
+        let (_, max) = diff(&coverage, &skia(64, 64, &path.finish().unwrap()));
+        assert!(max < 40, "{corners:?}: {max}");
+    }
+}
+
 /// Four by four samples from the C rasterizer in libass 0.17.5.
 #[test]
 fn libass_triangle() {
@@ -199,6 +223,18 @@ fn a_rasterizer_draws_one_shape_after_the_other() {
         assert!(drawn(&mut raster) == expected, "{} sides", sides.len());
     }
     assert!(raster.kept_bytes() > 0);
+}
+
+#[test]
+fn all_lists_count_as_memory() {
+    let raster = Rasterizer {
+        lines: Vec::with_capacity(3),
+        list: Vec::with_capacity(50),
+        waiting: Vec::with_capacity(700),
+        ..Rasterizer::default()
+    };
+    let expected = 3 * size_of::<Segment>() + 750 * size_of::<u32>();
+    assert_eq!(raster.kept_bytes(), expected);
 }
 
 /// Both sides are turned the same way, so what is in both of them would stay
