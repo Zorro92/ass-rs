@@ -63,6 +63,18 @@ impl Segment {
         self.flags & bits == bits
     }
 
+    /// Signed scale for the only line in a region, or none if both
+    /// sides of it have nonzero winding.
+    #[inline(always)]
+    pub fn plane_scale(&self, winding: i32) -> Option<i32> {
+        let add = self.has(DIAGONAL | LEFT) == self.has(DOWN);
+        match winding + i32::from(add) {
+            0 => Some(-self.scale),
+            1 => Some(self.scale),
+            _ => None,
+        }
+    }
+
     /// Go on with coordinates that are relative to this `origin`.
     pub fn translate(&mut self, origin: [i32; 2]) {
         for (axis, offset) in origin.into_iter().enumerate() {
