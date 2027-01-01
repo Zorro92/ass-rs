@@ -10,7 +10,7 @@ use ass_core::parser::Event;
 use super::style::OwnedStyle;
 use crate::cache::KeptBytes;
 use crate::pipeline::tag_processor::TagContext;
-use crate::pipeline::text_segmenter::{segment_text_with_tags, TextSegment};
+use crate::pipeline::text_segmenter::{segment_text_with_tags, Segments, TextSegment};
 use crate::utils::{LimitedCache, Moment};
 
 /// The memory that the texts may take.
@@ -25,7 +25,7 @@ impl super::SoftwarePipeline {
         style: &Arc<OwnedStyle>,
         moment: Moment,
         banner: bool,
-    ) -> Vec<TextSegment> {
+    ) -> Segments {
         let text = event.text.split('\0').next().unwrap_or_default();
         if let Some(segments) = self.texts.get(text, style, banner) {
             return segments;
@@ -43,7 +43,7 @@ impl super::SoftwarePipeline {
         };
         let segments = segment_text_with_tags(text, &context, banner);
         self.texts.store(text, style, banner, &segments);
-        segments
+        Segments::from_vec(segments)
     }
 }
 
@@ -87,15 +87,10 @@ impl ReadTexts {
         self.0.clear();
     }
 
-    fn get(
-        &mut self,
-        text: &str,
-        style: &Arc<OwnedStyle>,
-        banner: bool,
-    ) -> Option<Vec<TextSegment>> {
+    fn get(&mut self, text: &str, style: &Arc<OwnedStyle>, banner: bool) -> Option<Segments> {
         let read = self.0.get(text)?;
         let is_same = Arc::ptr_eq(&read.style, style) && read.banner == banner;
-        is_same.then(|| read.segments.clone())
+        is_same.then(|| read.segments.iter().cloned().collect())
     }
 
     fn store(

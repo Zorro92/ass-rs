@@ -8,8 +8,10 @@ use alloc::{boxed::Box, vec::Vec};
 use core::mem;
 use core::ops::Range;
 
+use smallvec::SmallVec;
+
 use crate::pipeline::shaping::{EventText, ShapedText};
-use crate::pipeline::text_segmenter::{FlowPiece, TextSegment};
+use crate::pipeline::text_segmenter::{FlowPiece, Segments, TextSegment};
 use crate::pipeline::TextData;
 
 /// The `Encoding` that asks for this.
@@ -57,9 +59,9 @@ pub(super) fn place_runs(runs: &mut [TextSegment]) {
 }
 
 /// Cut the `runs` of an event where the direction of its text changes.
-pub(super) fn cut_directions(runs: Vec<TextSegment>) -> Vec<TextSegment> {
+pub(super) fn cut_directions(runs: Segments) -> Segments {
     let event = EventText::with_directions(runs.iter().map(text_of).collect());
-    let mut pieces = Vec::with_capacity(runs.len());
+    let mut pieces = Segments::with_capacity(runs.len());
     let mut end = 0;
     for (number, mut run) in runs.into_iter().enumerate() {
         let start = end;
@@ -110,7 +112,7 @@ impl Climb {
 /// The layers of a line's pieces in the order of the text, in which libass
 /// draws them. The pieces of a style run are drawn as one.
 pub(super) fn in_text_order(
-    mut pieces: Vec<(Option<FlowPiece>, Box<TextData>)>,
+    mut pieces: SmallVec<[(Option<FlowPiece>, Box<TextData>); 1]>,
 ) -> impl Iterator<Item = Box<TextData>> {
     pieces.sort_by_key(|(piece, layer)| {
         let piece = piece.as_ref();

@@ -11,7 +11,7 @@ use super::colors::line_ends;
 use super::directions::{place_of, text_of};
 use super::trim::has_visible_text;
 use crate::pipeline::shaping::bidi::{visual_lines, DirectionalRun};
-use crate::pipeline::text_segmenter::TextSegment;
+use crate::pipeline::text_segmenter::{Segments, TextSegment};
 
 /// The lines of an event whose direction is worked out over all of its text.
 pub(super) struct DirectedLines {
@@ -54,7 +54,7 @@ impl DirectedLines {
 
     /// Put the pieces of the line `number`, without the spaces around it, in the
     /// order that they have on it from left to right.
-    pub(super) fn order(&self, number: usize, line: &mut Vec<TextSegment>) {
+    pub(super) fn order(&self, number: usize, line: &mut Segments) {
         if !has_visible_text(line) {
             return;
         }

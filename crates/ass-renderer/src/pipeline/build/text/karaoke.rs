@@ -8,11 +8,13 @@ use alloc::vec::Vec;
 
 use core::iter;
 
+use smallvec::SmallVec;
+
 use super::colors::RunColors;
 use super::directions::{place_of, text_of};
 use super::trim::has_visible_text;
 use crate::pipeline::tag_processor::{KaraokeData, KaraokeStyle};
-use crate::pipeline::text_segmenter::TextSegment;
+use crate::pipeline::text_segmenter::{Segments, TextSegment};
 use crate::pipeline::TextEffect;
 
 /// The karaoke tags of an event, and the runs of its text that they and other
@@ -22,7 +24,7 @@ pub(super) struct KaraokeTags {
     /// The tags before a character, with the place of that in the text.
     tags: Vec<(usize, KaraokeData)>,
     /// Where the runs start.
-    starts: Vec<usize>,
+    starts: SmallVec<[usize; 2]>,
     /// The effect of the last tag that has one, which later runs keep.
     effect: Option<KaraokeStyle>,
     /// Where the text ends that was read.
@@ -51,7 +53,7 @@ impl KaraokeTags {
     /// their ends. What is left of each starts a run of its own. The karaoke of a
     /// segment is then that of its run, whose times count from the start of the
     /// event, or `None` before the first karaoke tag.
-    pub(super) fn time(&mut self, lines: &mut [Vec<TextSegment>]) {
+    pub(super) fn time(&mut self, lines: &mut [Segments]) {
         if self.tags.is_empty() {
             return;
         }

@@ -1,10 +1,7 @@
 //! Dropping the spaces at the ends of a line, as libass's `trim_whitespace`
 //! does once an event is broken into lines.
 
-#[cfg(feature = "nostd")]
-use alloc::vec::Vec;
-
-use crate::pipeline::text_segmenter::TextSegment;
+use crate::pipeline::text_segmenter::{Segments, TextSegment};
 
 /// Whether `line` has something besides spaces on it.
 pub(super) fn has_visible_text(line: &[TextSegment]) -> bool {
@@ -14,7 +11,7 @@ pub(super) fn has_visible_text(line: &[TextSegment]) -> bool {
 /// Drop the spaces at both ends of `line`, along with the segments that held
 /// nothing else, so they add no width and their fonts no height. A line of
 /// only spaces keeps them: it draws nothing but is as tall as their font.
-pub(super) fn trim_spaces(line: &mut Vec<TextSegment>) {
+pub(super) fn trim_spaces(line: &mut Segments) {
     let Some(last) = line.iter().rposition(is_visible) else {
         return;
     };

@@ -246,7 +246,7 @@ pub struct TextData {
     /// transparent fill), the fill's coverage is cut out of the shadow too.
     pub shadow_under_fill: bool,
     /// A `\p` drawing drawn in place of the shaped `text`, or `None` for text.
-    pub drawing: Option<Box<drawing::DrawingShape>>,
+    pub drawing: Option<drawing::DrawingShape>,
     /// The opaque boxes behind the glyphs of the run (`BorderStyle: 3`), which
     /// are drawn in place of the outline around them and cast its shadow.
     pub boxes: Option<Box<drawing::DrawingShape>>,
@@ -284,7 +284,7 @@ impl TextData {
             karaoke_letters: Vec::new(),
             border_under_fill: true,
             shadow_under_fill: true,
-            drawing: Some(Box::new(shape)),
+            drawing: Some(shape),
             boxes: None,
         }
     }

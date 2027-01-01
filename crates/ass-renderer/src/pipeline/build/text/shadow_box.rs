@@ -15,7 +15,7 @@ use super::{OwnedStyle, Scales};
 use crate::collision::BoundingBox;
 use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::tag_processor::ProcessedTags;
-use crate::pipeline::{DrawPass, IntermediateLayer, TextData, TextEffect};
+use crate::pipeline::{DrawPass, TextData, TextEffect};
 use crate::renderer::RenderContext;
 use crate::utils::Moment;
 
@@ -81,9 +81,7 @@ impl ShadowBox {
 }
 
 /// Take the shadow off a layer of an event that has a box instead.
-pub(super) fn drop_shadow(layer: &mut IntermediateLayer) {
-    if let IntermediateLayer::Text(run) = layer {
-        let is_kept = |effect: &mut TextEffect| !matches!(effect, TextEffect::Shadow { .. });
-        run.effects.retain(is_kept);
-    }
+pub(super) fn drop_shadow(layer: &mut TextData) {
+    let is_kept = |effect: &mut TextEffect| !matches!(effect, TextEffect::Shadow { .. });
+    layer.effects.retain(is_kept);
 }

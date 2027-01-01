@@ -5,10 +5,9 @@
 use alloc::{
     boxed::Box,
     string::{String, ToString},
-    vec::Vec,
 };
 #[cfg(not(feature = "nostd"))]
-use std::{boxed::Box, string::ToString, vec::Vec};
+use std::{boxed::Box, string::ToString};
 
 use ass_core::parser::Event;
 use smallvec::SmallVec;
@@ -17,7 +16,8 @@ use super::{
     margins::Margins, position::script_position, scale::Scales, transition::Transition, OwnedStyle,
 };
 use crate::collision::BoundingBox;
-use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
+use crate::pipeline::text_segmenter::Segments;
+use crate::pipeline::{DrawPass, TextData};
 use crate::renderer::RenderContext;
 use crate::utils::{to_64ths, Moment, RenderError};
 
@@ -64,7 +64,7 @@ use types::RunCtx;
 
 /// An event laid out where its tags and margins put it.
 pub(super) struct EventLayout {
-    pub(super) layers: Vec<IntermediateLayer>,
+    pub(super) layers: SmallVec<[Box<TextData>; 1]>,
     /// Numpad alignment, which says which way the event may move.
     pub(super) alignment: u8,
     /// The room it takes up. `None` when it moves for no other event and no
@@ -75,14 +75,14 @@ pub(super) struct EventLayout {
 impl super::SoftwarePipeline {
     pub(super) fn process_text_segments(
         &mut self,
-        mut segments: Vec<TextSegment>,
+        mut segments: Segments,
         event: &Event,
         style: &OwnedStyle,
         moment: Moment,
         transition: Option<Transition>,
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {
-        let mut all_layers = Vec::new();
+        let mut all_layers = SmallVec::<[Box<TextData>; 1]>::new();
 
         // Events are laid out in square pixels.
         let scales = self.scales(context);
@@ -118,7 +118,7 @@ impl super::SoftwarePipeline {
         segments.retain(|segment| !segment.text.is_empty());
 
         let mut karaoke = KaraokeTags::default();
-        let mut segments = join_runs(segments, style, &reset_styles, &defaults, &mut karaoke);
+        join_runs(&mut segments, style, &reset_styles, &defaults, &mut karaoke);
         if is_flowing {
             segments = cut_directions(segments);
             self.add_faces(&segments, &defaults, &scales)?;
@@ -145,7 +145,7 @@ impl super::SoftwarePipeline {
             }
         }
 
-        let mut measures: Vec<LineMeasure> = logical_lines
+        let mut measures: SmallVec<[LineMeasure; 1]> = logical_lines
             .iter()
             .map(|line| self.measure_line(line, &defaults, &scales))
             .collect();
@@ -181,14 +181,14 @@ impl super::SoftwarePipeline {
 
         let centre = EventCentre::new(origin, &event_box, event_alignment, org, &scales);
         let first_baseline = to_64ths(origin.1);
-        let steps = baselines(&measures);
-        for ((line_segments, measure), step) in logical_lines.into_iter().zip(measures).zip(steps) {
+        let places = measures.iter().zip(baselines(&measures));
+        for (line_segments, (measure, step)) in logical_lines.into_iter().zip(places) {
             if measure.is_blank {
                 continue;
             }
             let mut pen_x = measure.start;
             let mut climb = Climb::default();
-            let mut line_layers = Vec::with_capacity(line_segments.len());
+            let mut line_layers = SmallVec::with_capacity(line_segments.len());
             for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
                 climb.reach(&segment);
                 let tags = &*segment.tags;
@@ -263,7 +263,7 @@ impl super::SoftwarePipeline {
                     goes_on: false,
                     roomy_letter: segment.roomy_letter,
                     karaoke_letters,
-                    drawing: drawing.map(Box::new),
+                    drawing,
                     boxes: None,
                 };
 
@@ -291,17 +291,13 @@ impl super::SoftwarePipeline {
 
                 line_layers.push((segment.piece, Box::new(layer)));
             }
-            let layers = in_text_order(line_layers);
-            all_layers.extend(layers.map(IntermediateLayer::Text));
+            all_layers.extend(in_text_order(line_layers));
         }
 
         if let Some(shadow_box) = shadow_box {
-            all_layers.iter_mut().for_each(drop_shadow);
+            all_layers.iter_mut().for_each(|layer| drop_shadow(layer));
             let layer = room.and_then(|room| shadow_box.layer(&room, context));
-            all_layers.splice(
-                0..0,
-                layer.map(|layer| IntermediateLayer::Text(Box::new(layer))),
-            );
+            all_layers.insert_many(0, layer.map(Box::new));
         }
         Ok(EventLayout {
             layers: all_layers,

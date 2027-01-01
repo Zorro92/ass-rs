@@ -149,13 +149,11 @@ impl Pipeline for super::SoftwarePipeline {
         let mut all_layers = Vec::with_capacity(layouts.len() * 3);
         for (index, mut layout) in layouts.into_iter().enumerate() {
             let shift = layout.room.and_then(|_| shifts.next()).unwrap_or(0.0);
-            for layer in &mut layout.layers {
-                if let IntermediateLayer::Text(run) = layer {
-                    run.event = index;
-                    run.shift = shift as i32;
-                }
+            for run in &mut layout.layers {
+                run.event = index;
+                run.shift = shift as i32;
             }
-            all_layers.append(&mut layout.layers);
+            all_layers.extend(layout.layers.into_iter().map(IntermediateLayer::Text));
         }
         Ok(all_layers)
     }

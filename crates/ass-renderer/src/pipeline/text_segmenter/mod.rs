@@ -8,6 +8,8 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::{string::String, sync::Arc, vec::Vec};
 
+use smallvec::SmallVec;
+
 use super::shaping::TextFlow;
 use super::tag_processor::{Fade, ProcessedTags, TagContext, TagReader};
 use super::TextPart;
@@ -48,6 +50,9 @@ pub struct TextSegment {
     /// The place of `text` in the event's text, if there is more than this run.
     pub piece: Option<FlowPiece>,
 }
+
+/// The segments of an event or of one of its lines, most often a single one.
+pub(crate) type Segments = SmallVec<[TextSegment; 1]>;
 
 impl TextSegment {
     /// The `text` at the bytes `place` of the event's, all of it with `tags`.

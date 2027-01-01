@@ -3,9 +3,9 @@
 //! A run is shaped, swept and drawn as a whole.
 
 #[cfg(feature = "nostd")]
-use alloc::{sync::Arc, vec::Vec};
+use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
-use std::{sync::Arc, vec::Vec};
+use std::sync::Arc;
 
 use super::super::OwnedStyle;
 use super::border::{script_border, script_shadow};
@@ -14,7 +14,7 @@ use super::karaoke::KaraokeTags;
 use super::reset_style::segment_style;
 use super::types::TextDefaults;
 use crate::pipeline::tag_processor::Boldness;
-use crate::pipeline::text_segmenter::TextSegment;
+use crate::pipeline::text_segmenter::{Segments, TextSegment};
 
 /// The properties a difference in which starts a new run.
 #[derive(PartialEq)]
@@ -69,37 +69,41 @@ impl<'a> Look<'a> {
     }
 }
 
+/// Whether nothing that is seen changes between two segments with text.
+fn look_alike(
+    segments: [&TextSegment; 2],
+    style: &OwnedStyle,
+    reset_styles: &[Arc<OwnedStyle>],
+    defaults: &TextDefaults,
+) -> bool {
+    let look = |segment| {
+        let style = segment_style(segment, reset_styles, style);
+        Look::of(segment, style, defaults)
+    };
+    let [a, b] = segments;
+    !a.is_drawing() && !b.is_drawing() && look(a) == look(b)
+}
+
 /// Join the neighbouring `segments` of an event (with `\t` animations
 /// applied) that look the same and belong to one karaoke syllable. A run takes
 /// the tags of its first segment, but `karaoke` learns all the karaoke tags. A
 /// drawing is always its own run.
 pub(super) fn join_runs(
-    segments: Vec<TextSegment>,
+    segments: &mut Segments,
     style: &OwnedStyle,
     reset_styles: &[Arc<OwnedStyle>],
     defaults: &TextDefaults,
     karaoke: &mut KaraokeTags,
-) -> Vec<TextSegment> {
-    let look = |segment| {
-        Look::of(
-            segment,
-            segment_style(segment, reset_styles, style),
-            defaults,
-        )
-    };
-    let look_alike: Vec<bool> = segments
-        .windows(2)
-        .map(|pair| !pair.iter().any(TextSegment::is_drawing) && look(&pair[0]) == look(&pair[1]))
-        .collect();
-
-    let mut runs: Vec<TextSegment> = Vec::with_capacity(segments.len());
-    let look_alike = core::iter::once(false).chain(look_alike);
-    for (segment, looks_alike) in segments.into_iter().zip(look_alike) {
-        let starts = karaoke.read(&segment, looks_alike);
-        match runs.last_mut() {
-            Some(run) if !starts => run.append(&segment),
-            _ => runs.push(segment),
-        }
+) {
+    if let Some(first) = segments.first() {
+        karaoke.read(first, false);
     }
-    runs
+    segments.dedup_by(|segment, run| {
+        let looks_alike = look_alike([segment, run], style, reset_styles, defaults);
+        let goes_on = !karaoke.read(segment, looks_alike);
+        if goes_on {
+            run.append(segment);
+        }
+        goes_on
+    });
 }

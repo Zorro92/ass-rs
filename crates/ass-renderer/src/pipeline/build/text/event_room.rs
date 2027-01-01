@@ -7,7 +7,7 @@ use super::position::EventBox;
 use super::types::TextDefaults;
 use super::Scales;
 use crate::collision::BoundingBox;
-use crate::pipeline::text_segmenter::TextSegment;
+use crate::pipeline::text_segmenter::{Segments, TextSegment};
 
 /// The room of an event whose `lines` have this `event_box` and are laid out
 /// from `origin`, in frame pixels. `None` without lines. It has no width or a
@@ -17,13 +17,13 @@ use crate::pipeline::text_segmenter::TextSegment;
 /// The box grows by the border of the first line on top, of the last line
 /// below, and by the widest one on both sides.
 pub(super) fn event_room(
-    lines: &[Vec<TextSegment>],
+    lines: &[Segments],
     defaults: &TextDefaults,
     scales: &Scales,
     event_box: &EventBox,
     origin: (f64, f64),
 ) -> Option<BoundingBox> {
-    let border = |line: &Vec<TextSegment>| line_border(line, defaults, scales);
+    let border = |line: &Segments| line_border(line, defaults, scales);
     let side = f64::from(lines.iter().map(|line| border(line).0).max()?);
     let above = f64::from(border(lines.first()?).1);
     let below = f64::from(border(lines.last()?).1);

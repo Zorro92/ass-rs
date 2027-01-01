@@ -5,6 +5,7 @@
 //! comes from the masks of [`run_masks`], which are cached by the run's shape;
 //! its colours, position, karaoke and clips are applied here in every frame.
 
+use smallvec::SmallVec;
 use std::sync::Arc;
 
 use crate::backends::cascade_blur::BlurMemory;
@@ -100,7 +101,7 @@ impl super::SoftwareBackend {
             return Ok(());
         }
         let run = RunEffects::of(data);
-        let mut glyphs = Vec::new();
+        let mut glyphs = SmallVec::new();
         let mut sung_width = SungWidth::default();
         for piece in pieces {
             let shaped = self.shaped_run(piece, &run)?;
@@ -191,7 +192,7 @@ impl super::SoftwareBackend {
         data: &TextData,
         run: &RunEffects,
         shaped: &ShapedText,
-    ) -> Result<Vec<RunGlyph>, RenderError> {
+    ) -> Result<SmallVec<[RunGlyph; 1]>, RenderError> {
         let boxes = data.boxes.iter().flat_map(|boxes| boxes.outlines());
         let mut boxes = boxes.cloned();
         let mut with_box = |glyph| RunGlyph {
