@@ -141,11 +141,31 @@ pub fn pad((tile, x, y): &Positioned, pad: u32) -> Positioned {
     (tile, x - offset, y - offset)
 }
 
-/// Whether nothing is covered. This looks at many pixels at once.
+/// Whether nothing is covered. The last comparison may overlap the previous one.
 fn is_empty(pixels: &[u8]) -> bool {
-    let (blocks, rest) = (pixels.chunks_exact(16), pixels.chunks_exact(16).remainder());
-    let any = |pixels: &[u8]| pixels.iter().fold(0, |any, &coverage| any | coverage);
-    any(rest) == 0 && blocks.map(any).all(|any| any == 0)
+    if pixels.len() < 16 {
+        return if pixels.len() >= 8 {
+            pixels[..8] == [0; 8] && pixels[pixels.len() - 8..] == [0; 8]
+        } else {
+            pixels.iter().fold(0, |any, &coverage| any | coverage) == 0
+        };
+    }
+    let mut blocks = pixels.chunks_exact(128);
+    for block in &mut blocks {
+        if (block[..32] != [0; 32])
+            | (block[32..64] != [0; 32])
+            | (block[64..96] != [0; 32])
+            | (block[96..] != [0; 32])
+        {
+            return false;
+        }
+    }
+    for block in blocks.remainder().chunks_exact(16) {
+        if block != [0; 16] {
+            return false;
+        }
+    }
+    pixels[pixels.len() - 16..] == [0; 16]
 }
 
 /// Cut `tile` to `size`, unless something in it is outside of that.
