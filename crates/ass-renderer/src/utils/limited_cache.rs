@@ -101,9 +101,26 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
+        self.get_growing(key, |_| 0)
+    }
+
+    /// The value for `key`, if it is still kept. It takes as many bytes from now
+    /// on as `size` tells, unless it took more before.
+    pub(crate) fn get_growing<Q>(
+        &mut self,
+        key: &Q,
+        size: impl FnOnce(&V) -> usize,
+    ) -> Option<Arc<V>>
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
         let entry = self.entries.get_mut(key)?;
         self.clock += 1;
         entry.used = self.clock;
+        let growth = size(&entry.value).saturating_sub(entry.size);
+        entry.size += growth;
+        self.bytes += growth;
         Some(Arc::clone(&entry.value))
     }
 
@@ -201,6 +218,18 @@ mod tests {
         assert!(cache.get(&4).is_some() && cache.get(&6).is_some());
         cache.drop_oldest(0.25);
         assert_eq!((kept(&cache), cache.kept_bytes()), (vec![4, 6], 4));
+    }
+
+    #[test]
+    fn a_value_can_grow_but_not_shrink() {
+        let mut cache = filled(20, 2, 4);
+        for (size, expected) in [(7, 11), (5, 11), (8, 12)] {
+            let value = cache.get_growing(&1, |value| usize::from(*value) * size);
+            assert_eq!((value.as_deref(), cache.kept_bytes()), (Some(&1), expected));
+        }
+        cache.drop_oldest(0.0);
+        cache.drop_oldest(0.0);
+        assert_eq!(cache.kept_bytes(), 0);
     }
 
     #[test]

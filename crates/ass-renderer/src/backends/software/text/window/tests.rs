@@ -168,7 +168,7 @@ fn a_mask_cut_for_soft_edges_does_not_serve_a_blur() {
 #[test]
 fn the_size_of_masks_counts_the_ones_made_later() {
     let (masks, _) = masks((0.0, 0.0), (4000, 4000));
-    let most = masks.max_size();
+    let most = masks.size(&effects());
     let later = [masks.border(false).cloned(), masks.shadow((32, 32), true)];
     let made = [masks.fill.clone(), masks.border(true).cloned()];
     let all = made.iter().chain(&later).flatten();

@@ -30,6 +30,8 @@ pub(super) struct RunEffects {
     pub(super) border: Option<(Colour, f64, f64)>,
     /// Shadow colour and offset.
     pub(super) shadow: Option<(Colour, f64, f64)>,
+    /// Whether the border and the shadow are drawn under the fill, too.
+    pub(super) under_fill: (bool, bool),
     /// How much of the syllable is sung, and the colour of the rest. Without a
     /// sweep there is none once it is sung.
     pub(super) karaoke: Option<(f64, Colour)>,
@@ -47,6 +49,7 @@ impl RunEffects {
         Self {
             shift: data.shift,
             boxed: data.boxes.is_some(),
+            under_fill: (data.border_under_fill, data.shadow_under_fill),
             ..Self::with(&data.effects)
         }
     }
@@ -68,6 +71,7 @@ impl RunEffects {
             boxed: false,
             border: None,
             shadow: None,
+            under_fill: (true, true),
             karaoke: None,
             rotation: [0.0; 3],
             shear: Shear::default(),

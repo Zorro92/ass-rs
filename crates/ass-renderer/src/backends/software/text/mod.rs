@@ -131,12 +131,12 @@ impl super::SoftwareBackend {
 
         let pixel = placement.pixel;
         if let Some((colour, ..)) = run.shadow {
-            let shadow = masks.shadow(run.shadow_place(), data.shadow_under_fill);
+            let shadow = masks.shadow(run.shadow_place(), run.under_fill.1);
             let bitmap = shadow.map(|mask| coloured(&mask, pixel, colour));
             self.push_clipped(bitmap, &run, DrawPass::Shadow, passes);
         }
         if let Some((colour, _, _)) = run.border {
-            let border = masks.border(data.border_under_fill);
+            let border = masks.border(run.under_fill.0);
             let bitmap = border.map(|mask| coloured(mask, pixel, colour));
             self.push_clipped(bitmap, &run, DrawPass::Border, passes);
         }
@@ -227,22 +227,23 @@ impl super::SoftwareBackend {
             ..
         } = &mut self.text_masks;
         let key = RunKey::new(run, placement);
-        if let Some(masks) = runs.get(&key, &window) {
+        if let Some(masks) = runs.get(&key, run, &window) {
             return masks;
         }
-        let mut sharp = || RunMasks::new(&placement.shapes, run, &window, glyphs);
+        let mut sharp = || Arc::new(RunMasks::new(&placement.shapes, run, &window, glyphs));
         let masks = if let Some(sharp_key) = key.sharp() {
-            let sharp = runs.get(&sharp_key, &window).unwrap_or_else(|| {
-                let sharp = Arc::new(sharp());
-                runs.store(sharp_key, &sharp);
+            let sharp = runs.get(&sharp_key, run, &window).unwrap_or_else(|| {
+                let sharp = sharp();
+                if sharp.cut.is_some() {
+                    runs.store(sharp_key, run, &sharp);
+                }
                 sharp
             });
-            sharp.softened(run, blurs)
+            Arc::new(sharp.softened(run, blurs))
         } else {
             sharp()
         };
-        let masks = Arc::new(masks);
-        runs.store(key, &masks);
+        runs.store(key, run, &masks);
         masks
     }
 

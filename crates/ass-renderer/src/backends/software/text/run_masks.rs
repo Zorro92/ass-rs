@@ -5,8 +5,8 @@
 //! copy of the border, or of the fill without one. `\blur` and `\be` soften
 //! the border, and the fill only when there is no border or boxes in its place. Colour, alpha and
 //! position are left out, so a run that moves, fades or changes colour is
-//! rasterized once. So is a run whose blur is animated: its sharp masks are
-//! kept as well.
+//! rasterized once. Of a run whose blur is animated, the masks of the glyphs are
+//! kept, or its sharp masks if they are cut to the frame.
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -162,11 +162,17 @@ impl RunMasks {
         }
     }
 
-    /// The memory that the masks take once all of them are needed, in bytes.
-    pub(super) fn max_size(&self) -> usize {
+    /// The memory that the masks take once those of the `run` are made, in bytes.
+    pub(super) fn size(&self, run: &RunEffects) -> usize {
         let size = |mask: &Option<Positioned>| mask.as_ref().map_or(0, |mask| mask.0.data.len());
         let (fill, border) = (size(&self.fill), size(&self.border));
-        size_of::<Self>() + fill + border * 2 + fill.max(border)
+        let is_cut =
+            run.border.is_some() && !run.under_fill.0 || run.shadow.is_some() && !run.under_fill.1;
+        let cut_border = if is_cut && fill > 0 { border } else { 0 };
+        let (x, y) = run.shadow_place();
+        let is_moved = (x | y) & 63 != 0;
+        let moved_shadow = if is_moved { fill.max(border) } else { 0 };
+        size_of::<Self>() + fill + border + cut_border + moved_shadow
     }
 
     /// The border, with the fill cut out unless it stays `under_fill`.
@@ -244,14 +250,22 @@ impl RunCache {
         self.0.drop_oldest(share);
     }
 
-    /// The masks for `key`, if any that hold what shows in the `window`.
-    pub(super) fn get(&mut self, key: &RunKey, window: &Window) -> Option<Arc<RunMasks>> {
-        self.0.get(key).filter(|masks| window.shows(masks.cut))
+    /// The masks for `key`, which is the one of the `run`, if any that hold what
+    /// shows in the `window`.
+    pub(super) fn get(
+        &mut self,
+        key: &RunKey,
+        run: &RunEffects,
+        window: &Window,
+    ) -> Option<Arc<RunMasks>> {
+        let size = |masks: &RunMasks| key.size() + masks.size(run);
+        let masks = self.0.get_growing(key, size)?;
+        window.shows(masks.cut).then_some(masks)
     }
 
-    /// Keep `masks` for `key`.
-    pub(super) fn store(&mut self, key: RunKey, masks: &Arc<RunMasks>) {
-        let size = key.size() + masks.max_size();
+    /// Keep `masks` for `key`, which is the one of the `run`.
+    pub(super) fn store(&mut self, key: RunKey, run: &RunEffects, masks: &Arc<RunMasks>) {
+        let size = key.size() + masks.size(run);
         self.0.store(key, Arc::clone(masks), size);
     }
 }
