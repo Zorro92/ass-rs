@@ -28,6 +28,7 @@ pub struct Rasterizer {
     list: Vec<u32>,
     /// Those of the areas that wait until then.
     waiting: Vec<u32>,
+    /// The lines sorted by tile, for shapes with many short ones.
     bins: bins::Bins,
 }
 

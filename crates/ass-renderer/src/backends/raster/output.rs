@@ -20,6 +20,7 @@ use super::fill::{self, Tile};
 use super::segment::Segment;
 use super::tree::Region;
 
+/// The coverage bitmap that is drawn.
 pub(super) struct Output {
     pub width: usize,
     pub height: usize,

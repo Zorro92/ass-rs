@@ -19,19 +19,27 @@ use super::output::Output;
 use super::segment::Segment;
 use super::tree::Region;
 
+/// One side of a tile.
 #[derive(Default, Clone, Copy)]
 struct Bin {
+    /// The number of its last part, counted from one. Zero without any.
     head: u32,
+    /// How much the winding changes from its upper left corner to that of the
+    /// next tile in the row.
     delta: i32,
 }
 
+/// The piece of a line inside a tile, relative to the tile's corner.
 struct Part {
     line: Segment,
+    /// The number of the part before it in the same tile, or zero.
     next: u32,
 }
 
+/// The lines of a shape sorted by tile, in memory that the next shape reuses.
 #[derive(Default)]
 pub(super) struct Bins {
+    /// The tiles in row order, those of a second side after the first one's.
     tiles: Vec<Bin>,
     parts: Vec<Part>,
 }
@@ -148,7 +156,8 @@ impl Bins {
         span <= 2 * 1024 * lines.len() as u64
     }
 
-    /// Draw closed contours or leave them for the tree.
+    /// Draw closed contours, those from `second` on as the second side, or
+    /// return `false` to leave them for the tree.
     pub fn draw(
         &mut self,
         output: &mut Output,
