@@ -145,6 +145,7 @@ Planned-but-not-yet-present crates (referenced in `/architecture` docs):
 #### Feature Flags (ass-renderer)
 - **`default`/`full`**: `analysis-integration`, `software-backend`, `backend-probing`, `simd`, `image`, `serde`
 - **`software-backend`**: CPU rasterizer via tiny-skia (functional)
+- **`avx2`**: AVX2 at run time on x86-64, through `pulp` (no `unsafe` of our own); part of `default`/`full`
 - **`hardware-backend`** (`vulkan`, `metal`): experimental GPU backends
 - **`web-backend`** (`wasm`): experimental WebGPU/WebGL backend
 - **`libass-compare`**: stub, currently does not build — excluded from defaults (see Renderer note above)

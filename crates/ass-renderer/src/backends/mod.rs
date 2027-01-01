@@ -25,6 +25,9 @@ pub mod coverage;
 pub mod geometry;
 
 #[cfg(feature = "software-backend")]
+mod lanes;
+
+#[cfg(feature = "software-backend")]
 pub mod raster;
 
 #[cfg(feature = "software-backend")]

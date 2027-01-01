@@ -4,14 +4,13 @@
 
 use core::slice::ChunksExact;
 
-use wide::u16x8;
-
 use super::coeff::Method;
 use super::filters::Blur;
 use super::line::Line;
 use super::resize::{double_down, halve_down};
-use super::samples::{blocks, pack, unpack, LANES};
+use super::samples::{blocks, pack, unpack};
 use super::window::Window;
+use crate::backends::lanes::{self, Block, Lanes, Work, BLOCK};
 
 /// How a picture is blurred in one direction.
 pub(super) struct Axis {
@@ -50,17 +49,23 @@ pub(super) const fn doubled(length: usize) -> usize {
 
 /// Halve rows of coverage down as often as there are `levels`, for the next row
 /// `out`.
-fn halve(levels: &mut [Window], rows: &mut ChunksExact<u8>, out: &mut [u16x8]) {
+fn halve(lanes: impl Lanes, levels: &mut [Window], rows: &mut ChunksExact<u8>, out: &mut [Block]) {
     if let Some((level, finer)) = levels.split_last_mut() {
         level.push(|[upper, lower]| {
-            halve(finer, rows, upper);
-            halve(finer, rows, lower);
+            halve(lanes, finer, rows, upper);
+            halve(lanes, finer, rows, lower);
         });
-        halve_down(level.rows().take(), out);
+        lanes.call(
+            #[inline(always)]
+            || halve_down(lanes, level.rows().take(), out),
+        );
     } else if let Some(row) = rows.next() {
-        unpack(row, out);
+        lanes.call(
+            #[inline(always)]
+            || unpack(lanes, row, out),
+        );
     } else {
-        out.fill(u16x8::ZERO);
+        out.fill(Block::ZERO);
     }
 }
 
@@ -71,18 +76,19 @@ struct Doubling {
     waiting: usize,
 }
 
-/// Double the rows that `next` makes in pairs as often as there are `levels`, for the next
-/// `pair`.
+/// Double the rows that `next` makes in pairs as often as there are `levels`, for
+/// the next `pair`.
 fn double(
+    lanes: impl Lanes,
     levels: &mut [Doubling],
-    next: &mut impl FnMut([&mut [u16x8]; 2]),
-    pair: [&mut [u16x8]; 2],
+    next: &mut impl FnMut([&mut [Block]; 2]),
+    pair: [&mut [Block]; 2],
 ) {
     let Some((level, coarser)) = levels.split_first_mut() else {
         return next(pair);
     };
     if level.waiting == 0 {
-        level.rows.push(|pair| double(coarser, next, pair));
+        level.rows.push(|pair| double(lanes, coarser, next, pair));
         level.waiting = 2;
     }
     level.waiting -= 1;
@@ -90,7 +96,10 @@ fn double(
     if level.waiting == 0 {
         let [_] = rows.take();
     }
-    double_down(rows.take(), pair);
+    lanes.call(
+        #[inline(always)]
+        || double_down(lanes, rows.take(), pair),
+    );
 }
 
 /// The memory for the rows that the steps work on.
@@ -104,50 +113,22 @@ pub(super) struct Pass {
     doublings: Vec<Doubling>,
     line: Line,
     /// Two rows that were blurred, but not doubled.
-    narrow: [Vec<u16x8>; 2],
+    narrow: [Vec<Block>; 2],
     /// Two whole rows.
-    pair: [Vec<u16x8>; 2],
-    packed: Vec<u8>,
+    pair: [Vec<Block>; 2],
+    packed: Vec<[u8; BLOCK]>,
 }
 
 impl Pass {
     /// Blur coverage in rows of this `width`.
     pub(super) fn run(&mut self, src: &[u8], width: usize, x: &Axis, y: &Axis) -> Vec<u8> {
         self.start((width, src.len() / width), x, y);
-        let Self { halvings, line, .. } = self;
-        let mut rows = src.chunks_exact(width);
-        let mut next = |pair: [&mut [u16x8]; 2]| {
-            self.blurred.push(|pair| {
-                for out in pair {
-                    line.draw(width, |out| halve(halvings, &mut rows, out));
-                    (0..x.level).for_each(|_| line.halve());
-                    x.blur.across(line.samples(), out);
-                }
-            });
-            if x.level == 0 {
-                return y.blur.down(&self.blurred, pair);
-            }
-            let narrow = self.narrow.each_mut().map(Vec::as_mut_slice);
-            y.blur.down(&self.blurred, narrow);
-            for (out, row) in pair.into_iter().zip(&self.narrow) {
-                line.draw(x.blurred, |line| line.copy_from_slice(row));
-                (0..x.level).for_each(|_| line.double());
-                out.copy_from_slice(line.row());
-            }
-        };
-        let mut blurred = Vec::with_capacity(x.length * y.length);
-        for first in (0..y.length).step_by(2) {
-            double(
-                &mut self.doublings,
-                &mut next,
-                self.pair.each_mut().map(Vec::as_mut_slice),
-            );
-            for (row, y) in self.pair.iter().zip(first..y.length) {
-                pack(row, y, &mut self.packed);
-                blurred.extend_from_slice(&self.packed[..x.length]);
-            }
-        }
-        blurred
+        lanes::run(Picture {
+            pass: self,
+            src,
+            width,
+            axes: [x, y],
+        })
     }
 
     /// Get ready for a picture of this size.
@@ -170,12 +151,12 @@ impl Pass {
         }
         self.line.start(width.max(x.length));
         for row in &mut self.narrow {
-            row.resize(blocks(x.blurred), u16x8::ZERO);
+            row.resize(blocks(x.blurred), Block::ZERO);
         }
         for row in &mut self.pair {
-            row.resize(whole, u16x8::ZERO);
+            row.resize(whole, Block::ZERO);
         }
-        self.packed.resize(whole * LANES, 0);
+        self.packed.resize(whole, [0; BLOCK]);
     }
 
     /// The bytes that the memory takes.
@@ -186,7 +167,65 @@ impl Pass {
         let blocks: usize = rows.map(Vec::capacity).sum();
         windows.map(Window::kept_bytes).sum::<usize>()
             + self.line.kept_bytes()
-            + blocks * size_of::<u16x8>()
-            + self.packed.capacity()
+            + blocks * size_of::<Block>()
+            + self.packed.capacity() * BLOCK
+    }
+}
+
+/// Coverage to blur, in rows of this `width`, and how to do that.
+struct Picture<'a> {
+    pass: &'a mut Pass,
+    src: &'a [u8],
+    width: usize,
+    axes: [&'a Axis; 2],
+}
+
+impl Work for Picture<'_> {
+    type Output = Vec<u8>;
+
+    fn run<L: Lanes>(self, lanes: L) -> Vec<u8> {
+        let (pass, [x, y]) = (self.pass, self.axes);
+        let Pass { halvings, line, .. } = pass;
+        let mut rows = self.src.chunks_exact(self.width);
+        let mut next = |pair: [&mut [Block]; 2]| {
+            pass.blurred.push(|pair| {
+                for out in pair {
+                    line.draw(self.width, |out| halve(lanes, halvings, &mut rows, out));
+                    (0..x.level).for_each(|_| line.halve(lanes));
+                    lanes.call(
+                        #[inline(always)]
+                        || x.blur.across(lanes, line.samples(), out),
+                    );
+                }
+            });
+            let down = |pair| {
+                lanes.call(
+                    #[inline(always)]
+                    || y.blur.down(lanes, &pass.blurred, pair),
+                );
+            };
+            if x.level == 0 {
+                return down(pair);
+            }
+            down(pass.narrow.each_mut().map(Vec::as_mut_slice));
+            for (out, row) in pair.into_iter().zip(&pass.narrow) {
+                line.draw(x.blurred, |line| line.copy_from_slice(row));
+                (0..x.level).for_each(|_| line.double(lanes));
+                out.copy_from_slice(line.row());
+            }
+        };
+        let mut blurred = Vec::with_capacity(x.length * y.length);
+        for first in (0..y.length).step_by(2) {
+            let pair = pass.pair.each_mut().map(Vec::as_mut_slice);
+            double(lanes, &mut pass.doublings, &mut next, pair);
+            for (row, y) in pass.pair.iter().zip(first..y.length) {
+                lanes.call(
+                    #[inline(always)]
+                    || pack(lanes, row, y, &mut pass.packed),
+                );
+                blurred.extend_from_slice(&pass.packed.as_flattened()[..x.length]);
+            }
+        }
+        blurred
     }
 }

@@ -66,6 +66,21 @@ fn the_masks_of_the_last_frame_are_kept() {
     assert!(usage[0] > 0 && usage[0] == usage[1], "{usage:?}");
 }
 
+/// The colours of the text change in every frame, its masks don't.
+#[test]
+fn masks_that_are_used_again_take_no_more_memory() {
+    let event = r"Dialogue: 0,0:00:00.00,0:00:10.00,Default,,0,0,0,,{\fad(9000,0)}Text";
+    let source = [HEADER, event].concat();
+    let script = Script::parse(&source).expect("parse");
+    let mut renderer = renderer(None);
+    let usage = [100, 200, 300].map(|time| {
+        renderer.render_frame(&script, time).expect("frame");
+        renderer.cache_usage().masks
+    });
+    assert!(usage[0] > 0 && usage[1..] == [usage[1]; 2], "{usage:?}");
+    assert!(usage[1] <= usage[0], "{usage:?}");
+}
+
 #[test]
 fn a_new_limit_counts_at_once() {
     let mut renderer = renderer(None);

@@ -26,3 +26,37 @@ impl ShapedGlyph {
         Ok(face.measured(id, self))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_font::{build_with_boxes, Name};
+    use super::ShapeStyle;
+    use crate::pipeline::font_set::FontSet;
+    use crate::pipeline::shaping::shape_text;
+
+    #[test]
+    fn a_part_of_a_letter_has_its_own_glyph_advance_and_ink() {
+        let map = [(0x41, 1), (0x42, 2)];
+        let boxes = [[0; 4], [0, 0, 100, 400], [50, 0, 150, 700]];
+        let names: [Name<'_>; 2] = [(1, 0, 1, b"Parts"), (1, 0, 6, b"Parts")];
+        let mut fonts = fontdb::Database::new();
+        fonts.load_font_data(build_with_boxes(3, &[(3, 1, &map)], &names, None, &boxes));
+        let fonts = FontSet::new(fonts);
+        let glyph = |text| {
+            let shaped = shape_text(text, "Parts", 100.0, &fonts).expect("shape");
+            shaped.glyphs[0].clone()
+        };
+        let of_part = |ch| {
+            let part = glyph("A").of_part(ch, ShapeStyle::default(), &fonts);
+            part.expect("a part")
+        };
+        let (got, want) = (of_part('B'), glyph("B"));
+        assert_eq!((got.glyph_id, got.x_advance), (2, want.x_advance));
+        assert_eq!(got.ink, want.ink);
+        assert_ne!(
+            (want.x_advance, want.ink),
+            (glyph("A").x_advance, glyph("A").ink)
+        );
+        assert_eq!(of_part('\u{200d}').glyph_id, 0);
+    }
+}

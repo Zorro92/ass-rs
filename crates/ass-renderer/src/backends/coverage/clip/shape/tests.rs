@@ -97,6 +97,26 @@ fn all_channels_of_a_coloured_bitmap_are_multiplied() {
 }
 
 #[test]
+fn a_shape_in_the_middle_of_a_coloured_bitmap_is_multiplied_in_place() {
+    let bitmap = RenderBitmap::Rgba {
+        width: 4,
+        height: 3,
+        pixels: Arc::new((1..=48).collect()),
+        x: 5,
+        y: 2,
+    };
+    let pixel = CoverageTile {
+        width: 1,
+        height: 1,
+        data: Arc::new(vec![255]),
+    };
+    let out = ShapeMask::new(Some((pixel, 7, 3))).clip_bitmap(bitmap, true);
+    let mut want: Vec<u8> = (1..=48).collect();
+    want[24..28].fill(0);
+    assert_eq!(parts(out), Some((5, 2, 4, want)));
+}
+
+#[test]
 fn a_shape_without_coverage_has_nothing_inside() {
     let nothing = ShapeMask::new(None);
     assert_eq!(nothing.size(), 0);

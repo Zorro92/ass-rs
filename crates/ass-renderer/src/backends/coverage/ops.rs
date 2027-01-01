@@ -5,43 +5,21 @@ use alloc::{sync::Arc, vec, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
+use self::combine::{AddTiles, Cut};
+use self::shift::Shift;
 use super::{CoverageTile, PixelArea};
+use crate::backends::lanes;
+
+mod combine;
+mod shift;
+#[cfg(test)]
+mod tests;
 
 /// A coverage tile plus the `(x, y)` of its top-left corner.
 pub type Positioned = (CoverageTile, i32, i32);
 
 /// The size of libass's masks is a multiple of this many pixels.
 const SIZE_STEP: u32 = 16;
-
-/// Call `apply` with each row of `below`, a picture `size.0` pixels wide and
-/// `size.1` high, that has a part of `tile` over it: the pixels under the tile
-/// and the tile's. The tile's top-left corner is at `(x, y)` of the picture.
-fn under_tile(
-    below: &mut [u8],
-    size: (u32, u32),
-    (tile, x, y): (&CoverageTile, i32, i32),
-    mut apply: impl FnMut(&mut [u8], &[u8]),
-) {
-    let span = |start: i32, length: u32, size: u32| {
-        let end = (i64::from(start) + i64::from(length)).clamp(0, i64::from(size)) as usize;
-        let skipped = start.min(0).unsigned_abs() as usize;
-        (start.max(0) as usize, end, skipped)
-    };
-    let (left, right, skipped_columns) = span(x, tile.width, size.0);
-    let (top, bottom, skipped_rows) = span(y, tile.height, size.1);
-    if left >= right || top >= bottom {
-        return;
-    }
-    let rows = below.chunks_exact_mut(size.0 as usize);
-    let tile_rows = tile.data.chunks_exact(tile.width as usize);
-    for (row, tile_row) in rows
-        .take(bottom)
-        .skip(top)
-        .zip(tile_rows.skip(skipped_rows))
-    {
-        apply(&mut row[left..right], &tile_row[skipped_columns..]);
-    }
-}
 
 /// The coverage of `tiles` added up over their combined bounds, as libass adds
 /// the glyphs of a run, or `None` without a tile.
@@ -57,14 +35,13 @@ pub fn sum(tiles: &[Positioned]) -> Option<Positioned> {
     })?;
     let (width, height) = ((right - left).unsigned_abs(), (bottom - top).unsigned_abs());
     let mut data = vec![0u8; width as usize * height as usize];
-    for (tile, x, y) in tiles {
-        let tile = (tile, x - left, y - top);
-        under_tile(&mut data, (width, height), tile, |row, tile_row| {
-            for (coverage, &other) in row.iter_mut().zip(tile_row) {
-                *coverage = coverage.saturating_add(other);
-            }
-        });
-    }
+    lanes::run(AddTiles {
+        tiles,
+        data: &mut data,
+        width: width as usize,
+        left,
+        top,
+    });
     let data = Arc::new(data);
     let tile = CoverageTile {
         width,
@@ -95,14 +72,10 @@ pub fn cut_fill(border: &Positioned, fill: &Positioned) -> Positioned {
     let (tf, fx, fy) = fill;
     let mut data = tb.data.to_vec();
     let fill = (tf, fx - bx, fy - by);
-    under_tile(&mut data, (tb.width, tb.height), fill, |row, fill_row| {
-        for (coverage, &filled) in row.iter_mut().zip(fill_row) {
-            *coverage = if *coverage > filled {
-                *coverage - filled / 2
-            } else {
-                0
-            };
-        }
+    lanes::run(Cut {
+        data: &mut data,
+        size: (tb.width, tb.height),
+        fill,
     });
     (
         CoverageTile {
@@ -137,11 +110,31 @@ pub fn pad((tile, x, y): &Positioned, pad: u32) -> Positioned {
     (tile, x - offset, y - offset)
 }
 
-/// Whether nothing is covered. This looks at many pixels at once.
+/// Whether nothing is covered. The last comparison may overlap the previous one.
 fn is_empty(pixels: &[u8]) -> bool {
-    let (blocks, rest) = (pixels.chunks_exact(16), pixels.chunks_exact(16).remainder());
-    let any = |pixels: &[u8]| pixels.iter().fold(0, |any, &coverage| any | coverage);
-    any(rest) == 0 && blocks.map(any).all(|any| any == 0)
+    if pixels.len() < 16 {
+        return if pixels.len() >= 8 {
+            pixels[..8] == [0; 8] && pixels[pixels.len() - 8..] == [0; 8]
+        } else {
+            pixels.iter().fold(0, |any, &coverage| any | coverage) == 0
+        };
+    }
+    let mut blocks = pixels.chunks_exact(128);
+    for block in &mut blocks {
+        if (block[..32] != [0; 32])
+            | (block[32..64] != [0; 32])
+            | (block[64..96] != [0; 32])
+            | (block[96..] != [0; 32])
+        {
+            return false;
+        }
+    }
+    for block in blocks.remainder().chunks_exact(16) {
+        if block != [0; 16] {
+            return false;
+        }
+    }
+    pixels[pixels.len() - 16..] == [0; 16]
 }
 
 /// Cut `tile` to `size`, unless something in it is outside of that.
@@ -190,38 +183,18 @@ pub(crate) fn has_room(tiles: &[Positioned]) -> (bool, bool) {
 /// `room` for that. Elsewhere the last pixels keep what they have.
 #[must_use]
 pub fn shift((tile, x, y): &Positioned, part: (u8, u8), room: (bool, bool)) -> Positioned {
-    let share = |coverage: u8, part: u8| ((u16::from(coverage) * u16::from(part)) >> 6) as u8;
     let (width, height) = (
         tile.width + u32::from(room.0),
         tile.height + u32::from(room.1),
     );
     let row_size = (width as usize).max(1);
     let mut data = vec![0u8; width as usize * height as usize];
-    let rows = tile.data.chunks_exact((tile.width as usize).max(1));
-    for (from, to) in rows.zip(data.chunks_exact_mut(row_size)) {
-        let (mut handed, mut kept) = (0, 0);
-        for (coverage, moved) in from.iter().chain(&[0]).zip(&mut *to) {
-            kept = share(*coverage, part.0);
-            *moved = coverage - kept + handed;
-            handed = kept;
-        }
-        if let Some(last) = to.last_mut() {
-            *last = last.saturating_add(kept);
-        }
-    }
-    let mut handed = vec![0u8; row_size];
-    for row in data.chunks_exact_mut(row_size) {
-        for (coverage, handed) in row.iter_mut().zip(&mut handed) {
-            let next = share(*coverage, part.1);
-            *coverage = *coverage - next + *handed;
-            *handed = next;
-        }
-    }
-    if let Some(last) = data.chunks_exact_mut(row_size).last() {
-        for (coverage, kept) in last.iter_mut().zip(handed) {
-            *coverage = coverage.saturating_add(kept);
-        }
-    }
+    lanes::run(Shift {
+        tile,
+        data: &mut data,
+        row_size,
+        part,
+    });
     let data = Arc::new(data);
     let tile = CoverageTile {
         width,
@@ -229,122 +202,4 @@ pub fn shift((tile, x, y): &Positioned, part: (u8, u8), room: (bool, bool)) -> P
         data,
     };
     (tile, *x, *y)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{covers, cut_fill, has_room, pad, shift, sum, trim, Arc, CoverageTile};
-
-    fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
-        CoverageTile {
-            width,
-            height,
-            data: Arc::new(data.to_vec()),
-        }
-    }
-
-    #[test]
-    fn a_sum_adds_up_to_full_coverage() {
-        let a = (tile(2, 1, &[10, 200]), 0, 0);
-        let b = (tile(2, 2, &[50, 60, 70, 80]), 1, 0);
-        let (sum, x, y) = sum(&[a, b]).expect("tile");
-        assert_eq!((sum.width, sum.height, x, y), (3, 2, 0, 0));
-        assert_eq!(sum.data.as_slice(), &[10, 250, 60, 0, 70, 80]);
-        let full = (tile(1, 1, &[200]), 4, -3);
-        let (twice, x, y) = super::sum(&[full.clone(), full]).expect("tile");
-        assert_eq!((twice.data.as_slice(), x, y), ([255].as_slice(), 4, -3));
-        assert!(super::sum(&[]).is_none());
-    }
-
-    #[test]
-    fn a_full_tile_covers_what_it_is_around() {
-        let full = (tile(3, 2, &[255; 6]), -1, 4);
-        assert!(covers(&full, (-1, 4, 2, 6)));
-        assert!(covers(&full, (0, 5, 1, 6)));
-        for area in [(-2, 4, 2, 6), (-1, 3, 2, 6), (-1, 4, 3, 6), (-1, 4, 2, 7)] {
-            assert!(!covers(&full, area), "{area:?}");
-        }
-        let holed = (tile(3, 2, &[255, 255, 255, 255, 254, 255]), -1, 4);
-        assert!(!covers(&holed, (-1, 4, 2, 6)));
-    }
-
-    #[test]
-    fn cut_fill_aligns_offset_tiles() {
-        let border = (tile(2, 2, &[200, 200, 200, 200]), 5, 7);
-        let fill = (tile(1, 1, &[255]), 6, 8);
-        let (t, x, y) = cut_fill(&border, &fill);
-        assert_eq!((x, y), (5, 7));
-        assert_eq!(t.data.as_slice(), &[200, 200, 200, 0]);
-    }
-
-    #[test]
-    fn cut_fill_clears_border_under_solid_fill() {
-        let border = (tile(3, 1, &[255, 255, 255]), 0, 0);
-        let fill = (tile(1, 1, &[255]), 1, 0);
-        let (t, x, y) = cut_fill(&border, &fill);
-        assert_eq!((x, y), (0, 0));
-        assert_eq!(t.data.as_slice(), &[255, 0, 255]);
-    }
-
-    #[test]
-    fn pad_adds_empty_pixels_around_the_tile() {
-        let (t, x, y) = pad(&(tile(2, 1, &[7, 9]), 5, -3), 1);
-        assert_eq!((t.width, t.height, x, y), (4, 3, 4, -4));
-        assert_eq!(t.data.as_slice(), &[0, 0, 0, 0, 0, 7, 9, 0, 0, 0, 0, 0]);
-        let (same, x, y) = pad(&(tile(2, 1, &[7, 9]), 5, -3), 0);
-        assert_eq!((same.data.as_slice(), x, y), (&[7, 9][..], 5, -3));
-    }
-
-    #[test]
-    fn shift_hands_part_of_each_pixel_to_the_next() {
-        let source = (tile(2, 1, &[255, 100]), 3, 4);
-        let (t, x, y) = shift(&source, (16, 0), (true, true));
-        assert_eq!((t.width, t.height, x, y), (3, 2, 3, 4));
-        assert_eq!(t.data.as_slice(), &[192, 138, 25, 0, 0, 0]);
-        let (t, _, _) = shift(&source, (0, 32), (true, true));
-        assert_eq!(t.data.as_slice(), &[128, 50, 0, 127, 50, 0]);
-    }
-
-    #[test]
-    fn shift_leaves_the_last_pixels_what_they_have_without_room() {
-        let source = (tile(2, 2, &[255, 100, 8, 4]), 3, 4);
-        let (t, x, y) = shift(&source, (32, 32), (false, false));
-        assert_eq!((t.width, t.height, x, y), (2, 2, 3, 4));
-        assert_eq!(t.data.as_slice(), &[64, 114, 68, 121]);
-        let (t, _, _) = shift(&source, (32, 0), (false, true));
-        assert_eq!((t.width, t.height), (2, 3));
-        assert_eq!(t.data.as_slice(), &[128, 227, 4, 8, 0, 0]);
-    }
-
-    #[test]
-    fn there_is_room_beside_a_tile_whose_size_is_rounded_up() {
-        let empty =
-            |width: u32, height: u32| tile(width, height, &vec![0; (width * height) as usize]);
-        assert_eq!(has_room(&[]), (false, false));
-        assert_eq!(has_room(&[(empty(16, 15), 0, 0)]), (false, true));
-        let tiles = [(empty(16, 32), 0, 0), (empty(4, 16), 2, 16)];
-        assert_eq!(has_room(&tiles), (true, false));
-    }
-
-    #[test]
-    fn cut_fill_halves_partial_fill_at_edges() {
-        let border = (tile(2, 1, &[200, 100]), 0, 0);
-        let fill = (tile(2, 1, &[100, 100]), 0, 0);
-        let (t, _, _) = cut_fill(&border, &fill);
-        assert_eq!(t.data.as_slice(), &[150, 0]);
-    }
-
-    #[test]
-    fn only_empty_sides_are_trimmed() {
-        let trimmed = |data: [u8; 9], size| {
-            let mut tile = tile(3, 3, &data);
-            trim(&mut tile, size);
-            (tile.width, tile.height, tile.data.to_vec())
-        };
-        let corner = [1, 2, 0, 3, 4, 0, 0, 0, 0];
-        assert_eq!(trimmed(corner, (2, 2)), (2, 2, vec![1, 2, 3, 4]));
-        assert_eq!(trimmed(corner, (3, 9)), (3, 3, corner.to_vec()));
-        assert_eq!(trimmed(corner, (1, 2)), (3, 3, corner.to_vec()));
-        assert_eq!(trimmed(corner, (2, 1)), (3, 3, corner.to_vec()));
-    }
 }
