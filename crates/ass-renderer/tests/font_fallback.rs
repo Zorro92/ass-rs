@@ -203,7 +203,7 @@ fn cff_fonts_are_used() {
 
 #[test]
 fn fallback_faces_chosen_earlier_are_reused() {
-    let shaped = shape("\u{1F600}\u{1F3AC}", "Liberation Sans");
+    let shaped = shape("中文", "Liberation Sans");
     assert_eq!(shaped.glyphs[0].font_id, shaped.glyphs[1].font_id);
 }
 

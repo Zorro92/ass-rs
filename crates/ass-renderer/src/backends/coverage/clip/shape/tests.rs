@@ -79,16 +79,21 @@ fn a_bitmap_beside_the_shape_is_dropped_or_kept_whole() {
 
 #[test]
 fn all_channels_of_a_coloured_bitmap_are_multiplied() {
-    let pixels = RenderBitmap::Rgba {
+    let pixels = || RenderBitmap::Rgba {
         width: 2,
         height: 1,
         pixels: Arc::new(vec![10, 20, 30, 40, 50, 60, 70, 80]),
         x: 0,
         y: 0,
     };
-    let out = rectangle(0.0, 0.0, 1.5, 1.0).clip_bitmap(pixels, false);
-    let want = vec![10, 20, 30, 40, 25, 30, 35, 40];
-    assert_eq!(parts(out), Some((0, 0, 2, want)));
+    let mask = rectangle(0.0, 0.0, 1.5, 1.0);
+    for (inverse, want) in [
+        (false, vec![10, 20, 30, 40, 25, 30, 35, 40]),
+        (true, vec![1, 1, 1, 1, 25, 30, 35, 40]),
+    ] {
+        let out = mask.clip_bitmap(pixels(), inverse);
+        assert_eq!(parts(out), Some((0, 0, 2, want)), "inverse: {inverse}");
+    }
 }
 
 #[test]

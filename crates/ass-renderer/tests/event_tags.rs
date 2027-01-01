@@ -53,6 +53,8 @@ fn the_first_place_counts() {
     assert_same(r"{\b0\pos(300,100)}Wo{\b1\move(9,9,99,99)}rds", pos);
     let moving = r"{\b0\move(300,100,500,200)}Wo{\b1}rds";
     assert_same(r"{\b0\move(300,100,500,200)}Wo{\b1\pos(9,9)}rds", moving);
+    let second = r"{\b0\move(300,100,500,200)}Wo{\b1\move(9,9,99,99)}rds";
+    assert_same(second, moving);
     assert_same(r"{\b0\pos(5)\pos(300,100)}Wo{\b1}rds", pos);
 }
 

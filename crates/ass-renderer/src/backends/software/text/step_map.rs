@@ -146,4 +146,19 @@ mod tests {
         let (left, _, right, _) = area([[40, 0], [0, 16]], [20, 0]);
         assert_eq!((left, right), (-5, 3), "the left side is closer");
     }
+
+    #[test]
+    fn a_point_that_is_too_far_away_is_nowhere() {
+        let map = StepMap {
+            turn: [[13, 0], [0, 13]],
+            tilt: [0, 0],
+        };
+        let projection = map.projection(extent(), (0, 0));
+        assert!(projection.place((0.0, 0.0)).is_some());
+        for far in [-1e12, 1e12] {
+            for point in [(far, 0.0), (0.0, far), (far, far)] {
+                assert_eq!(projection.place(point), None, "{point:?}");
+            }
+        }
+    }
 }
