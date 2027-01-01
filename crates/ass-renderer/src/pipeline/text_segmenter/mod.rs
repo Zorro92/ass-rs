@@ -1,7 +1,7 @@
 //! Text segmentation for handling inline formatting changes
 
 use core::mem;
-use core::ops::Range;
+use core::ops::{Range, RangeInclusive};
 
 #[cfg(feature = "nostd")]
 use alloc::{string::String, sync::Arc, vec::Vec};
@@ -175,6 +175,17 @@ pub fn segment_text_with_tags(
     context: &TagContext<'_>,
     banner: bool,
 ) -> Vec<TextSegment> {
+    read_segments(text, context, banner).0
+}
+
+/// The segments of `text` as [`segment_text_with_tags`] has them, and at which
+/// times after the start of an event that lasts as long they are the same, in
+/// milliseconds.
+pub(crate) fn read_segments(
+    text: &str,
+    context: &TagContext<'_>,
+    banner: bool,
+) -> (Vec<TextSegment>, RangeInclusive<i32>) {
     let mut segments = Vec::new();
     let mut reader = TagReader::new(context);
     let wrap_style = if banner { 2 } else { context.wrap_style };
@@ -231,7 +242,7 @@ pub fn segment_text_with_tags(
             segment.tags_mut().copy_event_tags(&last_tags);
         }
     }
-    segments
+    (segments, reader.standstill)
 }
 
 /// The inside of the override block `text` starts with, if it starts with one.

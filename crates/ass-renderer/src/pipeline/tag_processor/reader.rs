@@ -4,6 +4,7 @@
 
 #[cfg(feature = "nostd")]
 use alloc::string::ToString;
+use core::ops::RangeInclusive;
 #[cfg(not(feature = "nostd"))]
 use std::string::ToString;
 
@@ -26,6 +27,9 @@ pub(crate) struct TagReader<'c> {
     style: StyleValues,
     /// What the tags say about the text that follows.
     pub(crate) tags: ProcessedTags,
+    /// The times after the start of the event, in milliseconds, at which all
+    /// the tags say the same.
+    pub(crate) standstill: RangeInclusive<i32>,
 }
 
 impl<'c> TagReader<'c> {
@@ -34,6 +38,7 @@ impl<'c> TagReader<'c> {
             context,
             style: context.style,
             tags: ProcessedTags::default(),
+            standstill: i32::MIN..=i32::MAX,
         }
     }
 
@@ -61,9 +66,12 @@ impl<'c> TagReader<'c> {
         self.tags.has_transform = true;
         let (tags, numbers) = tag.args.split_last().unwrap_or((&"", &[]));
         let timing = TransformTiming::parse(numbers);
-        let progress = timing
-            .unwrap_or_default()
-            .progress(self.context.now_ms, self.context.duration_ms);
+        let (now, duration) = (self.context.now_ms, self.context.duration_ms);
+        let animation = timing.unwrap_or_default();
+        let progress = animation.progress(now, duration);
+        let (from, to) = animation.standstill(now, duration).into_inner();
+        let (earliest, latest) = (*self.standstill.start(), *self.standstill.end());
+        self.standstill = earliest.max(from)..=latest.min(to);
         if tag.holds_tags && timing.is_some() {
             self.read(tags, progress, true);
         }

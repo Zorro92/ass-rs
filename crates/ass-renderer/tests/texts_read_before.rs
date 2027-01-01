@@ -80,6 +80,26 @@ fn a_text_moves_with_its_tags() {
     }
 }
 
+/// The text moves all the time, but its animations stand still for a while.
+#[test]
+fn an_animation_starts_and_ends() {
+    for tags in [
+        r"\t(1000,2000,\fscx300\frz90)",
+        r"\t(3000,1000,\1c&HFF&)",
+        r"\t(500,1000,\fs90)\t(2000,3000,\fs20)",
+        r"\t(1000,0,\frz90)",
+    ] {
+        let line =
+            |times: &str| format!("{times},Default,,{{\\move(100,100,500,300)}}Te{{{tags}}}xt");
+        let lines = ["0:00:00.00,0:00:04.00", "0:00:00.50,0:00:03.00"].map(line);
+        let script = script(48, &lines.each_ref().map(String::as_str));
+        let times = [
+            10, 20, 40, 60, 99, 100, 150, 199, 200, 250, 299, 300, 390, 20,
+        ];
+        assert_frames_are_like_new(&[script], &times);
+    }
+}
+
 #[test]
 fn a_text_is_read_in_each_style() {
     let text = r"{\pos(320,180)\fs+20}Text";
