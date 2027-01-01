@@ -17,7 +17,6 @@ use crate::backends::blur;
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::{ops, ops::Positioned};
 use crate::backends::raster::has_mask;
-use crate::cache::KeptBytes;
 use crate::utils::LimitedCache;
 
 use super::composed::composed;
@@ -230,7 +229,7 @@ impl Default for RunCache {
 
 impl RunCache {
     /// The bytes that the masks take.
-    pub(super) const fn kept_bytes(&self) -> KeptBytes {
+    pub(super) const fn kept_bytes(&self) -> usize {
         self.0.kept_bytes()
     }
 
@@ -239,9 +238,10 @@ impl RunCache {
         self.0.trim();
     }
 
-    /// Drop the masks that were not used since the last time.
-    pub(super) fn drop_unused(&mut self) {
-        self.0.drop_unused();
+    /// Drop the masks used longest ago, so that this `share` of their memory is
+    /// left.
+    pub(super) fn drop_oldest(&mut self, share: f64) {
+        self.0.drop_oldest(share);
     }
 
     /// The masks for `key`, if any that hold what shows in the `window`.

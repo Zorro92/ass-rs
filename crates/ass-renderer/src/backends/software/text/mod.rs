@@ -11,7 +11,6 @@ use std::sync::Arc;
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
-use crate::cache::KeptBytes;
 use crate::pipeline::shaping::{shape_text_cached, RunText, ShapeStyle, ShapedText, SungWidth};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::{to_64ths, RenderError};
@@ -51,7 +50,7 @@ pub(super) struct TextMasks {
 
 impl TextMasks {
     /// The bytes that the masks take.
-    pub(super) fn kept_bytes(&self) -> KeptBytes {
+    pub(super) fn kept_bytes(&self) -> usize {
         let masks = self.glyphs.kept_bytes() + self.runs.kept_bytes() + self.clips.kept_bytes();
         masks + self.blurs.kept_bytes()
     }
@@ -63,11 +62,12 @@ impl TextMasks {
         self.clips.trim();
     }
 
-    /// Drop the masks that were not used since the last time.
-    pub(super) fn drop_unused(&mut self) {
-        self.glyphs.drop_unused();
-        self.runs.drop_unused();
-        self.clips.drop_unused();
+    /// Drop the masks used longest ago, so that this `share` of their memory is
+    /// left.
+    pub(super) fn drop_oldest(&mut self, share: f64) {
+        self.glyphs.drop_oldest(share);
+        self.runs.drop_oldest(share);
+        self.clips.drop_oldest(share);
         self.blurs.drop_unused();
     }
 }

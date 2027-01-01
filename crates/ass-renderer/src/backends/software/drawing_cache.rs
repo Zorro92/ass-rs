@@ -14,7 +14,6 @@ use tiny_skia::{Path, PathSegment, Point, Transform};
 use crate::backends::blur::blur_tile;
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
-use crate::cache::KeptBytes;
 use crate::pipeline::VectorData;
 use crate::utils::LimitedCache;
 
@@ -76,7 +75,7 @@ impl DrawingKey {
 
 impl DrawingMasks {
     /// The bytes that the masks take.
-    pub(super) const fn kept_bytes(&self) -> KeptBytes {
+    pub(super) const fn kept_bytes(&self) -> usize {
         self.0.kept_bytes()
     }
 
@@ -85,9 +84,10 @@ impl DrawingMasks {
         self.0.trim();
     }
 
-    /// Drop the masks that were not used since the last time.
-    pub(super) fn drop_unused(&mut self) {
-        self.0.drop_unused();
+    /// Drop the masks used longest ago, so that this `share` of their memory is
+    /// left.
+    pub(super) fn drop_oldest(&mut self, share: f64) {
+        self.0.drop_oldest(share);
     }
 
     /// The mask of `local` blurred by `blur`, rasterized now on a miss.

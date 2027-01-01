@@ -155,15 +155,13 @@ fn memory_is_given_back_once_nothing_is_blurred() {
         for _ in 0..blurs {
             let _ = memory.blur(&[255; 400], (20, 20), 4.0, 4.0);
         }
-        let kept = memory.kept_bytes();
         memory.drop_unused();
-        (kept.all, kept.used)
+        memory.kept_bytes()
     };
-    let (first, _) = kept_after_blurs(1);
-    let (all, used) = kept_after_blurs(3);
-    assert!(first > 2 * 2 * 400 && all >= first && used == all);
-    assert_eq!(kept_after_blurs(0), (all, 0));
-    assert_eq!(kept_after_blurs(0), (0, 0));
+    let first = kept_after_blurs(1);
+    assert!(first > 2 * 2 * 400);
+    assert!(kept_after_blurs(3) >= first);
+    assert_eq!(kept_after_blurs(0), 0);
 }
 
 /// This blur makes a picture 8 pixels wider and higher, and rows end at a

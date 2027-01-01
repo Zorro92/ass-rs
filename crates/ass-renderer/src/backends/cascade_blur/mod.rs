@@ -46,7 +46,6 @@ mod resize;
 #[cfg(test)]
 mod tests;
 
-use crate::cache::KeptBytes;
 use coeff::Method;
 use filters::{blur_horz, blur_vert};
 use plane::Planes;
@@ -175,12 +174,8 @@ impl BlurMemory {
     }
 
     /// The bytes that are kept for the next blurs.
-    pub(crate) fn kept_bytes(&self) -> KeptBytes {
-        let all = self.planes.kept_bytes();
-        KeptBytes {
-            all,
-            used: if self.is_used { all } else { 0 },
-        }
+    pub(crate) fn kept_bytes(&self) -> usize {
+        self.planes.kept_bytes()
     }
 
     /// Give the memory back if nothing was blurred since the last time.

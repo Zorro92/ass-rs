@@ -9,7 +9,6 @@ use std::sync::Arc;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
 use crate::backends::stroker::border_outlines;
 use crate::backends::whole_path::WholePath;
-use crate::cache::KeptBytes;
 use crate::pipeline::outline::SourceOutline;
 use crate::utils::LimitedCache;
 
@@ -49,7 +48,7 @@ impl Default for GlyphMasks {
 
 impl GlyphMasks {
     /// The bytes that the masks and the borders take.
-    pub(super) fn kept_bytes(&self) -> KeptBytes {
+    pub(super) fn kept_bytes(&self) -> usize {
         self.masks.kept_bytes() + self.borders.kept_bytes()
     }
 
@@ -60,10 +59,11 @@ impl GlyphMasks {
         self.borders.trim();
     }
 
-    /// Drop the masks and borders that were not used since the last time.
-    pub(super) fn drop_unused(&mut self) {
-        self.masks.drop_unused();
-        self.borders.drop_unused();
+    /// Drop the masks and borders used longest ago, so that this `share` of their
+    /// memory is left.
+    pub(super) fn drop_oldest(&mut self, share: f64) {
+        self.masks.drop_oldest(share);
+        self.borders.drop_oldest(share);
     }
 }
 

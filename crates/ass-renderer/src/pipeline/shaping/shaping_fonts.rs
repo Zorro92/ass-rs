@@ -15,7 +15,6 @@ use super::font_measures::FontChanges;
 use super::glyph_measures::MeasureWeights;
 use super::open_font::open_font;
 use super::style_place::StylePlace;
-use crate::cache::KeptBytes;
 use crate::utils::LimitedCache;
 
 /// The fonts used last. Each keeps its file, too.
@@ -29,15 +28,16 @@ impl Default for ShapingFonts {
 
 impl ShapingFonts {
     /// The bytes that the fonts take.
-    pub(crate) fn kept_bytes(&self) -> KeptBytes {
+    pub(crate) fn kept_bytes(&self) -> usize {
         let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         kept.kept_bytes()
     }
 
-    /// Drop the fonts that were not used since the last time.
-    pub(crate) fn drop_unused(&self) {
+    /// Drop the fonts used longest ago, so that this `share` of their memory is
+    /// left.
+    pub(crate) fn drop_oldest(&self, share: f64) {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.drop_unused();
+        kept.drop_oldest(share);
     }
 
     /// The font `id`, which is the one at `index` in the file `data`, in its
