@@ -14,147 +14,221 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use wide::{i16x8, u8x16};
+use bytemuck::cast_slice_mut;
 
 use super::segment::{Segment, DIAGONAL, DOWN, LEFT};
+use crate::backends::lanes::{self, words, words_mut, Block, Lanes, Work, BLOCK};
 
 pub(super) type Tile = [[u8; 16]; 16];
 
-/// The pixels of a tile's row before they are cut down to a byte.
-type Row = [i16x8; 2];
-
 const FULL: i16 = 1024;
 
-struct Plane {
+/// How far right each pixel of a row is.
+const PLACES: [Block; 1] = [Block([
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+])];
+
+/// A line, and how far from it the pixels of a tile are.
+struct Plane<L> {
+    lanes: L,
     a: i16,
     b: i16,
     c: i16,
     /// What each pixel of a row is further from the line than the first.
-    along: Row,
+    along: [Block; 1],
 }
 
-impl Plane {
+impl<L: Lanes> Plane<L> {
     #[inline(always)]
-    fn new([a, b]: [i32; 2], c: i64, scale: i32) -> Self {
+    fn new(lanes: L, [a, b]: [i32; 2], c: i64, scale: i32) -> Self {
         let scale = i64::from(scale);
         let rescale = |v: i32| ((i64::from(v) * scale + (1 << 49)) >> 50) as i16;
         let c = ((i64::from((c >> 11) as i32) * scale + (1 << 44)) >> 45) as i16;
         let (a, b) = (rescale(a), rescale(b));
-        let along = [
-            i16x8::new([0, 1, 2, 3, 4, 5, 6, 7]) * a,
-            i16x8::new([8, 9, 10, 11, 12, 13, 14, 15]) * a,
-        ];
-        Self { a, b, c, along }
+        let mut along = PLACES;
+        for place in words_mut::<L>(&mut along) {
+            *place = lanes.mul(*place, lanes.splat(a));
+        }
+        Self {
+            lanes,
+            a,
+            b,
+            c,
+            along,
+        }
     }
 
-    /// Average two samples a quarter of the smaller slope apart from the center.
+    /// Add a row to `pixels`, or overwrite them if `IS_NEW`: the mean of two
+    /// samples a quarter of the smaller slope apart from the center.
     #[inline(always)]
-    fn row(&self, center: i16) -> Row {
-        let center = i16x8::splat(center);
-        let quarter = i16x8::splat((self.a.abs().min(self.b.abs()) + 2) >> 2);
-        let part = |sample: i16x8| sample.max(i16x8::ZERO).min(i16x8::splat(FULL));
-        let average = |along: i16x8| {
-            let middle = center - along;
-            (part(middle - quarter) + part(middle + quarter)) >> 3_i32
-        };
-        [average(self.along[0]), average(self.along[1])]
+    fn row<const IS_NEW: bool>(&self, pixels: &mut [L::Words], center: i16) {
+        let Self { lanes, a, b, .. } = *self;
+        let quarter = lanes.splat((a.abs().min(b.abs()) + 2) >> 2);
+        let full = lanes.splat(FULL);
+        for (pixels, &along) in pixels.iter_mut().zip(words::<L>(&self.along)) {
+            let middle = lanes.sub(lanes.splat(center), along);
+            let samples = [lanes.sub(middle, quarter), lanes.add(middle, quarter)];
+            let mean = lanes.shift_right::<3>(sum_within(lanes, samples, full));
+            *pixels = if IS_NEW {
+                mean
+            } else {
+                lanes.add(*pixels, mean)
+            };
+        }
     }
 
-    /// A partial row at either end of a trapezoid, from `up` to `down`.
+    /// Add a partial row at either end of a trapezoid, from `up` to `down`.
     /// A distance outside i16 already clamps to zero or full coverage,
     /// even at the smallest weight. Saturate before multiplying so that
     /// the inner loop can use the high half of a signed 16-bit product.
     #[inline(always)]
-    fn border(&self, row: &mut Row, up: i32, down: i32) {
+    fn border(&self, row: &mut [L::Words], up: i32, down: i32) {
+        let lanes = self.lanes;
         let size = down - up;
         let a = i32::from(self.a.abs());
         let b = i32::from(self.b);
         let weight = (1024 + (size << 4) - a).min(1024) << 3;
         let dc = (a.min((b.abs() * size) >> 6) + 2) >> 2;
         let base = (b * (up + down)) >> 7;
-        let offset = |v: i32| i16x8::splat((size - ((v * weight) >> 16)) as i16);
+        let offset = |v: i32| lanes.splat((size - ((v * weight) >> 16)) as i16);
         let (lo, hi) = (offset(base + dc), offset(base - dc));
-        let (limit, weight) = (i16x8::splat((2 * size) as i16), i16x8::splat(weight as i16));
-        let part = |distance: i16x8| distance.max(i16x8::ZERO).min(limit);
-        for (pixels, &along) in row.iter_mut().zip(&self.along) {
-            let c = i16x8::splat(self.c).saturating_sub(along);
-            let cw = i16x8::mul_keep_high(c, weight);
-            *pixels += part(cw + lo) + part(cw + hi);
+        let limit = lanes.splat((2 * size) as i16);
+        for (pixels, &along) in row.iter_mut().zip(words::<L>(&self.along)) {
+            let c = lanes.saturating_sub(lanes.splat(self.c), along);
+            let cw = lanes.mul_high(c, lanes.splat(weight as i16));
+            let covered = sum_within(lanes, [lanes.add(cw, lo), lanes.add(cw, hi)], limit);
+            *pixels = lanes.add(*pixels, covered);
         }
     }
 
-    fn trapezoid(mut self, rows: &mut [Row; 16], top: i32, bottom: i32) {
-        let mut first = (top >> 6) as usize;
+    #[inline(always)]
+    fn trapezoid(mut self, rows: &mut [Block; 16], top: i32, bottom: i32) {
+        let mut rows = words_mut::<L>(rows).chunks_exact_mut(BLOCK / L::COUNT);
+        let first = (top >> 6) as usize;
         let last = (bottom >> 6) as usize;
         let (up, down) = (top & 63, bottom & 63);
         self.c = self
             .c
             .wrapping_sub(self.a >> 1)
             .wrapping_sub(self.b * first as i16);
+        let mut rows = rows.by_ref().skip(first);
+        let mut whole = last - first;
         if up != 0 {
-            if first == last {
-                self.border(&mut rows[first], up, down);
-                return;
+            let Some(row) = rows.next() else { return };
+            if whole == 0 {
+                return self.border(row, up, down);
             }
-            self.border(&mut rows[first], up, 64);
-            first += 1;
+            self.border(row, up, 64);
             self.c = self.c.wrapping_sub(self.b);
+            whole -= 1;
         }
         let base = FULL / 2 - (self.b >> 1);
-        for row in &mut rows[first..last] {
-            let values = self.row(self.c.wrapping_add(base));
-            row[0] += values[0];
-            row[1] += values[1];
+        for row in rows.by_ref().take(whole) {
+            self.row::<false>(row, self.c.wrapping_add(base));
             self.c = self.c.wrapping_sub(self.b);
         }
         if down != 0 {
-            self.border(&mut rows[last], 0, down);
+            if let Some(row) = rows.next() {
+                self.border(row, 0, down);
+            }
         }
+    }
+}
+
+/// The sum of two numbers once each is cut to zero up to `limit`.
+#[inline(always)]
+fn sum_within<L: Lanes>(lanes: L, [a, b]: [L::Words; 2], limit: L::Words) -> L::Words {
+    let zero = lanes.splat(0);
+    lanes.add(
+        lanes.min(lanes.max(a, zero), limit),
+        lanes.min(lanes.max(b, zero), limit),
+    )
+}
+
+/// The closest bytes to the numbers in `rows`.
+#[inline(always)]
+fn tile<L: Lanes>(lanes: L, rows: &[Block; 16]) -> Tile {
+    let mut tile = [[0; 16]; 16];
+    let bytes = cast_slice_mut::<_, L::Bytes>(&mut tile);
+    for (bytes, pair) in bytes.iter_mut().zip(words::<L>(rows).chunks_exact(2)) {
+        *bytes = lanes.narrow(pair[0], pair[1]);
+    }
+    tile
+}
+
+/// The pixels on one side of a line.
+struct HalfPlane {
+    ab: [i32; 2],
+    c: i64,
+    scale: i32,
+}
+
+impl Work for HalfPlane {
+    type Output = Tile;
+
+    #[inline(always)]
+    fn run<L: Lanes>(self, lanes: L) -> Tile {
+        let plane = Plane::new(lanes, self.ab, self.c, self.scale);
+        let mut center = plane.c.wrapping_add(FULL / 2 - ((plane.a + plane.b) >> 1));
+        let mut rows = [Block::ZERO; 16];
+        for row in words_mut::<L>(&mut rows).chunks_exact_mut(BLOCK / L::COUNT) {
+            plane.row::<true>(row, center);
+            center = center.wrapping_sub(plane.b);
+        }
+        tile(lanes, &rows)
     }
 }
 
 pub(super) fn half_plane(ab: [i32; 2], c: i64, scale: i32) -> Tile {
-    let plane = Plane::new(ab, c, scale);
-    let mut center = plane.c.wrapping_add(FULL / 2 - ((plane.a + plane.b) >> 1));
-    let mut tile = [[0; 16]; 16];
-    for pixels in &mut tile {
-        let [left, right] = plane.row(center);
-        *pixels = u8x16::narrow_i16x8(left, right).to_array();
-        center = center.wrapping_sub(plane.b);
-    }
-    tile
+    lanes::run(HalfPlane { ab, c, scale })
 }
 
-/// Accumulate trapezoids and the winding changes at the left edge separately.
+/// The pixels between `lines` and the left edge, where the `winding` starts.
+struct Lines<I> {
+    lines: I,
+    winding: i32,
+}
+
+impl<I: Iterator<Item = Segment>> Work for Lines<I> {
+    type Output = Tile;
+
+    /// Accumulate trapezoids and the winding changes at the left edge separately.
+    #[inline(always)]
+    fn run<L: Lanes>(self, lanes: L) -> Tile {
+        let mut rows = [Block::ZERO; 16];
+        let mut delta = [0i16; 18];
+        for line in self.lines {
+            let mut up = if line.has(DOWN) { 4 } else { 0 };
+            let mut down = up;
+            if line.min[0] == 0 && line.has(LEFT) {
+                down ^= 4;
+            }
+            if line.has(DIAGONAL) {
+                core::mem::swap(&mut up, &mut down);
+            }
+            let (top, bottom) = (line.min[1], line.max[1]);
+            for (y, d) in [(top, -up), (bottom, down)] {
+                let index = (y >> 6) as usize;
+                let pos = (y & 63) as i16;
+                delta[index] = delta[index].wrapping_add(d * (64 - pos));
+                delta[index + 1] = delta[index + 1].wrapping_add(d * pos);
+            }
+            if top != bottom {
+                let plane = Plane::new(lanes, line.ab, line.c, line.scale);
+                plane.trapezoid(&mut rows, top, bottom);
+            }
+        }
+        let mut cur = (self.winding as i16) << 8;
+        for (row, change) in rows.iter_mut().zip(delta) {
+            cur = cur.wrapping_add(change);
+            for pixels in words_mut::<L>(core::slice::from_mut(row)) {
+                *pixels = lanes.abs(lanes.add(*pixels, lanes.splat(cur)));
+            }
+        }
+        tile(lanes, &rows)
+    }
+}
+
 pub(super) fn generic(lines: impl Iterator<Item = Segment>, winding: i32) -> Tile {
-    let mut rows = [[i16x8::ZERO; 2]; 16];
-    let mut delta = [0i16; 18];
-    for line in lines {
-        let mut up = if line.has(DOWN) { 4 } else { 0 };
-        let mut down = up;
-        if line.min[0] == 0 && line.has(LEFT) {
-            down ^= 4;
-        }
-        if line.has(DIAGONAL) {
-            core::mem::swap(&mut up, &mut down);
-        }
-        let (top, bottom) = (line.min[1], line.max[1]);
-        for (y, d) in [(top, -up), (bottom, down)] {
-            let index = (y >> 6) as usize;
-            let pos = (y & 63) as i16;
-            delta[index] = delta[index].wrapping_add(d * (64 - pos));
-            delta[index + 1] = delta[index + 1].wrapping_add(d * pos);
-        }
-        if top != bottom {
-            Plane::new(line.ab, line.c, line.scale).trapezoid(&mut rows, top, bottom);
-        }
-    }
-    let mut cur = (winding as i16) << 8;
-    let mut tile = [[0; 16]; 16];
-    for ((pixels, [left, right]), &change) in tile.iter_mut().zip(rows).zip(&delta) {
-        cur = cur.wrapping_add(change);
-        let covered = |row: i16x8| (row + cur).abs();
-        *pixels = u8x16::narrow_i16x8(covered(left), covered(right)).to_array();
-    }
-    tile
+    lanes::run(Lines { lines, winding })
 }

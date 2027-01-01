@@ -92,6 +92,36 @@ impl Lanes for Sixteen {
     }
 
     #[inline(always)]
+    fn saturating_sub(self, a: __m256i, b: __m256i) -> __m256i {
+        self.0.avx2._mm256_subs_epi16(a, b)
+    }
+
+    #[inline(always)]
+    fn mul(self, a: __m256i, b: __m256i) -> __m256i {
+        self.0.avx2._mm256_mullo_epi16(a, b)
+    }
+
+    #[inline(always)]
+    fn mul_high(self, a: __m256i, b: __m256i) -> __m256i {
+        self.0.avx2._mm256_mulhi_epi16(a, b)
+    }
+
+    #[inline(always)]
+    fn min(self, a: __m256i, b: __m256i) -> __m256i {
+        self.0.avx2._mm256_min_epi16(a, b)
+    }
+
+    #[inline(always)]
+    fn max(self, a: __m256i, b: __m256i) -> __m256i {
+        self.0.avx2._mm256_max_epi16(a, b)
+    }
+
+    #[inline(always)]
+    fn abs(self, a: __m256i) -> __m256i {
+        self.0.avx2._mm256_abs_epi16(a)
+    }
+
+    #[inline(always)]
     fn mean_up(self, a: __m256i, b: __m256i) -> __m256i {
         self.0.avx2._mm256_avg_epu16(a, b)
     }

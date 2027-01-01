@@ -48,6 +48,14 @@ pub(crate) trait Lanes: Copy {
     fn splat(self, number: i16) -> Self::Words;
     fn add(self, a: Self::Words, b: Self::Words) -> Self::Words;
     fn sub(self, a: Self::Words, b: Self::Words) -> Self::Words;
+    /// The difference, or the number closest to it if it doesn't fit.
+    fn saturating_sub(self, a: Self::Words, b: Self::Words) -> Self::Words;
+    fn mul(self, a: Self::Words, b: Self::Words) -> Self::Words;
+    /// The upper halves of the products.
+    fn mul_high(self, a: Self::Words, b: Self::Words) -> Self::Words;
+    fn min(self, a: Self::Words, b: Self::Words) -> Self::Words;
+    fn max(self, a: Self::Words, b: Self::Words) -> Self::Words;
+    fn abs(self, a: Self::Words) -> Self::Words;
     /// Half the sum of unsigned numbers, rounded up.
     fn mean_up(self, a: Self::Words, b: Self::Words) -> Self::Words;
     fn shift_left<const BITS: i32>(self, a: Self::Words) -> Self::Words;

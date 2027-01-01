@@ -88,6 +88,36 @@ impl Lanes for Eight {
         a - b
     }
 
+    #[inline(always)]
+    fn saturating_sub(self, a: i16x8, b: i16x8) -> i16x8 {
+        a.saturating_sub(b)
+    }
+
+    #[inline(always)]
+    fn mul(self, a: i16x8, b: i16x8) -> i16x8 {
+        a * b
+    }
+
+    #[inline(always)]
+    fn mul_high(self, a: i16x8, b: i16x8) -> i16x8 {
+        i16x8::mul_keep_high(a, b)
+    }
+
+    #[inline(always)]
+    fn min(self, a: i16x8, b: i16x8) -> i16x8 {
+        a.min(b)
+    }
+
+    #[inline(always)]
+    fn max(self, a: i16x8, b: i16x8) -> i16x8 {
+        a.max(b)
+    }
+
+    #[inline(always)]
+    fn abs(self, a: i16x8) -> i16x8 {
+        a.abs()
+    }
+
     /// Compilers know this way to write it as one instruction.
     #[inline(always)]
     fn mean_up(self, a: i16x8, b: i16x8) -> i16x8 {
