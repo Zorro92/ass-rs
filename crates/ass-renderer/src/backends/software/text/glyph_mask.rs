@@ -53,6 +53,13 @@ impl GlyphMasks {
         self.masks.kept_bytes() + self.borders.kept_bytes()
     }
 
+    /// Drop masks and borders if they take more than their limits, as is due
+    /// between frames.
+    pub(super) fn trim(&mut self) {
+        self.masks.trim();
+        self.borders.trim();
+    }
+
     /// Drop the masks and borders that were not used since the last time.
     pub(super) fn drop_unused(&mut self) {
         self.masks.drop_unused();

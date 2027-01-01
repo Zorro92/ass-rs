@@ -22,6 +22,7 @@ pub use boldness::Boldness;
 pub use clip::ClipDrawing;
 pub use context::{StyleValues, TagContext};
 pub(crate) use fade::faded;
+pub use fade::Fade;
 pub use hex_value::{ass_alpha_to_opacity, parse_alpha, parse_ass_alpha, parse_color};
 pub use karaoke::{KaraokeData, KaraokeStyle};
 pub(crate) use reader::TagReader;

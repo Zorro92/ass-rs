@@ -87,6 +87,8 @@ impl SoftwareBackend {
         &mut self,
         layers: impl IntoIterator<Item = &'a IntermediateLayer>,
     ) -> Result<Vec<RenderBitmap>, RenderError> {
+        self.text_masks.trim();
+        self.drawing_masks.trim();
         let frame = self.size;
         let mut bitmaps = Vec::new();
         let mut passes = EventPasses::default();

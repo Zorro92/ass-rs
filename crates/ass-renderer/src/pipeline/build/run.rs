@@ -12,16 +12,14 @@ use ass_core::parser::{Event, Script};
 use super::animated::is_animated;
 use super::text::EventLayout;
 use super::transition::Transition;
-use super::{OwnedStyle, StyleSheet};
+use super::StyleSheet;
 use crate::cache::KeptBytes;
 use crate::collision::PositionedEvent;
 use crate::pipeline::script_res::{header_value, parse_bool, parse_int_header};
 use crate::pipeline::shaping::language_code;
-use crate::pipeline::tag_processor::TagContext;
-use crate::pipeline::text_segmenter::{segment_text_with_tags, TextSegment};
 use crate::pipeline::{IntermediateLayer, Pipeline};
 use crate::renderer::RenderContext;
-use crate::utils::{DirtyRegion, EventTimes, FrameTime, Moment, RenderError};
+use crate::utils::{DirtyRegion, EventTimes, FrameTime, RenderError};
 
 impl super::SoftwarePipeline {
     fn process_event(
@@ -35,34 +33,10 @@ impl super::SoftwarePipeline {
         let banner = matches!(transition, Some(Transition::Banner { .. }));
 
         let style = Arc::clone(self.styles.of_event(event));
-        let segments = self.read_segments(event, &style, moment, banner);
+        let segments = self.read_text(event, &style, moment, banner);
 
         // Process text segments with proper style inheritance
         self.process_text_segments(segments, event, &style, moment, transition, context)
-    }
-
-    /// The text of `event`, drawn in `style`, with its tags as they are at
-    /// a `moment`. A null character ends it.
-    fn read_segments(
-        &self,
-        event: &Event,
-        style: &OwnedStyle,
-        moment: Moment,
-        banner: bool,
-    ) -> Vec<TextSegment> {
-        let context = TagContext {
-            now_ms: moment.elapsed_ms,
-            duration_ms: moment.duration_ms,
-            wrap_style: self.wrap_style,
-            play_res: (self.play_res_x.into(), self.play_res_y.into()),
-            style: self.resolve_text_defaults(style).style_values(),
-            named_style: &|name| {
-                let style = self.styles.named(name)?;
-                Some(self.resolve_text_defaults(style).style_values())
-            },
-        };
-        let text = event.text.split('\0').next().unwrap_or_default();
-        segment_text_with_tags(text, &context, banner)
     }
 }
 
@@ -89,6 +63,7 @@ impl Pipeline for super::SoftwarePipeline {
             return Ok(());
         }
         self.prepared = Some(script.revision());
+        self.texts.clear();
         self.stacking.set_script(script);
         self.styles = StyleSheet::of_script(script);
 
@@ -122,11 +97,12 @@ impl Pipeline for super::SoftwarePipeline {
     }
 
     fn kept_bytes(&self) -> KeptBytes {
-        self.cache.drawing_bytes()
+        self.cache.drawing_bytes() + self.texts.kept_bytes()
     }
 
     fn drop_unused(&mut self) {
         self.cache.drop_unused_drawings();
+        self.texts.drop_unused();
     }
 
     fn process_events(
@@ -136,6 +112,7 @@ impl Pipeline for super::SoftwarePipeline {
         context: &RenderContext,
     ) -> Result<Vec<IntermediateLayer>, RenderError> {
         self.fonts = context.fonts().clone();
+        self.texts.trim();
 
         // Lay out in script order, which decides what fonts are added for text
         // that others lack. Draw by layer, and in script order within a layer,
@@ -172,13 +149,11 @@ impl Pipeline for super::SoftwarePipeline {
         let mut all_layers = Vec::with_capacity(layouts.len() * 3);
         for (index, mut layout) in layouts.into_iter().enumerate() {
             let shift = layout.room.and_then(|_| shifts.next()).unwrap_or(0.0);
-            for layer in &mut layout.layers {
-                if let IntermediateLayer::Text(run) = layer {
-                    run.event = index;
-                    run.shift = shift as i32;
-                }
+            for run in &mut layout.layers {
+                run.event = index;
+                run.shift = shift as i32;
             }
-            all_layers.append(&mut layout.layers);
+            all_layers.extend(layout.layers.into_iter().map(IntermediateLayer::Text));
         }
         Ok(all_layers)
     }

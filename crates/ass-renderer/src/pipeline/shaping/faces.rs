@@ -96,6 +96,7 @@ impl FontFiles {
             .map_err(|e| RenderError::FontError(format!("Failed to read font file: {e}")))?;
         let (size, data) = (data.len(), Arc::new(data));
         files.store(path, Arc::clone(&data), size);
+        files.trim();
         Ok(data)
     }
 }

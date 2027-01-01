@@ -15,8 +15,9 @@ use super::{OwnedStyle, Scales};
 use crate::collision::BoundingBox;
 use crate::pipeline::drawing::{DrawingShape, GlyphBox};
 use crate::pipeline::tag_processor::ProcessedTags;
-use crate::pipeline::{DrawPass, IntermediateLayer, TextData, TextEffect};
+use crate::pipeline::{DrawPass, TextData, TextEffect};
 use crate::renderer::RenderContext;
+use crate::utils::Moment;
 
 /// The box of an event, sized apart from the event's place.
 pub(super) struct ShadowBox {
@@ -27,13 +28,14 @@ pub(super) struct ShadowBox {
 }
 
 impl ShadowBox {
-    /// The box of an event whose text ends with `tags` in `style`, if that
-    /// style has one.
+    /// The box at a `moment` of an event whose text ends with `tags` in `style`,
+    /// if that style has one.
     pub(super) fn of_event(
         tags: &ProcessedTags,
         style: &OwnedStyle,
         defaults: &TextDefaults,
         scales: &Scales,
+        moment: Moment,
     ) -> Option<Self> {
         if style.border_style != 4 {
             return None;
@@ -41,7 +43,7 @@ impl ShadowBox {
         let shadow = script_shadow(tags, defaults);
         let grow = |shadow: f64, scale: f64| (shadow * scale).max(0.0).round() as f32;
         Some(Self {
-            color: resolve_run_colors(tags, defaults).shadow,
+            color: resolve_run_colors(tags, defaults, moment).shadow,
             grow: (
                 grow(shadow.0, scales.border.0),
                 grow(shadow.1, scales.border.1),
@@ -79,9 +81,7 @@ impl ShadowBox {
 }
 
 /// Take the shadow off a layer of an event that has a box instead.
-pub(super) fn drop_shadow(layer: &mut IntermediateLayer) {
-    if let IntermediateLayer::Text(run) = layer {
-        let is_kept = |effect: &mut TextEffect| !matches!(effect, TextEffect::Shadow { .. });
-        run.effects.retain(is_kept);
-    }
+pub(super) fn drop_shadow(layer: &mut TextData) {
+    let is_kept = |effect: &mut TextEffect| !matches!(effect, TextEffect::Shadow { .. });
+    layer.effects.retain(is_kept);
 }

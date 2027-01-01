@@ -1,5 +1,7 @@
 //! When a `\t` animation runs and how far it is at a moment.
 
+use core::ops::RangeInclusive;
+
 use crate::utils::{c_atof, c_atoi, to_i32};
 
 /// The times and the acceleration of a `\t`.
@@ -48,16 +50,33 @@ impl TransformTiming {
     /// acceleration gives values above 1, as in libass.
     pub(super) fn progress(&self, now_ms: i32, duration_ms: i32) -> f64 {
         let (now, start) = (f64::from(now_ms), f64::from(self.start_ms));
-        let end = match self.end_ms {
-            0 => f64::from(duration_ms),
-            end_ms => f64::from(end_ms),
-        };
+        let end = f64::from(self.end(duration_ms));
         if now < start {
             0.0
         } else if now >= end {
             1.0
         } else {
             ((now - start) / (end - start)).powf(self.accel)
+        }
+    }
+
+    /// The times around `now_ms` at which the animation is as far: all those
+    /// before it starts or after it ends, or else this one alone.
+    pub(super) fn standstill(&self, now_ms: i32, duration_ms: i32) -> RangeInclusive<i32> {
+        let end = self.end(duration_ms);
+        if now_ms < self.start_ms {
+            i32::MIN..=self.start_ms - 1
+        } else if now_ms >= end {
+            self.start_ms.max(end)..=i32::MAX
+        } else {
+            now_ms..=now_ms
+        }
+    }
+
+    fn end(&self, duration_ms: i32) -> i32 {
+        match self.end_ms {
+            0 => duration_ms,
+            end_ms => end_ms,
         }
     }
 }

@@ -10,6 +10,8 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use smallvec::SmallVec;
+
 use crate::backends::be_blur;
 use crate::backends::blur;
 use crate::backends::cascade_blur::BlurMemory;
@@ -31,7 +33,7 @@ const MAX_BYTES: usize = 64 << 20;
 /// Everything a run's masks depend on.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct RunKey {
-    glyphs: Vec<ShapesKey>,
+    glyphs: SmallVec<[ShapesKey; 1]>,
     /// The steps of the blur across and down.
     blur: (u32, u32),
     edge_blur: u32,
@@ -230,6 +232,11 @@ impl RunCache {
     /// The bytes that the masks take.
     pub(super) const fn kept_bytes(&self) -> KeptBytes {
         self.0.kept_bytes()
+    }
+
+    /// Drop masks if they take more than their limit, as is due between frames.
+    pub(super) fn trim(&mut self) {
+        self.0.trim();
     }
 
     /// Drop the masks that were not used since the last time.

@@ -40,6 +40,7 @@ mod run_width;
 mod script_language;
 mod script_runs;
 mod shape;
+mod shape_key;
 mod shape_style;
 mod shaped_run;
 pub(crate) mod shaped_texts;

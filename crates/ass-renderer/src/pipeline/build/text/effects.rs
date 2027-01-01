@@ -49,7 +49,7 @@ impl super::super::SoftwarePipeline {
         // Add rotation effects if present
         let rotation_x = tags.font.rotation_x.unwrap_or(0.0);
         let rotation_y = tags.font.rotation_y.unwrap_or(0.0);
-        let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
+        let rotation_z = tags.font.rotation_z.unwrap_or(defaults.angle);
         if rotation_x != 0.0 || rotation_y != 0.0 || rotation_z != 0.0 {
             layer.effects.push(TextEffect::Rotation {
                 x: rotation_x,

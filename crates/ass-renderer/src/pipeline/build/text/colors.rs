@@ -9,11 +9,14 @@ use std::vec::Vec;
 use core::mem;
 use core::ops::Range;
 
+use smallvec::{smallvec, SmallVec};
+
 use crate::pipeline::{
     tag_processor::{faded, KaraokeStyle, ProcessedTags},
-    text_segmenter::TextSegment,
+    text_segmenter::{Segments, TextSegment},
     TextPart,
 };
+use crate::utils::Moment;
 
 use super::trim::has_visible_text;
 use super::types::TextDefaults;
@@ -26,9 +29,16 @@ use super::types::TextDefaults;
 /// the newline. That segment is the whole line after another newline or at the
 /// start, which gives it half its font's height. A newline at the very end adds
 /// no line.
-pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<TextSegment>> {
-    let mut logical_lines: Vec<Vec<TextSegment>> = Vec::new();
-    let mut line: Vec<TextSegment> = Vec::new();
+pub(super) fn split_into_logical_lines(segments: Segments) -> SmallVec<[Segments; 1]> {
+    if segments.is_empty() {
+        return SmallVec::new();
+    }
+    let goes_on = |segment: &TextSegment| !segment.text.is_empty() && !has_line_end(segment);
+    if segments.iter().all(goes_on) {
+        return smallvec![segments];
+    }
+    let mut logical_lines = SmallVec::new();
+    let mut line = Segments::new();
 
     let mut broken: Option<TextSegment> = None;
     for mut segment in segments {
@@ -69,6 +79,11 @@ pub(super) fn split_into_logical_lines(segments: Vec<TextSegment>) -> Vec<Vec<Te
     }
 
     logical_lines
+}
+
+/// Whether a line ends in `segment`.
+fn has_line_end(segment: &TextSegment) -> bool {
+    !segment.breaks.is_empty() || segment.text.contains('\n')
 }
 
 /// Where the lines that end in `segment` do so, and whether with a newline.
@@ -122,14 +137,18 @@ pub(super) fn run_palette(tags: &ProcessedTags, defaults: &TextDefaults) -> [[u8
     })
 }
 
-/// Resolve the colours of a run, applying the alpha overrides and any
-/// `\fad`/`\fade` effect.
+/// Resolve the colours of a run at a `moment`, applying the alpha overrides and
+/// any `\fad`/`\fade` effect.
 ///
 /// Like libass, the border keeps the area under the fill only while the
 /// primary and secondary colours are opaque and no fade is in progress, and
 /// the shadow keeps it unless the fill is fully transparent (or the run uses
 /// `\kf`/`\K`/`\ko` karaoke).
-pub(super) fn resolve_run_colors(tags: &ProcessedTags, defaults: &TextDefaults) -> RunColors {
+pub(super) fn resolve_run_colors(
+    tags: &ProcessedTags,
+    defaults: &TextDefaults,
+    moment: Moment,
+) -> RunColors {
     let palette = run_palette(tags, defaults);
     let fill_opaque = palette[0][3] == 255 && palette[1][3] == 255;
     let shadow_under_fill = palette[0][3] != 0
@@ -137,7 +156,7 @@ pub(super) fn resolve_run_colors(tags: &ProcessedTags, defaults: &TextDefaults) 
             .karaoke
             .and_then(|karaoke| karaoke.style)
             .is_some_and(|style| style != KaraokeStyle::Basic);
-    let fade = tags.fade.unwrap_or(0);
+    let fade = tags.fade.map_or(0, |fade| fade.alpha_at(moment));
     let [fill, unsung, outline, shadow] =
         palette.map(|[red, green, blue, opacity]| [red, green, blue, faded(opacity, fade)]);
     RunColors {

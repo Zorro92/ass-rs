@@ -2,6 +2,7 @@
 //! ascent and descent, which give the line its height as libass's `measure_text` does.
 
 use super::run_font::RunFont;
+use super::run_shape::{RunShape, RunShapes};
 use super::trim::has_visible_text;
 use super::types::TextDefaults;
 use super::Scales;
@@ -29,20 +30,21 @@ impl LineMeasure {
         f64::from(self.ascent) + f64::from(self.descent)
     }
 
-    /// Add a run that is as wide as `width` and has something in `span`, from its
-    /// own start.
-    fn add_run(&mut self, width: f32, span: Option<(f32, f32)>, ascent: f32, descent: f32) {
-        let placed = span.map(|(left, right)| (self.width + left, self.width + right));
+    /// Add a run with this `shape` in this `font`.
+    fn add_run(&mut self, shape: &RunShape, font: &RunFont) {
+        let placed = shape.span(font);
+        let placed = placed.map(|(left, right)| (self.width + left, self.width + right));
         let spans = self.span.into_iter().chain(placed);
         self.span = spans.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-        self.width += width;
+        self.width += shape.width(font);
+        let (ascent, descent) = shape.reach();
         self.ascent = self.ascent.max(ascent);
         self.descent = self.descent.max(descent);
     }
 }
 
 impl super::super::SoftwarePipeline {
-    /// Measure `segments` (with `\t` animations applied): text by its shaped
+    /// Shape and measure `segments` (with `\t` animations applied): text by its shaped
     /// size, letter spacing and `\fscx` (see [`RunFont::width`]), and drawings
     /// by their own metrics. As in libass, a line of only spaces has no
     /// width, and a line with no text at all (an empty line between newlines)
@@ -52,23 +54,16 @@ impl super::super::SoftwarePipeline {
         segments: &[TextSegment],
         defaults: &TextDefaults,
         scales: &Scales,
-    ) -> LineMeasure {
+    ) -> (LineMeasure, RunShapes) {
         let mut measure = LineMeasure::default();
-        for seg in segments {
-            if let Some(shape) = self.drawing_shape(seg, defaults.scale(), scales) {
-                let span = Some((0.0, shape.width()));
-                measure.add_run(shape.width(), span, shape.ascent, shape.descent);
-                continue;
+        let mut shapes = RunShapes::with_capacity(segments.len());
+        for segment in segments {
+            let font = RunFont::resolve(&segment.tags, defaults, scales);
+            let shape = self.run_shape(segment, &font, defaults.scale(), scales);
+            if let Ok(shape) = &shape {
+                measure.add_run(shape, &font);
             }
-            let font = RunFont::resolve(&seg.tags, defaults, scales);
-            if let Ok(shaped) = font.shape_run(seg, &self.fonts) {
-                measure.add_run(
-                    font.width(&shaped),
-                    font.letter_span(&shaped),
-                    shaped.baseline,
-                    shaped.height - shaped.baseline,
-                );
-            }
+            shapes.push(shape);
         }
         measure.is_blank = !has_visible_text(segments);
         if measure.is_blank {
@@ -78,6 +73,6 @@ impl super::super::SoftwarePipeline {
             measure.ascent *= 0.5;
             measure.descent *= 0.5;
         }
-        measure
+        (measure, shapes)
     }
 }

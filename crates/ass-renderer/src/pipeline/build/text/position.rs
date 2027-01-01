@@ -3,11 +3,7 @@
 //! place, at the margins, or where its transition effect has it. As in libass,
 //! the lines keep whole 64ths of a pixel between them.
 
-#[cfg(feature = "nostd")]
-use alloc::vec::Vec;
 use core::iter::once;
-#[cfg(not(feature = "nostd"))]
-use std::vec::Vec;
 
 use super::super::{margins::Margins, scale::Scales, transition::Transition};
 use super::line_measure::LineMeasure;
@@ -81,17 +77,14 @@ pub(super) fn align_lines(lines: &mut [LineMeasure], room: f64, alignment: u8) {
 /// How far below the first of the `lines` the baseline of each one is. What a
 /// line has below its baseline and what the next one has above it are rounded
 /// to 64ths of a pixel each: those of an empty line can end in a half.
-pub(super) fn baselines(lines: &[LineMeasure]) -> Vec<f64> {
+pub(super) fn baselines(lines: &[LineMeasure]) -> impl Iterator<Item = f64> + '_ {
     let steps = lines
         .windows(2)
         .map(|pair| to_64ths(pair[0].descent.into()) + to_64ths(pair[1].ascent.into()));
-    once(0.0)
-        .chain(steps)
-        .scan(0.0, |baseline, step| {
-            *baseline += step;
-            Some(*baseline)
-        })
-        .collect()
+    once(0.0).chain(steps).scan(0.0, |baseline, step| {
+        *baseline += step;
+        Some(*baseline)
+    })
 }
 
 /// What puts an event at its place on the screen.
@@ -207,7 +200,7 @@ mod tests {
         let empty = line(100.5, 20.5);
         let text = line(201.0, 41.0);
         let steps = |lines: &[LineMeasure]| -> Vec<f64> {
-            baselines(lines).iter().map(|step| step * 64.0).collect()
+            baselines(lines).map(|step| step * 64.0).collect()
         };
         assert_eq!(steps(&[empty, text, text]), [0.0, 221.0, 463.0]);
         assert_eq!(steps(&[text, empty, text]), [0.0, 141.0, 362.0]);

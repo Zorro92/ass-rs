@@ -63,7 +63,8 @@ impl super::super::SoftwarePipeline {
     /// Break the lines of an event that reach `max_width` pixels, by adding
     /// breaks after spaces to its `runs`. `balance` makes neighbouring lines
     /// about as wide as each other; without it each line takes all the words it
-    /// has room for. A drawing is laid out like a letter.
+    /// has room for. A drawing is laid out like a letter. Text without a space
+    /// stays as it is.
     pub(super) fn wrap_lines(
         &mut self,
         runs: &mut [TextSegment],
@@ -72,6 +73,10 @@ impl super::super::SoftwarePipeline {
         max_width: f64,
         balance: bool,
     ) -> Result<(), RenderError> {
+        let has_space = |run: &TextSegment| !run.is_drawing() && run.text.contains(' ');
+        if !runs.iter().any(has_space) {
+            return Ok(());
+        }
         let mut row = Row::default();
         for (index, run) in runs.iter().enumerate() {
             if run.is_drawing() {

@@ -3,7 +3,7 @@
 use super::alignment::AlignmentTag;
 use super::clip::ClipDrawing;
 use super::karaoke::KaraokeData;
-use super::Boldness;
+use super::{Boldness, Fade};
 #[cfg(feature = "nostd")]
 use alloc::{string::String, vec::Vec};
 #[cfg(not(feature = "nostd"))]
@@ -33,8 +33,8 @@ pub struct ProcessedTags {
     pub clip: Option<ClipData>,
     /// Clipping shape, which applies together with `clip`
     pub clip_drawing: Option<ClipDrawing>,
-    /// ASS alpha (0 opaque) of a `\fad` or `\fade` at the moment
-    pub fade: Option<i32>,
+    /// The first `\fad` or `\fade`
+    pub fade: Option<Fade>,
     /// Karaoke tags before the text
     pub karaoke: Option<KaraokeData>,
     /// Reset style
@@ -48,6 +48,14 @@ pub struct ProcessedTags {
     pub line_breaks: Vec<LineBreakType>,
     /// Non-breaking spaces positions
     pub nbsp_positions: Vec<usize>,
+}
+
+impl ProcessedTags {
+    /// The memory that the tags take with the names in them, in bytes.
+    pub(crate) fn size(&self) -> usize {
+        let names = [&self.font.name, &self.reset].into_iter().flatten();
+        size_of::<Self>() + names.map(String::len).sum::<usize>()
+    }
 }
 
 #[derive(Debug, Clone, Default)]

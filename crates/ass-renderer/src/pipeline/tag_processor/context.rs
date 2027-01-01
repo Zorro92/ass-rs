@@ -38,7 +38,8 @@ impl Default for StyleValues {
 /// The event whose tags are read and the script it belongs to.
 #[derive(Clone, Copy)]
 pub struct TagContext<'a> {
-    /// Time since the start of the event in milliseconds
+    /// Time since the start of the event in milliseconds, which only `\t` asks
+    /// for
     pub now_ms: i32,
     /// Length of the event in milliseconds
     pub duration_ms: i32,

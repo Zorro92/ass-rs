@@ -37,6 +37,11 @@ impl ClipMasks {
         self.0.kept_bytes()
     }
 
+    /// Drop masks if they take more than their limit, as is due between frames.
+    pub(super) fn trim(&mut self) {
+        self.0.trim();
+    }
+
     /// Drop the masks that were not used since the last time.
     pub(super) fn drop_unused(&mut self) {
         self.0.drop_unused();

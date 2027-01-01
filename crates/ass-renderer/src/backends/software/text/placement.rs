@@ -23,6 +23,8 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+use smallvec::SmallVec;
+
 use crate::pipeline::outline::PlacedOutline;
 
 use super::glyph_map::GlyphMap;
@@ -82,8 +84,8 @@ impl GlyphShapes {
 pub(super) struct Placement {
     /// The pixel that the shapes are placed from.
     pub(super) pixel: (i32, i32),
-    /// The glyphs that are drawn.
-    pub(super) shapes: Vec<GlyphShapes>,
+    /// The glyphs that are drawn, often a single drawing.
+    pub(super) shapes: SmallVec<[GlyphShapes; 1]>,
 }
 
 impl Placement {
@@ -103,7 +105,7 @@ impl Placement {
             kept,
             rest: (0.0, 0.0),
         };
-        let mut shapes: Vec<GlyphShapes> = Vec::with_capacity(glyphs.len());
+        let mut shapes = SmallVec::<[GlyphShapes; 1]>::with_capacity(glyphs.len());
         for glyph in glyphs {
             shapes.extend(placer.place(glyph, shapes.is_empty()));
         }

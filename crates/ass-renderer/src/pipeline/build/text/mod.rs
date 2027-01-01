@@ -2,9 +2,12 @@
 //! per-run colours/alpha/fade, effects, and the positioned `TextData` layers.
 
 #[cfg(feature = "nostd")]
-use alloc::{boxed::Box, string::ToString, vec::Vec};
+use alloc::{
+    boxed::Box,
+    string::{String, ToString},
+};
 #[cfg(not(feature = "nostd"))]
-use std::{boxed::Box, string::ToString, vec::Vec};
+use std::{boxed::Box, string::ToString};
 
 use ass_core::parser::Event;
 use smallvec::SmallVec;
@@ -13,7 +16,8 @@ use super::{
     margins::Margins, position::script_position, scale::Scales, transition::Transition, OwnedStyle,
 };
 use crate::collision::BoundingBox;
-use crate::pipeline::{text_segmenter::TextSegment, DrawPass, IntermediateLayer, TextData};
+use crate::pipeline::text_segmenter::Segments;
+use crate::pipeline::{DrawPass, TextData};
 use crate::renderer::RenderContext;
 use crate::utils::{to_64ths, Moment, RenderError};
 
@@ -35,6 +39,7 @@ mod position;
 mod reset_style;
 mod rotation_origin;
 mod run_font;
+mod run_shape;
 mod shadow_box;
 mod style_runs;
 mod trim;
@@ -53,6 +58,7 @@ use position::{align_lines, baselines, EventBox, EventPlace};
 use reset_style::segment_style;
 use rotation_origin::EventCentre;
 use run_font::RunFont;
+use run_shape::{RunShape, RunShapes};
 use shadow_box::{drop_shadow, ShadowBox};
 use style_runs::join_runs;
 use trim::trim_spaces;
@@ -60,7 +66,7 @@ use types::RunCtx;
 
 /// An event laid out where its tags and margins put it.
 pub(super) struct EventLayout {
-    pub(super) layers: Vec<IntermediateLayer>,
+    pub(super) layers: SmallVec<[Box<TextData>; 1]>,
     /// Numpad alignment, which says which way the event may move.
     pub(super) alignment: u8,
     /// The room it takes up. `None` when it moves for no other event and no
@@ -71,14 +77,14 @@ pub(super) struct EventLayout {
 impl super::SoftwarePipeline {
     pub(super) fn process_text_segments(
         &mut self,
-        mut segments: Vec<TextSegment>,
+        mut segments: Segments,
         event: &Event,
         style: &OwnedStyle,
         moment: Moment,
         transition: Option<Transition>,
         context: &RenderContext,
     ) -> Result<EventLayout, RenderError> {
-        let mut all_layers = Vec::new();
+        let mut all_layers = SmallVec::<[Box<TextData>; 1]>::new();
 
         // Events are laid out in square pixels.
         let scales = self.scales(context);
@@ -95,7 +101,7 @@ impl super::SoftwarePipeline {
         let end = &segments[segments.len() - 1];
         let end_style = segment_style(end, &reset_styles, style);
         let margins = Margins::resolve(event, end_style);
-        let shadow_box = ShadowBox::of_event(&end.tags, end_style, &defaults, &scales);
+        let shadow_box = ShadowBox::of_event(&end.tags, end_style, &defaults, &scales, moment);
         let position = script_position(event_tags, moment);
         let is_pinned = event_tags.is_pinned();
         let encoding = end.tags.formatting.encoding;
@@ -111,15 +117,10 @@ impl super::SoftwarePipeline {
         let clip = segments[0].tags.clip.clone();
         let clip_shape = self.clip_shape(&segments[0].tags, scales.frame);
 
-        for segment in &mut segments {
-            let rotation_z = &mut segment.tags_mut().font.rotation_z;
-            rotation_z.get_or_insert(defaults.angle);
-        }
-
         segments.retain(|segment| !segment.text.is_empty());
 
         let mut karaoke = KaraokeTags::default();
-        let mut segments = join_runs(segments, style, &reset_styles, &defaults, &mut karaoke);
+        join_runs(&mut segments, style, &reset_styles, &defaults, &mut karaoke);
         if is_flowing {
             segments = cut_directions(segments);
             self.add_faces(&segments, &defaults, &scales)?;
@@ -146,10 +147,11 @@ impl super::SoftwarePipeline {
             }
         }
 
-        let mut measures: Vec<LineMeasure> = logical_lines
-            .iter()
-            .map(|line| self.measure_line(line, &defaults, &scales))
-            .collect();
+        let (mut measures, shapes): (SmallVec<[LineMeasure; 1]>, SmallVec<[RunShapes; 1]>) =
+            logical_lines
+                .iter()
+                .map(|line| self.measure_line(line, &defaults, &scales))
+                .unzip();
         // The lines of a banner are lined up with the widest one.
         let room = match transition {
             Some(Transition::Banner { .. }) => {
@@ -182,47 +184,43 @@ impl super::SoftwarePipeline {
 
         let centre = EventCentre::new(origin, &event_box, event_alignment, org, &scales);
         let first_baseline = to_64ths(origin.1);
-        let steps = baselines(&measures);
-        for ((line_segments, measure), step) in logical_lines.into_iter().zip(measures).zip(steps) {
+        let places = measures.iter().zip(baselines(&measures));
+        let lines = logical_lines.into_iter().zip(shapes);
+        for ((line_segments, shapes), (measure, step)) in lines.zip(places) {
             if measure.is_blank {
                 continue;
             }
             let mut pen_x = measure.start;
             let mut climb = Climb::default();
-            let mut line_layers = Vec::with_capacity(line_segments.len());
-            for segment in line_segments.into_iter().filter(|seg| !seg.text.is_empty()) {
+            let mut line_layers = SmallVec::with_capacity(line_segments.len());
+            let runs = line_segments.into_iter().zip(shapes);
+            for (segment, shape) in runs.filter(|(segment, _)| !segment.text.is_empty()) {
                 climb.reach(&segment);
                 let tags = &*segment.tags;
                 let karaoke_letters = karaoke.letters_of(&segment);
                 let segment_style = segment_style(&segment, &reset_styles, style);
 
-                // Shape the text first to get dimensions for proper alignment
+                let shape = shape?;
                 let font = RunFont::resolve(tags, &defaults, &scales);
                 let font_scale_x = tags.font.scale_x.unwrap_or(defaults.scale_x);
                 let font_scale_y = tags.font.scale_y.unwrap_or(defaults.scale_y);
-
-                let drawing = self.drawing_shape(&segment, defaults.scale(), &scales);
-                let shaped = match &drawing {
-                    Some(shape) => shape.shaped(),
-                    None => font.shape_run(&segment, &self.fonts)?,
-                };
-                // As in libass, letter spacing does not apply to drawings.
-                let (font_size, spacing, run_width) = match &drawing {
-                    Some(shape) => (shaped.height.into(), 0.0, shape.width()),
-                    None => (font.size, font.spacing, font.width(&shaped)),
-                };
                 // The next run on the line starts where this one ends, even
                 // when this one has no width or height to be drawn with.
                 let run_x = pen_x;
-                pen_x += f64::from(run_width);
+                pen_x += f64::from(shape.width(&font));
+                let RunShape { drawing, shaped } = shape;
+                let (font_size, spacing) = match &drawing {
+                    Some(_) => (shaped.height.into(), 0.0),
+                    None => (font.size, font.spacing),
+                };
                 if font_scale_x == 0.0 || font_scale_y == 0.0 {
                     continue;
                 }
 
                 // Resolve colours, alpha overrides, and fade for this run.
-                let mut colors = resolve_run_colors(tags, &defaults);
+                let mut colors = resolve_run_colors(tags, &defaults, moment);
                 let karaoke = tags.karaoke.and_then(|run| {
-                    let rotation_z = tags.font.rotation_z.unwrap_or(0.0);
+                    let rotation_z = tags.font.rotation_z.unwrap_or(defaults.angle);
                     karaoke_effect(run, now_ms, rotation_z, &mut colors)
                 });
 
@@ -238,8 +236,11 @@ impl super::SoftwarePipeline {
                 let mut layer = TextData {
                     event: 0,
                     fill_pass: DrawPass::Fill,
-                    text: segment.text.clone(),
-                    font_family: font.family.to_string(),
+                    text: segment.text,
+                    font_family: match drawing {
+                        Some(_) => String::new(),
+                        None => font.family.to_string(),
+                    },
                     font_size,
                     color: colors.fill,
                     x: origin.0 + run_x,
@@ -261,7 +262,7 @@ impl super::SoftwarePipeline {
                     goes_on: false,
                     roomy_letter: segment.roomy_letter,
                     karaoke_letters,
-                    drawing: drawing.map(Box::new),
+                    drawing,
                     boxes: None,
                 };
 
@@ -289,17 +290,13 @@ impl super::SoftwarePipeline {
 
                 line_layers.push((segment.piece, Box::new(layer)));
             }
-            let layers = in_text_order(line_layers);
-            all_layers.extend(layers.map(IntermediateLayer::Text));
+            all_layers.extend(in_text_order(line_layers));
         }
 
         if let Some(shadow_box) = shadow_box {
-            all_layers.iter_mut().for_each(drop_shadow);
+            all_layers.iter_mut().for_each(|layer| drop_shadow(layer));
             let layer = room.and_then(|room| shadow_box.layer(&room, context));
-            all_layers.splice(
-                0..0,
-                layer.map(|layer| IntermediateLayer::Text(Box::new(layer))),
-            );
+            all_layers.insert_many(0, layer.map(Box::new));
         }
         Ok(EventLayout {
             layers: all_layers,

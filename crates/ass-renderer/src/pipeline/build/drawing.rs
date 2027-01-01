@@ -8,7 +8,6 @@ use alloc::sync::Arc;
 use std::sync::Arc;
 
 use super::scale::Scales;
-use crate::cache::DrawingCacheKey;
 use crate::pipeline::{
     drawing::{ClipShape, DrawingOutline, DrawingShape},
     tag_processor::ProcessedTags,
@@ -66,9 +65,7 @@ impl super::SoftwarePipeline {
 
     /// The outline of a drawing's `commands`, kept between frames.
     fn drawing_outline(&mut self, commands: &str) -> Option<DrawingOutline> {
-        let key = DrawingCacheKey {
-            commands: commands.to_owned(),
-        };
-        self.cache.get_or_parse_drawing(key, DrawingOutline::parse)
+        self.cache
+            .get_or_parse_drawing(commands, DrawingOutline::parse)
     }
 }
