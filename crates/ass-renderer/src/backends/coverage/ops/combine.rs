@@ -79,24 +79,30 @@ fn span(start: i32, length: u32, size: u32) -> (usize, usize, usize) {
     (start.max(0) as usize, end, skipped)
 }
 
-/// Use whole registers where possible and two overlapping halves for short rows.
+/// Use whole registers, which overlap at the end of a row. Compilers don't find
+/// them for short rows.
 #[inline(always)]
 fn combine<const ADD: bool>(row: &mut [u8], src: &[u8]) {
-    let n = row.len();
-    if n < 8 {
-        for (pixel, &other) in row.iter_mut().zip(src) {
-            *pixel = combined::<ADD>(*pixel, other);
+    match row.len() {
+        0..8 => {
+            for (pixel, &other) in row.iter_mut().zip(src) {
+                *pixel = combined::<ADD>(*pixel, other);
+            }
         }
-    } else if n < 16 {
-        let last = eight::<ADD>(&row[n - 8..], &src[n - 8..]);
-        let first = eight::<ADD>(&row[..8], &src[..8]);
-        row[..8].copy_from_slice(&first);
-        row[n - 8..].copy_from_slice(&last);
-    } else if n < 32 {
-        blocks::<ADD, 16>(row, src);
-    } else {
-        blocks::<ADD, 32>(row, src);
+        8..16 => both_ends::<ADD, 8>(row, src),
+        16..32 => both_ends::<ADD, 16>(row, src),
+        _ => blocks::<ADD, 32>(row, src),
     }
+}
+
+/// Combine the first `N` pixels and the last, which are all that there are.
+#[inline(always)]
+fn both_ends<const ADD: bool, const N: usize>(row: &mut [u8], src: &[u8]) {
+    let start = row.len() - N;
+    let first = register::<ADD, N>(&row[..N], &src[..N]);
+    let last = register::<ADD, N>(&row[start..], &src[start..]);
+    row[..N].copy_from_slice(&first);
+    row[start..].copy_from_slice(&last);
 }
 
 /// Save the last block before the loop, since its first pixels may also
@@ -129,20 +135,24 @@ fn combined<const ADD: bool>(a: u8, b: u8) -> u8 {
     }
 }
 
-/// Combine eight pixels in the low half of a register.
+/// Combine the `N` pixels of `row` and `src`, up to sixteen, in one register.
 #[inline(always)]
-fn eight<const ADD: bool>(row: &[u8], src: &[u8]) -> [u8; 8] {
-    let mut a = [0; 8];
-    a.copy_from_slice(row);
-    let mut b = [0; 8];
-    b.copy_from_slice(src);
-    let a = cast::<_, u8x16>([a, [0; 8]]);
-    let b = cast::<_, u8x16>([b, [0; 8]]);
+fn register<const ADD: bool, const N: usize>(row: &[u8], src: &[u8]) -> [u8; N] {
+    let [a, b] = [row, src].map(
+        #[inline(always)]
+        |pixels| {
+            let mut all = [0; 16];
+            all[..N].copy_from_slice(&pixels[..N]);
+            u8x16::new(all)
+        },
+    );
     let out = if ADD {
         a.saturating_add(b)
     } else {
-        let half = cast::<_, u8x16>(cast::<_, u16x8>(b) >> 1u32) & u8x16::splat(127);
+        let half = cast::<_, u8x16>(cast::<_, u16x8>(b) >> 1_u32) & u8x16::splat(127);
         (a - half) & !a.max(b).cmp_eq(b)
     };
-    cast::<_, [[u8; 8]; 2]>(out)[0]
+    let mut pixels = [0; N];
+    pixels.copy_from_slice(&out.to_array()[..N]);
+    pixels
 }
