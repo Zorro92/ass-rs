@@ -9,7 +9,6 @@ use std::sync::Arc;
 use ass_core::parser::Event;
 
 use super::style::OwnedStyle;
-use crate::cache::KeptBytes;
 use crate::pipeline::tag_processor::TagContext;
 use crate::pipeline::text_segmenter::{read_segments, Segments, TextSegment};
 use crate::utils::{LimitedCache, Moment};
@@ -97,7 +96,7 @@ impl Default for ReadTexts {
 
 impl ReadTexts {
     /// The bytes that the texts take.
-    pub(super) const fn kept_bytes(&self) -> KeptBytes {
+    pub(super) const fn kept_bytes(&self) -> usize {
         self.0.kept_bytes()
     }
 
@@ -106,9 +105,10 @@ impl ReadTexts {
         self.0.trim();
     }
 
-    /// Drop the texts that were not used since the last time.
-    pub(super) fn drop_unused(&mut self) {
-        self.0.drop_unused();
+    /// Drop the texts used longest ago, so that this `share` of their memory is
+    /// left.
+    pub(super) fn drop_oldest(&mut self, share: f64) {
+        self.0.drop_oldest(share);
     }
 
     /// Drop all texts, as for another script.
@@ -237,7 +237,7 @@ mod tests {
             let text = [number.to_string(), "long ".repeat(20_000)].concat();
             store(&mut texts, &text, &style, 0);
             texts.trim();
-            let kept = texts.kept_bytes().all;
+            let kept = texts.kept_bytes();
             assert!((100_000..=super::MAX_BYTES).contains(&kept), "{kept}");
         }
     }

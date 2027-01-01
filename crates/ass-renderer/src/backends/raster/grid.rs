@@ -85,6 +85,7 @@ impl Grid {
         let origin = core::array::from_fn(|i| self.origin[i].saturating_sub(offset[i]));
         Region {
             origin,
+            corner: [0; 2],
             size: self.size(),
         }
     }

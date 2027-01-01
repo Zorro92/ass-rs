@@ -6,18 +6,22 @@
 
 use wide::{i16x8, i32x4, i32x8, u16x8};
 
-use super::plane::{signed, Planes, LANES, PAD};
+use super::line::EDGE;
+use super::samples::{load, signed, LANES};
+use super::window::Window;
 
 /// The middle of the range of two pixels' sum.
 const MIDDLE: i16x8 = i16x8::new([0x4000; LANES]);
 
 /// The main filter. Its weights are for pairs of pixels at the same distance
-/// before and after the centre, from the nearest pair on.
+/// before and after the centre, from the nearest pair on, and then for the
+/// centre.
+#[derive(Clone)]
 struct Filter {
     /// Two weights each, over and over.
-    weights: [i16x8; 4],
-    /// The sum of the weights.
-    sum: i16x8,
+    weights: [i16x8; 5],
+    /// What the sums start with.
+    start: i32,
 }
 
 /// Sums of products for the pixels of a block.
@@ -64,99 +68,126 @@ impl Sums {
     }
 }
 
-/// The first samples of a line.
-#[inline(always)]
-fn load(line: &[u16]) -> i16x8 {
-    let line = &line[..LANES];
-    i16x8::new(core::array::from_fn(|k| line[k] as i16))
-}
-
 impl Filter {
-    fn new(weights: &[i16]) -> Self {
-        let weight = |n: usize| weights.get(n).copied().unwrap_or(0);
+    /// The filter for these weights of pairs.
+    ///
+    /// The factors of the pairs are their differences from [`MIDDLE`], to fit 16
+    /// bits. The sums start with what that leaves out, and a half for rounding.
+    fn new(pairs: &[i16]) -> Self {
+        let sum: i32 = pairs.iter().copied().map(i32::from).sum();
+        let center = 0x1_0000 - 2 * sum;
+        let is_split = pairs.len() % 2 == 0;
+        let centers = if is_split {
+            [center / 2, center - center / 2]
+        } else {
+            [center, 0]
+        };
+        let centers = centers.map(|weight| i16::try_from(weight).unwrap_or(i16::MAX));
+        let weight = |n: usize| {
+            let center = || centers.get(n - pairs.len()).copied();
+            pairs.get(n).copied().or_else(center).unwrap_or(0)
+        };
         let two = |n: usize| core::array::from_fn(|k| weight(2 * n + k % 2));
         Self {
             weights: core::array::from_fn(|n| i16x8::new(two(n))),
-            sum: i16x8::splat(weights.iter().sum()),
+            start: 0x8000 + sum * 0x4000,
         }
     }
 
-    /// The pixels in the middle of the `2 * N + 1` that `line` gives, plus the
-    /// weights times the differences of their `N` pairs from them, rounded
-    /// like libass.
-    ///
-    /// The differences are taken from [`MIDDLE`], and that of the centre is
-    /// weighted once with the sum. This adds up to the same, and the factors
-    /// fit 16 bits, so that two products are made and added in one step.
+    /// The pixels in the middle of the `2 * N + 1` that `line` gives, rounded
+    /// like libass. The centre takes the place of a pair after the `N` pairs, and
+    /// of two if that makes their number even.
     #[inline(always)]
     fn apply<const N: usize>(&self, line: impl Fn(usize) -> i16x8) -> u16x8 {
         let center = line(N);
-        let mut sums = Sums([i32x4::splat(0x8000); 2]);
-        sums.add(MIDDLE - center - center, i16x8::ZERO, self.sum);
+        let mut sums = Sums([i32x4::splat(self.start); 2]);
         let factors = |n: usize| {
             if n < N {
                 line(N - 1 - n) + line(N + 1 + n) - MIDDLE
             } else {
-                i16x8::ZERO
+                center
             }
         };
-        for (pair, &weights) in self.weights.iter().enumerate().take(N.div_ceil(2)) {
+        for (pair, &weights) in self.weights.iter().enumerate().take(N / 2 + 1) {
             sums.add(factors(2 * pair), factors(2 * pair + 1), weights);
         }
-        let filtered = center + sums.upper();
-        u16x8::new(filtered.to_array().map(|sample| sample as u16))
+        u16x8::new(sums.upper().to_array().map(|sample| sample as u16))
     }
-}
 
-fn horz<const N: usize>(planes: &mut Planes, filter: &Filter) {
-    planes.across(planes.current.width + 2 * N, |row, out| {
-        let starts = (PAD - 2 * N..).step_by(LANES);
+    fn across<const N: usize>(&self, line: &[u16], out: &mut [u16x8]) {
+        let starts = (EDGE - 2 * N..).step_by(LANES);
         for (out, start) in out.iter_mut().zip(starts) {
-            let row = &row[start..start + LANES + 2 * N];
-            *out = filter.apply::<N>(|k| load(&row[k..]));
+            let line = &line[start..start + LANES + 2 * N];
+            *out = self.apply::<N>(|k| signed(load(&line[k..])));
         }
-    });
-}
+    }
 
-/// Filter columns of blocks, each in a row of its own.
-fn vert<const N: usize>(planes: &mut Planes, filter: &Filter) {
-    let (width, height) = (planes.current.width, planes.current.height);
-    let blocks = width.div_ceil(LANES);
-    let mut column = vec![i16x8::ZERO; height + 4 * N];
-    planes.down(height + 2 * N, |src, out| {
-        for at in 0..blocks {
-            for (block, row) in column[2 * N..].iter_mut().zip(src.all_rows()) {
-                *block = signed(row[at]);
-            }
-            let rows = out.chunks_exact_mut(blocks);
-            for (blocks, row) in column.windows(2 * N + 1).zip(rows) {
-                row[at] = filter.apply::<N>(|k| blocks[k]);
-            }
+    /// Blur down, with `N` taps on each side: two rows of the last `2 * N + 2`.
+    fn down<const N: usize>(&self, rows: &Window, [upper, lower]: [&mut [u16x8]; 2]) {
+        let blocks = upper.len();
+        let mut rows = rows.rows();
+        let before = rows.take::<N>().map(|row| &row[..blocks]);
+        let centers = rows.take::<2>().map(|row| &row[..blocks]);
+        let after = rows.take::<N>().map(|row| &row[..blocks]);
+        let block = |k: usize, at: usize| {
+            signed(match k.checked_sub(N) {
+                None => before[k][at],
+                Some(k @ 0..2) => centers[k][at],
+                Some(k) => after[k - 2][at],
+            })
+        };
+        for (at, out) in upper.iter_mut().enumerate() {
+            *out = self.apply::<N>(|k| block(k, at));
         }
-    });
-}
-
-/// Blur across with the `weights` of 4 to 8 taps on each side.
-pub(super) fn blur_horz(planes: &mut Planes, weights: &[i16]) {
-    let filter = Filter::new(weights);
-    match weights.len() {
-        4 => horz::<4>(planes, &filter),
-        5 => horz::<5>(planes, &filter),
-        6 => horz::<6>(planes, &filter),
-        7 => horz::<7>(planes, &filter),
-        _ => horz::<8>(planes, &filter),
+        for (at, out) in lower[..blocks].iter_mut().enumerate() {
+            *out = self.apply::<N>(|k| block(k + 1, at));
+        }
     }
 }
 
-/// Blur down with the `weights` of 4 to 8 taps on each side.
-pub(super) fn blur_vert(planes: &mut Planes, weights: &[i16]) {
-    let filter = Filter::new(weights);
-    match weights.len() {
-        4 => vert::<4>(planes, &filter),
-        5 => vert::<5>(planes, &filter),
-        6 => vert::<6>(planes, &filter),
-        7 => vert::<7>(planes, &filter),
-        _ => vert::<8>(planes, &filter),
+/// The main filter of a blur in one direction.
+#[derive(Clone)]
+pub(super) struct Blur {
+    /// How many taps it has on each side, 4 to 8.
+    radius: usize,
+    filter: Filter,
+}
+
+impl Blur {
+    /// The filter with these weights, from the nearest taps on.
+    pub(super) fn new(weights: &[i16]) -> Self {
+        Self {
+            radius: weights.len(),
+            filter: Filter::new(weights),
+        }
+    }
+
+    /// How many taps the filter has on each side.
+    pub(super) const fn radius(&self) -> usize {
+        self.radius
+    }
+
+    /// Blur a `line` that starts at [`EDGE`].
+    pub(super) fn across(&self, line: &[u16], out: &mut [u16x8]) {
+        match self.radius {
+            4 => self.filter.across::<4>(line, out),
+            5 => self.filter.across::<5>(line, out),
+            6 => self.filter.across::<6>(line, out),
+            7 => self.filter.across::<7>(line, out),
+            _ => self.filter.across::<8>(line, out),
+        }
+    }
+
+    /// Blur down: two rows of the last ones of a picture, which are two more than
+    /// the taps on both sides.
+    pub(super) fn down(&self, rows: &Window, pair: [&mut [u16x8]; 2]) {
+        match self.radius {
+            4 => self.filter.down::<4>(rows, pair),
+            5 => self.filter.down::<5>(rows, pair),
+            6 => self.filter.down::<6>(rows, pair),
+            7 => self.filter.down::<7>(rows, pair),
+            _ => self.filter.down::<8>(rows, pair),
+        }
     }
 }
 

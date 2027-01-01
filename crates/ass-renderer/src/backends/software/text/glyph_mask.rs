@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
+use crate::backends::raster::Rasterizer;
 use crate::backends::stroker::border_outlines;
 use crate::backends::whole_path::WholePath;
-use crate::cache::KeptBytes;
 use crate::pipeline::outline::SourceOutline;
 use crate::utils::LimitedCache;
 
@@ -36,6 +36,8 @@ type Sides = [Option<WholePath>; 2];
 pub(super) struct GlyphMasks {
     masks: LimitedCache<MaskKey, Option<Positioned>>,
     borders: LimitedCache<BorderKey, Sides>,
+    /// Where masks are drawn.
+    raster: Rasterizer,
 }
 
 impl Default for GlyphMasks {
@@ -43,14 +45,15 @@ impl Default for GlyphMasks {
         Self {
             masks: LimitedCache::new(MAX_BYTES),
             borders: LimitedCache::new(MAX_OUTLINE_BYTES),
+            raster: Rasterizer::default(),
         }
     }
 }
 
 impl GlyphMasks {
     /// The bytes that the masks and the borders take.
-    pub(super) fn kept_bytes(&self) -> KeptBytes {
-        self.masks.kept_bytes() + self.borders.kept_bytes()
+    pub(super) fn kept_bytes(&self) -> usize {
+        self.masks.kept_bytes() + self.borders.kept_bytes() + self.raster.kept_bytes()
     }
 
     /// Drop masks and borders if they take more than their limits, as is due
@@ -60,10 +63,12 @@ impl GlyphMasks {
         self.borders.trim();
     }
 
-    /// Drop the masks and borders that were not used since the last time.
-    pub(super) fn drop_unused(&mut self) {
-        self.masks.drop_unused();
-        self.borders.drop_unused();
+    /// Drop the masks and borders used longest ago, so that this `share` of their
+    /// memory is left.
+    pub(super) fn drop_oldest(&mut self, share: f64) {
+        self.masks.drop_oldest(share);
+        self.borders.drop_oldest(share);
+        self.raster = Rasterizer::default();
     }
 }
 
@@ -166,7 +171,8 @@ impl GlyphShape {
     pub(super) fn mask(&self, kept: &mut GlyphMasks) -> Option<Positioned> {
         let key = self.key();
         let mask = kept.masks.get(&key).unwrap_or_else(|| {
-            let mask = Arc::new(self.rasterized(None));
+            self.load(&mut kept.raster);
+            let mask = Arc::new(CoverageTile::draw(&mut kept.raster, None));
             let pixels = mask
                 .as_ref()
                 .as_ref()
@@ -183,33 +189,40 @@ impl GlyphShape {
     pub(super) fn mask_within(&self, cut: PixelArea) -> Option<Positioned> {
         let (x, y) = self.pixel;
         let cut = (cut.0 - x, cut.1 - y, cut.2 - x, cut.3 - y);
-        let (tile, left, top) = self.rasterized(Some(cut))?;
+        let mut raster = Rasterizer::default();
+        self.load(&mut raster);
+        let (tile, left, top) = CoverageTile::draw(&mut raster, Some(cut))?;
         Some((tile, left + x, top + y))
     }
 
-    /// The outlines on the screen in 64ths from the pixel of the middle.
-    pub(super) fn drawn(&self) -> impl Iterator<Item = WholePath> + '_ {
+    /// Go on in `raster` with the outlines on the screen, in 64ths from the pixel
+    /// of the middle.
+    fn load(&self, raster: &mut Rasterizer) {
         let projection = self.map.projection(self.extent, self.part);
-        let sides = self.outlines.paths();
-        sides.filter_map(move |side| projection.outline(side))
+        raster.set(self.outlines.paths(), |(x, y)| {
+            projection.place((x.into(), y.into()))
+        });
     }
 
     /// The pixels of libass's whole mask, or `None` for one that it does not
     /// make.
     pub(super) fn whole(&self) -> Option<PixelArea> {
-        let mut outlines = self.drawn();
-        let first = outlines.next()?;
-        let area = CoverageTile::area(&first, outlines.next().as_ref())?;
-        let ((left, top, right, bottom), (x, y)) = (area, self.pixel);
-        Some((x + left, y + top, x + right, y + bottom))
+        let mut raster = Rasterizer::default();
+        self.load(&mut raster);
+        let (area, (x, y)) = (CoverageTile::area(&raster)?, self.pixel);
+        Some((area.0 + x, area.1 + y, area.2 + x, area.3 + y))
     }
+}
 
-    /// The mask from the pixel of the middle, or the part of it in the area
-    /// `cut`: what any of the outlines covers.
-    fn rasterized(&self, cut: Option<PixelArea>) -> Option<Positioned> {
-        let mut outlines = self.drawn();
-        let first = outlines.next()?;
-        CoverageTile::rasterize_pair(&first, outlines.next().as_ref(), cut)
+#[cfg(test)]
+impl GlyphShape {
+    /// The box around the first outline on the screen, in 64ths from the pixel of
+    /// the middle.
+    pub(super) fn bounds(&self) -> Option<[i32; 4]> {
+        let projection = self.map.projection(self.extent, self.part);
+        let outline = self.outlines.paths().next()?;
+        let drawn = outline.map(|(x, y)| projection.place((x.into(), y.into())));
+        drawn?.bounds()
     }
 }
 

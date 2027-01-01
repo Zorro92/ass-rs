@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use crate::backends::coverage::clip::ShapeMask;
-use crate::cache::KeptBytes;
 use crate::pipeline::drawing::ClipShape;
 use crate::pipeline::outline::UNITS;
 use crate::utils::LimitedCache;
@@ -33,7 +32,7 @@ impl Default for ClipMasks {
 
 impl ClipMasks {
     /// The bytes that the masks take.
-    pub(super) const fn kept_bytes(&self) -> KeptBytes {
+    pub(super) const fn kept_bytes(&self) -> usize {
         self.0.kept_bytes()
     }
 
@@ -42,9 +41,10 @@ impl ClipMasks {
         self.0.trim();
     }
 
-    /// Drop the masks that were not used since the last time.
-    pub(super) fn drop_unused(&mut self) {
-        self.0.drop_unused();
+    /// Drop the masks used longest ago, so that this `share` of their memory is
+    /// left.
+    pub(super) fn drop_oldest(&mut self, share: f64) {
+        self.0.drop_oldest(share);
     }
 }
 

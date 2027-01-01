@@ -20,7 +20,7 @@
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 use crate::backends::coverage::PixelArea;
-use crate::backends::whole_path::{Place, WholePath, MAX_PLACE};
+use crate::backends::whole_path::{Place, MAX_PLACE};
 use crate::utils::nearest_whole;
 
 use super::glyph_map::{Extent, MAX_CLOSER, STEP};
@@ -95,7 +95,7 @@ pub(super) struct Projection {
 impl Projection {
     /// Where a point of the outline is on the screen in whole 64ths of a pixel,
     /// or `None` when that is too far away.
-    fn place(&self, point: (f64, f64)) -> Option<Place> {
+    pub(super) fn place(&self, point: (f64, f64)) -> Option<Place> {
         let [mut x, mut y, depth] = self.matrix.apply(point);
         if self.is_tilted {
             let nearness = 1.0 / depth.max(LEAST_DEPTH);
@@ -104,11 +104,6 @@ impl Projection {
         }
         let is_near = |place: f64| place.abs() < f64::from(MAX_PLACE);
         (is_near(x) && is_near(y)).then(|| (nearest_whole(x), nearest_whole(y)))
-    }
-
-    /// The `outline` on the screen in 64ths of a pixel.
-    pub(super) fn outline(&self, outline: &WholePath) -> Option<WholePath> {
-        outline.map(|(x, y)| self.place((x.into(), y.into())))
     }
 
     /// The pixels that the box takes with its room, or none when a part of it is
@@ -135,7 +130,8 @@ impl Projection {
 
 #[cfg(test)]
 mod tests {
-    use super::{Extent, StepMap, WholePath};
+    use super::{Extent, StepMap};
+    use crate::backends::whole_path::WholePath;
 
     /// The box of an outline, 640 units with its room and 320 without.
     fn extent() -> Extent {

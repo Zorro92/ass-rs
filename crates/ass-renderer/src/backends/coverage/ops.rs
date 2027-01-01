@@ -137,6 +137,13 @@ pub fn pad((tile, x, y): &Positioned, pad: u32) -> Positioned {
     (tile, x - offset, y - offset)
 }
 
+/// Whether nothing is covered. This looks at many pixels at once.
+fn is_empty(pixels: &[u8]) -> bool {
+    let (blocks, rest) = (pixels.chunks_exact(16), pixels.chunks_exact(16).remainder());
+    let any = |pixels: &[u8]| pixels.iter().fold(0, |any, &coverage| any | coverage);
+    any(rest) == 0 && blocks.map(any).all(|any| any == 0)
+}
+
 /// Cut `tile` to `size`, unless something in it is outside of that.
 pub(super) fn trim(tile: &mut CoverageTile, size: (u32, u32)) {
     let (width, height) = (size.0.min(tile.width), size.1.min(tile.height));
@@ -144,10 +151,9 @@ pub(super) fn trim(tile: &mut CoverageTile, size: (u32, u32)) {
         return;
     }
     let (row_size, columns) = (tile.width as usize, width as usize);
-    let is_empty = |pixels: &[u8]| pixels.iter().all(|&coverage| coverage == 0);
     let (kept, below) = tile.data.split_at(row_size * height as usize);
-    let is_trimmable = |row: &[u8]| is_empty(&row[columns..]);
-    if !is_empty(below) || !kept.chunks_exact(row_size.max(1)).all(is_trimmable) {
+    let rows = kept.chunks_exact(row_size.max(1));
+    if !is_empty(below) || !rows.map(|row| &row[columns..]).all(is_empty) {
         return;
     }
     let data = Arc::make_mut(&mut tile.data);

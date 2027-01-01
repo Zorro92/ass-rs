@@ -140,20 +140,6 @@ impl WholePath {
         })
     }
 
-    /// The outline with each point where `place` says, or `None` when that is
-    /// nowhere for one of them.
-    pub(crate) fn map(&self, place: impl Fn(Place) -> Option<Place>) -> Option<Self> {
-        let mut mapped = Self {
-            verbs: self.verbs.clone(),
-            points: Vec::with_capacity(self.points.len()),
-            ..Self::default()
-        };
-        for point in &self.points {
-            mapped.add_point(place(*point)?);
-        }
-        Some(mapped)
-    }
-
     /// The outline as a [`Path`] in the same units, or `None` when it is empty.
     pub(crate) fn path(&self) -> Option<Path> {
         let mut path = PathBuilder::new();
@@ -185,6 +171,20 @@ impl WholePath {
 
 #[cfg(test)]
 impl WholePath {
+    /// The outline with each point where `place` says, or `None` when that is
+    /// nowhere for one of them.
+    pub(crate) fn map(&self, place: impl Fn(Place) -> Option<Place>) -> Option<Self> {
+        let mut mapped = Self {
+            verbs: self.verbs.clone(),
+            points: Vec::with_capacity(self.points.len()),
+            ..Self::default()
+        };
+        for point in &self.points {
+            mapped.add_point(place(*point)?);
+        }
+        Some(mapped)
+    }
+
     /// The closed contour of lines between `points`.
     pub(crate) fn polygon(points: &[Place]) -> Self {
         let mut outline = Self::default();

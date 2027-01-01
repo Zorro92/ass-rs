@@ -126,7 +126,7 @@ pub(super) fn half_plane(ab: [i32; 2], c: i64, scale: i32) -> Tile {
 }
 
 /// Accumulate trapezoids and the winding changes at the left edge separately.
-pub(super) fn generic(lines: &[Segment], winding: i32) -> Tile {
+pub(super) fn generic(lines: impl Iterator<Item = Segment>, winding: i32) -> Tile {
     let mut rows = [[i16x8::ZERO; 2]; 16];
     let mut delta = [0i16; 18];
     for line in lines {

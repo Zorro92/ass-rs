@@ -1,7 +1,5 @@
 //! How much memory the caches of a renderer may take, and how much they do.
 
-use core::ops::Add;
-
 /// The memory that a [`Renderer`](crate::Renderer) may take for what it keeps
 /// between frames, in bytes. What was used last is kept. The rest is made again
 /// when it is needed, so a lower limit costs time but changes no pixel.
@@ -64,33 +62,5 @@ impl CacheUsage {
     #[must_use]
     pub const fn total(&self) -> usize {
         self.masks + self.fonts
-    }
-}
-
-/// The bytes that a cache takes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct KeptBytes {
-    /// For all it keeps.
-    pub all: usize,
-    /// For what was used since unused values were dropped last.
-    pub used: usize,
-}
-
-impl KeptBytes {
-    /// Whether unused values have to go for a limit of `max_bytes`. Half of it
-    /// is for the values that were used since the last time.
-    pub(crate) const fn is_beyond(&self, max_bytes: usize) -> bool {
-        self.all > max_bytes || self.used > max_bytes / 2
-    }
-}
-
-impl Add for KeptBytes {
-    type Output = Self;
-
-    fn add(self, other: Self) -> Self {
-        Self {
-            all: self.all + other.all,
-            used: self.used + other.used,
-        }
     }
 }

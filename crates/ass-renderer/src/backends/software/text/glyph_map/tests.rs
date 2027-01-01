@@ -12,7 +12,8 @@ fn size(scale: f64) -> Matrix {
 fn drawn(matrix: Matrix, path: &WholePath) -> Option<WholePath> {
     let extent = Extent::of([path])?;
     let steps = GlyphMap::new(&matrix, extent)?.steps()?;
-    steps.projection(extent, (0, 0)).outline(path)
+    let projection = steps.projection(extent, (0, 0));
+    path.map(|(x, y)| projection.place((x.into(), y.into())))
 }
 
 /// The edges of what `matrix` makes of a rectangle, in 64ths from its middle.
