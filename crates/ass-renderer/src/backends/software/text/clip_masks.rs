@@ -88,6 +88,7 @@ mod tests {
 
     use super::{ClipMasks, ClipShape, ShapeMask};
     use crate::backends::coverage::RenderBitmap;
+    use crate::backends::pixel_memory::PixelMemory;
     use crate::pipeline::outline::SourceOutline;
 
     /// A clip to a square of 8 units, drawn `scale` pixels to a unit.
@@ -119,7 +120,7 @@ mod tests {
             y: 0,
             color: [0; 4],
         };
-        match mask.clip_bitmap(frame, false) {
+        match mask.clip_bitmap(frame, false, &mut PixelMemory::default()) {
             Some(RenderBitmap::Coverage {
                 width, coverage, ..
             }) => coverage

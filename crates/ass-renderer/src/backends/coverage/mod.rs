@@ -145,7 +145,8 @@ impl CoverageTile {
         let drawn = ((right - left) as u32, (bottom - top) as u32);
         let mut pixels = shape.render((left, top, right, bottom), grid);
         let (width, height) = ops::trim(&mut pixels, drawn, size);
-        let data = Arc::new(shape.mask(pixels));
+        let pixels = shape.mask(pixels);
+        let data = shape.memory.share(pixels);
         let tile = Self {
             width,
             height,

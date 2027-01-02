@@ -10,6 +10,7 @@ mod split;
 mod tree;
 
 use super::coverage::PixelArea;
+use super::pixel_memory::{PixelMemory, SMALL};
 use super::whole_path::{Part, Place, WholePath};
 use curves::{point, Point};
 pub(crate) use grid::{has_mask, Grid};
@@ -34,13 +35,12 @@ pub struct Rasterizer {
     bins: bins::Bins,
     /// Where small shapes are drawn.
     pixels: Vec<u8>,
+    /// Where large ones and other large bitmaps are.
+    pub(crate) memory: PixelMemory,
 }
 
 /// About as many lines as a part of a path is drawn with.
 const LINES_OF_PART: usize = 4;
-
-/// Shapes of more pixels than this are not drawn in the memory of the last one.
-const SMALL_SHAPE: usize = 1 << 16;
 
 impl Rasterizer {
     /// Create a rasterizer for a `width × height` coverage bitmap.
@@ -78,7 +78,8 @@ impl Rasterizer {
         self.second = starts[0].and(starts[1]);
     }
 
-    /// The bytes that are kept for the next shapes.
+    /// The bytes that are kept for the next shapes, without those for large
+    /// bitmaps.
     pub(crate) fn kept_bytes(&self) -> usize {
         let lists = self.list.capacity() + self.waiting.capacity();
         self.lines.capacity() * size_of::<Segment>()
@@ -87,15 +88,24 @@ impl Rasterizer {
             + self.pixels.capacity()
     }
 
+    /// Give back what is kept for the next shapes, but for the memory of large
+    /// bitmaps.
+    pub(crate) fn drop_lists(&mut self) {
+        *self = Self {
+            memory: core::mem::take(&mut self.memory),
+            ..Self::default()
+        };
+    }
+
     /// Make a mask of `pixels` that were drawn here. Those of a small shape are
     /// copied, which leaves their memory for the next one.
     pub(crate) fn mask(&mut self, mut pixels: Vec<u8>) -> Vec<u8> {
-        if pixels.capacity() <= SMALL_SHAPE {
+        if pixels.capacity() <= SMALL {
             let mask = pixels.as_slice().to_vec();
             self.pixels = pixels;
             return mask;
         }
-        if pixels.capacity() - pixels.len() > (pixels.len() / 8).min(1024) {
+        if pixels.capacity() - pixels.len() > pixels.len() / 2 {
             pixels.shrink_to_fit();
         }
         pixels
@@ -103,8 +113,8 @@ impl Rasterizer {
 
     /// Memory for `count` pixels without any coverage.
     fn empty_pixels(&mut self, count: usize) -> Vec<u8> {
-        if count > SMALL_SHAPE {
-            return vec![0; count];
+        if count > SMALL {
+            return self.memory.zeroed(count);
         }
         let mut pixels = core::mem::take(&mut self.pixels);
         pixels.clear();

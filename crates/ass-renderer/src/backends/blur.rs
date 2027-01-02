@@ -9,9 +9,10 @@ use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 use super::be_blur;
-use super::cascade_blur::{self, gaussian_blur_in_place, BlurMemory, Reach};
+use super::cascade_blur::{self, gaussian_blur_in_place, BlurMemory, Blurred, Reach};
 use super::coverage::ops::{pad, Positioned};
 use super::coverage::CoverageTile;
+use super::pixel_memory::PixelMemory;
 
 /// The standard deviation of a `\blur` with `radius` in screen pixels
 /// (libass's `blur_radius_scale`, `2 / sqrt(ln 256)`).
@@ -77,30 +78,40 @@ pub(crate) fn blur_tile(
     tile: Positioned,
     radius: (f64, f64),
     passes: u32,
-    memory: &mut BlurMemory,
+    blurs: &mut BlurMemory,
+    memory: &mut PixelMemory,
 ) -> Positioned {
     let steps = (blur_step(radius.0), blur_step(radius.1));
-    let (mut tile, mut x, mut y) = match be_blur::padding(passes) {
+    if steps == (0, 0) && passes == 0 {
+        return tile;
+    }
+    let (tile, x, y) = match be_blur::padding(passes) {
         0 => tile,
         padding => pad(&tile, padding),
     };
-    if steps != (0, 0) {
-        let size = (tile.width as usize, tile.height as usize);
+    let (width, height) = (tile.width as usize, tile.height as usize);
+    let mut blurred = if steps == (0, 0) {
+        Blurred {
+            width,
+            height,
+            left: 0,
+            top: 0,
+            data: Arc::unwrap_or_clone(tile.data),
+        }
+    } else {
         let (r2x, r2y) = (step_variance(steps.0), step_variance(steps.1));
-        let blurred = memory.blur(&tile.data, size, r2x, r2y);
-        tile = CoverageTile {
-            width: blurred.width as u32,
-            height: blurred.height as u32,
-            data: Arc::new(blurred.data),
-        };
-        (x, y) = (x + blurred.left, y + blurred.top);
-    }
+        blurs.blur(&tile.data, (width, height), r2x, r2y, memory)
+    };
+    let (width, height) = (blurred.width, blurred.height);
     if passes > 0 {
-        let (width, height) = (tile.width as usize, tile.height as usize);
-        let data = Arc::make_mut(&mut tile.data);
-        be_blur::blur(data, width, height, 1, passes);
+        be_blur::blur(&mut blurred.data, width, height, 1, passes);
     }
-    (tile, x, y)
+    let tile = CoverageTile {
+        width: width as u32,
+        height: height as u32,
+        data: memory.share(blurred.data),
+    };
+    (tile, x + blurred.left, y + blurred.top)
 }
 
 /// Apply a Gaussian blur of standard deviation `sigma` (screen pixels) to a

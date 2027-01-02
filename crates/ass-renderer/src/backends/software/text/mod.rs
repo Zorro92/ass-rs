@@ -10,7 +10,6 @@ use std::sync::Arc;
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::clip::{for_each_piece, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
-use crate::backends::raster::Rasterizer;
 use crate::pipeline::shaping::{
     shared_text, RunGlyphs, RunText, ShapeStyle, ShapedText, SungWidth,
 };
@@ -65,7 +64,12 @@ pub(super) struct TextMasks {
 impl TextMasks {
     /// The bytes that the masks take, with the memory that they are made in.
     pub(super) fn kept_bytes(&self) -> usize {
-        self.mask_bytes() + self.list_bytes() + self.blurs.kept_bytes()
+        self.mask_bytes() + self.other_bytes()
+    }
+
+    /// The bytes of the memory that masks are made in.
+    fn other_bytes(&self) -> usize {
+        self.list_bytes() + self.blurs.kept_bytes() + self.glyphs.raster.memory.kept_bytes()
     }
 
     fn mask_bytes(&self) -> usize {
@@ -85,6 +89,7 @@ impl TextMasks {
         self.glyphs.trim();
         self.runs.trim();
         self.clips.trim();
+        self.glyphs.raster.memory.next_frame();
     }
 
     /// Drop the masks used longest ago, so that this `share` of all memory is
@@ -93,7 +98,7 @@ impl TextMasks {
     pub(super) fn drop_oldest(&mut self, share: f64) {
         let left = (self.kept_bytes() as f64 * share) as usize;
         if self.list_bytes() > left / LARGE_PART {
-            self.glyphs.raster = Rasterizer::default();
+            self.glyphs.raster.drop_lists();
             self.placed = Vec::new();
             self.placement = Placement::default();
             self.key = RunKey::default();
@@ -101,12 +106,14 @@ impl TextMasks {
         if self.blurs.kept_bytes() > left / LARGE_PART {
             self.blurs.drop_unused();
         }
-        let others = self.list_bytes() + self.blurs.kept_bytes();
-        let left = left.saturating_sub(others) as f64;
+        let room = left / LARGE_PART;
+        self.glyphs.raster.memory.limit(room);
+        let left = left.saturating_sub(self.other_bytes()) as f64;
         let share = left / self.mask_bytes().max(1) as f64;
         self.glyphs.drop_oldest(share);
         self.runs.drop_oldest(share);
         self.clips.drop_oldest(share);
+        self.glyphs.raster.memory.limit(room);
     }
 }
 
@@ -305,7 +312,7 @@ impl super::SoftwareBackend {
                 }
                 sharp
             });
-            Arc::new(sharp.softened(run, blurs))
+            Arc::new(sharp.softened(run, blurs, &mut glyphs.raster.memory))
         } else {
             sharp()
         };
@@ -332,13 +339,15 @@ impl super::SoftwareBackend {
         let whole = ClipRect::from_corners(0.0, 0.0, frame.0 as f32, frame.1 as f32, false);
         let clip = run.clip.or_else(|| (run.shift != 0).then_some(whole));
         let TextMasks { clips, glyphs, .. } = &mut self.text_masks;
+        let raster = &mut glyphs.raster;
         let mask = run
             .clip_shape
             .as_ref()
-            .and_then(|shape| Some((shape, clip_mask(shape, frame, clips, &mut glyphs.raster)?)));
+            .and_then(|shape| Some((shape, clip_mask(shape, frame, clips, raster)?)));
         let mut draw = |mut bitmap: RenderBitmap| {
             if let Some((shape, mask)) = &mask {
-                let Some(part) = mask.clip_bitmap(bitmap, shape.inverse) else {
+                let part = mask.clip_bitmap(bitmap, shape.inverse, &mut raster.memory);
+                let Some(part) = part else {
                     return;
                 };
                 bitmap = part;

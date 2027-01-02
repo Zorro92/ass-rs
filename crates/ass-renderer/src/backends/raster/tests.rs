@@ -1,4 +1,4 @@
-use super::{Rasterizer, Segment, SMALL_SHAPE};
+use super::{Rasterizer, Segment, SMALL};
 use crate::backends::whole_path::WholePath;
 use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
 
@@ -250,7 +250,7 @@ fn all_lists_count_as_memory() {
 #[test]
 fn only_small_shapes_are_drawn_in_the_memory_of_the_last_one() {
     let mut raster = Rasterizer::default();
-    for (drawn, is_small) in [(600, true), (SMALL_SHAPE + 1, false), (900, true)] {
+    for (drawn, is_small) in [(600, true), (SMALL + 1, false), (900, true)] {
         let mut pixels = raster.empty_pixels(drawn);
         assert!(pixels.len() == drawn && pixels.iter().all(|&pixel| pixel == 0));
         pixels.fill(9);

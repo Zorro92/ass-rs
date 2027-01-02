@@ -7,6 +7,7 @@ use tiny_skia::{PathBuilder, Point};
 use super::{RunEffects, Window};
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::ops::Positioned;
+use crate::backends::pixel_memory::PixelMemory;
 use crate::backends::software::text::glyph_mask::GlyphMasks;
 use crate::backends::software::text::placement::{Placement, RunGlyph};
 use crate::backends::software::text::run_masks::{RunKey, RunMasks};
@@ -88,7 +89,7 @@ fn place(run: &RunEffects, origin: (f64, f64), frame: (u32, u32)) -> (Placement,
 }
 
 fn soften(masks: &RunMasks, run: &RunEffects) -> RunMasks {
-    masks.softened(run, &mut BlurMemory::default())
+    masks.softened(run, &mut BlurMemory::default(), &mut PixelMemory::default())
 }
 
 /// What shows of `mask` in the frame when the run is placed from `pixel`.
@@ -188,6 +189,7 @@ fn a_mask_cut_for_soft_edges_does_not_serve_a_blur() {
     assert!(!blurred.shows(Some(soft_part)));
 }
 
+/// The memory of large masks may have a little room left.
 #[test]
 fn the_size_of_masks_counts_those_that_the_run_needs() {
     let (masks, _) = masks((0.0, 0.0), (4000, 4000));
@@ -213,7 +215,7 @@ fn the_size_of_masks_counts_those_that_the_run_needs() {
         (size((false, false), Some((3.5, 0.0))), whole + cut + moved),
     ] {
         assert!(
-            run.abs_diff(expected) < expected / 100,
+            (expected..expected + expected / 8).contains(&run),
             "{run}, not {expected}"
         );
     }

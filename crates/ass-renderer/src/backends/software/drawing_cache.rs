@@ -12,6 +12,7 @@ use tiny_skia::{Path, PathSegment, Point, Transform};
 use crate::backends::blur::blur_tile;
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
+use crate::backends::pixel_memory::PixelMemory;
 use crate::pipeline::VectorData;
 use crate::utils::LimitedCache;
 
@@ -96,7 +97,8 @@ impl DrawingMasks {
         }
         let tile = CoverageTile::rasterize(local)?;
         let radius = (blur.into(), blur.into());
-        let mask = blur_tile(tile, radius, 0, &mut BlurMemory::default());
+        let (blurs, memory) = (&mut BlurMemory::default(), &mut PixelMemory::default());
+        let mask = blur_tile(tile, radius, 0, blurs, memory);
         let size = key.size() + mask.0.data.len();
         self.0.store(key, mask.clone(), size);
         Some(mask)

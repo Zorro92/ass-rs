@@ -1,6 +1,11 @@
 //! What the operations on masks make of small and of wide tiles.
 
-use super::{covers, cut_fill, has_room, pad, shift, sum, trim, Arc, CoverageTile};
+use super::{covers, cut_fill, has_room, pad, shift, trim, Arc, CoverageTile, Positioned};
+use crate::backends::pixel_memory::PixelMemory;
+
+fn sum(tiles: &[Positioned]) -> Option<Positioned> {
+    super::sum(tiles, &mut PixelMemory::default())
+}
 
 fn tile(width: u32, height: u32, data: &[u8]) -> CoverageTile {
     CoverageTile {
@@ -18,9 +23,9 @@ fn a_sum_adds_up_to_full_coverage() {
     assert_eq!((sum.width, sum.height, x, y), (3, 2, 0, 0));
     assert_eq!(sum.data.as_slice(), &[10, 250, 60, 0, 70, 80]);
     let full = (tile(1, 1, &[200]), 4, -3);
-    let (twice, x, y) = super::sum(&[full.clone(), full]).expect("tile");
+    let (twice, x, y) = self::sum(&[full.clone(), full]).expect("tile");
     assert_eq!((twice.data.as_slice(), x, y), ([255].as_slice(), 4, -3));
-    assert!(super::sum(&[]).is_none());
+    assert!(self::sum(&[]).is_none());
 }
 
 #[test]

@@ -16,6 +16,7 @@ use crate::backends::be_blur;
 use crate::backends::blur;
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::{ops, ops::Positioned};
+use crate::backends::pixel_memory::PixelMemory;
 use crate::backends::raster::has_mask;
 use crate::utils::LimitedCache;
 
@@ -153,7 +154,12 @@ impl RunMasks {
     /// As in libass, masks that are too large for a `\blur` have none, and
     /// nothing is drawn of ones that are too large once they have the room for a
     /// `\be`.
-    pub(super) fn softened(&self, run: &RunEffects, memory: &mut BlurMemory) -> Self {
+    pub(super) fn softened(
+        &self,
+        run: &RunEffects,
+        blurs: &mut BlurMemory,
+        memory: &mut PixelMemory,
+    ) -> Self {
         let room = 2 * i64::from(be_blur::padding(run.edge_blur));
         let [fill_size, border_size] = self
             .sizes
@@ -162,7 +168,7 @@ impl RunMasks {
             let mask = mask.clone().filter(|_| has_mask(size))?;
             let is_blurred = blur::can_blur(size, run.blur);
             let radius = if is_blurred { run.blur } else { (0.0, 0.0) };
-            Some(blur::blur_tile(mask, radius, run.edge_blur, memory))
+            Some(blur::blur_tile(mask, radius, run.edge_blur, blurs, memory))
         };
         let fill = if self.is_bordered {
             self.fill.clone().filter(|_| has_mask(fill_size))

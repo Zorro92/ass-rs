@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tiny_skia::{PathBuilder, Rect};
 
 use super::{CoverageTile, RenderBitmap, ShapeMask};
+use crate::backends::pixel_memory::PixelMemory;
 use crate::backends::whole_path::WholePath;
 
 /// The mask of the rectangle `x0..x1`, `y0..y1` in a 10 by 10 frame.
@@ -32,6 +33,10 @@ fn bitmap(x: i32, y: i32, width: u32, coverage: &[u8]) -> RenderBitmap {
     }
 }
 
+fn clipped(mask: &ShapeMask, bitmap: RenderBitmap, inverse: bool) -> Option<RenderBitmap> {
+    mask.clip_bitmap(bitmap, inverse, &mut PixelMemory::default())
+}
+
 /// The position, width and coverage of a clipped bitmap.
 fn parts(bitmap: Option<RenderBitmap>) -> Option<(i32, i32, u32, Vec<u8>)> {
     match bitmap? {
@@ -55,14 +60,14 @@ fn parts(bitmap: Option<RenderBitmap>) -> Option<(i32, i32, u32, Vec<u8>)> {
 #[test]
 fn a_clip_crops_to_the_shape_and_multiplies_by_its_coverage() {
     let half = rectangle(2.0, 3.0, 4.5, 4.0);
-    let out = half.clip_bitmap(bitmap(1, 2, 4, &[200; 12]), false);
+    let out = clipped(&half, bitmap(1, 2, 4, &[200; 12]), false);
     assert_eq!(parts(out), Some((2, 3, 3, vec![199, 200, 100])));
 }
 
 #[test]
 fn an_inverse_clip_keeps_the_bitmap_and_multiplies_by_the_rest() {
     let half = rectangle(2.0, 3.0, 4.5, 4.0);
-    let out = half.clip_bitmap(bitmap(1, 2, 4, &[200; 12]), true);
+    let out = clipped(&half, bitmap(1, 2, 4, &[200; 12]), true);
     let mut want = vec![200; 12];
     want[5..8].copy_from_slice(&[1, 0, 100]);
     assert_eq!(parts(out), Some((1, 2, 4, want)));
@@ -72,8 +77,8 @@ fn an_inverse_clip_keeps_the_bitmap_and_multiplies_by_the_rest() {
 fn a_bitmap_beside_the_shape_is_dropped_or_kept_whole() {
     let mask = rectangle(2.0, 3.0, 4.0, 4.0);
     let beside = || bitmap(4, 3, 2, &[9, 8]);
-    assert_eq!(parts(mask.clip_bitmap(beside(), false)), None);
-    let kept = parts(mask.clip_bitmap(beside(), true));
+    assert_eq!(parts(clipped(&mask, beside(), false)), None);
+    let kept = parts(clipped(&mask, beside(), true));
     assert_eq!(kept, Some((4, 3, 2, vec![9, 8])));
 }
 
@@ -91,7 +96,7 @@ fn all_channels_of_a_coloured_bitmap_are_multiplied() {
         (false, vec![10, 20, 30, 40, 25, 30, 35, 40]),
         (true, vec![1, 1, 1, 1, 25, 30, 35, 40]),
     ] {
-        let out = mask.clip_bitmap(pixels(), inverse);
+        let out = clipped(&mask, pixels(), inverse);
         assert_eq!(parts(out), Some((0, 0, 2, want)), "inverse: {inverse}");
     }
 }
@@ -110,7 +115,7 @@ fn a_shape_in_the_middle_of_a_coloured_bitmap_is_multiplied_in_place() {
         height: 1,
         data: Arc::new(vec![255]),
     };
-    let out = ShapeMask::new(Some((pixel, 7, 3))).clip_bitmap(bitmap, true);
+    let out = clipped(&ShapeMask::new(Some((pixel, 7, 3))), bitmap, true);
     let mut want: Vec<u8> = (1..=48).collect();
     want[24..28].fill(0);
     assert_eq!(parts(out), Some((5, 2, 4, want)));
@@ -121,8 +126,8 @@ fn a_shape_without_coverage_has_nothing_inside() {
     let nothing = ShapeMask::new(None);
     assert_eq!(nothing.size(), 0);
     let all = || bitmap(4, 3, 2, &[9, 8]);
-    assert_eq!(parts(nothing.clip_bitmap(all(), false)), None);
-    let kept = parts(nothing.clip_bitmap(all(), true));
+    assert_eq!(parts(clipped(&nothing, all(), false)), None);
+    let kept = parts(clipped(&nothing, all(), true));
     assert_eq!(kept, Some((4, 3, 2, vec![9, 8])));
 }
 
@@ -144,7 +149,7 @@ fn every_pixel_of_a_long_row_is_multiplied() {
     let mask = ShapeMask::new(Some((row(coverage.clone()), 3, 0)));
     let values: Vec<u8> = (0..70).map(|at| 255 - at).collect();
     for inverse in [false, true] {
-        let out = parts(mask.clip_bitmap(bitmap(4, 0, 70, &values), inverse)).expect("overlap");
+        let out = parts(clipped(&mask, bitmap(4, 0, 70, &values), inverse)).expect("overlap");
         for (at, &value) in values[..69].iter().enumerate() {
             let covered = u16::from(coverage[at + 1]);
             let kept = if inverse { 255 - covered } else { covered };

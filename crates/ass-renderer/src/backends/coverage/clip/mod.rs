@@ -85,16 +85,27 @@ impl ClipRect {
     }
 }
 
-/// Copy `region` out of a row-major `width`-wide buffer of `bpp`-byte pixels.
-fn crop(data: &[u8], width: i32, bpp: usize, (x0, y0, x1, y1): Region) -> Arc<Vec<u8>> {
+/// Copy `region` out of a row-major `width`-wide buffer of `bpp`-byte pixels to
+/// the `memory` for as many bytes as there are.
+fn crop(
+    data: &[u8],
+    width: i32,
+    bpp: usize,
+    (x0, y0, x1, y1): Region,
+    memory: impl FnOnce(usize) -> Vec<u8>,
+) -> Vec<u8> {
     let to_index = |v: i32| usize::try_from(v).unwrap_or(0);
     let (stride, row) = (to_index(width) * bpp, to_index(x1 - x0) * bpp);
-    let mut out = Vec::with_capacity(row * to_index(y1 - y0));
+    let mut out = memory(row * to_index(y1 - y0));
+    if row == stride {
+        out.extend_from_slice(&data[to_index(y0) * row..to_index(y1) * row]);
+        return out;
+    }
     for y in to_index(y0)..to_index(y1) {
         let start = y * stride + to_index(x0) * bpp;
         out.extend_from_slice(&data[start..start + row]);
     }
-    Arc::new(out)
+    out
 }
 
 /// The position and size of `bitmap`: `(x, y, width, height)`.
@@ -119,6 +130,18 @@ fn placement(bitmap: &RenderBitmap) -> (i32, i32, i32, i32) {
 
 /// The part of `bitmap` in `region` as a bitmap of its own.
 fn cut(bitmap: &RenderBitmap, region: Region) -> RenderBitmap {
+    part(bitmap, region, |pixels, stride, bpp| {
+        Arc::new(crop(pixels, stride, bpp, region, Vec::with_capacity))
+    })
+}
+
+/// The bitmap at the place of `region` in `bitmap` with what `copy` makes of the
+/// pixels, which are in rows of a width and have a number of bytes each.
+fn part(
+    bitmap: &RenderBitmap,
+    region: Region,
+    copy: impl FnOnce(&[u8], i32, usize) -> Arc<Vec<u8>>,
+) -> RenderBitmap {
     let (left, top, stride, _) = placement(bitmap);
     let (x0, y0, x1, y1) = region;
     let (x, y) = (left + x0, top + y0);
@@ -130,7 +153,7 @@ fn cut(bitmap: &RenderBitmap, region: Region) -> RenderBitmap {
         } => RenderBitmap::Coverage {
             width,
             height,
-            coverage: crop(coverage, stride, 1, region),
+            coverage: copy(coverage, stride, 1),
             x,
             y,
             color: *color,
@@ -138,7 +161,7 @@ fn cut(bitmap: &RenderBitmap, region: Region) -> RenderBitmap {
         RenderBitmap::Rgba { pixels, .. } => RenderBitmap::Rgba {
             width,
             height,
-            pixels: crop(pixels, stride, 4, region),
+            pixels: copy(pixels, stride, 4),
             x,
             y,
         },

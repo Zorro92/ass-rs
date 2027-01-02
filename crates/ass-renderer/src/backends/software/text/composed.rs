@@ -31,7 +31,7 @@ pub(super) fn composed<'a>(
 ) -> Option<Composed> {
     let Some(Cut { area: cut, steps }) = cut else {
         let masks: Vec<_> = shapes.filter_map(|shape| shape.mask(kept)).collect();
-        let mask = ops::sum(&masks)?;
+        let mask = ops::sum(&masks, &mut kept.raster.memory)?;
         return Some(Composed {
             has_room: ops::has_room(&masks),
             size: (mask.0.width.into(), mask.0.height.into()),
@@ -60,7 +60,7 @@ pub(super) fn composed<'a>(
                 height: 1,
                 data: Arc::new(vec![0]),
             };
-            ops::sum(&[mask, (first_pixel, left, top)])?
+            ops::sum(&[mask, (first_pixel, left, top)], &mut kept.raster.memory)?
         }
         None => parts(shapes, cut, &mut kept.raster)?,
     };
@@ -84,7 +84,7 @@ fn parts<'a>(
         }
         masks.push(mask);
     }
-    ops::sum(&masks)
+    ops::sum(&masks, &mut raster.memory)
 }
 
 /// The smallest area with both `a` and `b` in it.

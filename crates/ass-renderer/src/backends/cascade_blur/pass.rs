@@ -120,14 +120,21 @@ pub(super) struct Pass {
 }
 
 impl Pass {
-    /// Blur coverage in rows of this `width`.
-    pub(super) fn run(&mut self, src: &[u8], width: usize, x: &Axis, y: &Axis) -> Vec<u8> {
-        self.start((width, src.len() / width), x, y);
+    /// Blur coverage in rows of this `width`, and add what comes out to `blurred`.
+    pub(super) fn run(
+        &mut self,
+        src: &[u8],
+        width: usize,
+        axes: [&Axis; 2],
+        blurred: Vec<u8>,
+    ) -> Vec<u8> {
+        self.start((width, src.len() / width), axes[0], axes[1]);
         lanes::run(Picture {
             pass: self,
             src,
             width,
-            axes: [x, y],
+            axes,
+            blurred,
         })
     }
 
@@ -178,6 +185,7 @@ struct Picture<'a> {
     src: &'a [u8],
     width: usize,
     axes: [&'a Axis; 2],
+    blurred: Vec<u8>,
 }
 
 impl Work for Picture<'_> {
@@ -214,7 +222,7 @@ impl Work for Picture<'_> {
                 out.copy_from_slice(line.row());
             }
         };
-        let mut blurred = Vec::with_capacity(x.length * y.length);
+        let mut blurred = self.blurred;
         for first in (0..y.length).step_by(2) {
             let pair = pass.pair.each_mut().map(Vec::as_mut_slice);
             double(lanes, &mut pass.doublings, &mut next, pair);

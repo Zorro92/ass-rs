@@ -28,6 +28,9 @@ pub mod geometry;
 mod lanes;
 
 #[cfg(feature = "software-backend")]
+mod pixel_memory;
+
+#[cfg(feature = "software-backend")]
 pub mod raster;
 
 #[cfg(feature = "software-backend")]

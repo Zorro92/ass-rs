@@ -9,6 +9,7 @@ use self::combine::{AddTiles, Cut};
 use self::shift::Shift;
 use super::{CoverageTile, PixelArea};
 use crate::backends::lanes;
+use crate::backends::pixel_memory::PixelMemory;
 
 mod combine;
 mod shift;
@@ -24,7 +25,7 @@ const SIZE_STEP: u32 = 16;
 /// The coverage of `tiles` added up over their combined bounds, as libass adds
 /// the glyphs of a run, or `None` without a tile.
 #[must_use]
-pub fn sum(tiles: &[Positioned]) -> Option<Positioned> {
+pub(crate) fn sum(tiles: &[Positioned], memory: &mut PixelMemory) -> Option<Positioned> {
     if let [tile] = tiles {
         return Some(tile.clone());
     }
@@ -34,7 +35,7 @@ pub fn sum(tiles: &[Positioned]) -> Option<Positioned> {
         (left, top, a.2.max(b.2), a.3.max(b.3))
     })?;
     let (width, height) = ((right - left).unsigned_abs(), (bottom - top).unsigned_abs());
-    let mut data = vec![0u8; width as usize * height as usize];
+    let mut data = memory.zeroed(width as usize * height as usize);
     lanes::run(AddTiles {
         tiles,
         data: &mut data,
@@ -42,7 +43,7 @@ pub fn sum(tiles: &[Positioned]) -> Option<Positioned> {
         left,
         top,
     });
-    let data = Arc::new(data);
+    let data = memory.share(data);
     let tile = CoverageTile {
         width,
         height,

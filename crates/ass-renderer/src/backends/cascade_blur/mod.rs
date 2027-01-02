@@ -49,6 +49,7 @@ mod samples;
 mod tests;
 mod window;
 
+use crate::backends::pixel_memory::PixelMemory;
 use coeff::Method;
 use filters::Blur;
 use pass::{Axis, Pass};
@@ -110,7 +111,8 @@ pub(crate) fn can_blur((width, height): (i64, i64), r2x: f64, r2y: f64) -> bool 
 /// most 0.001, as libass skips such a blur.
 #[must_use]
 pub fn gaussian_blur(src: &[u8], width: usize, height: usize, r2x: f64, r2y: f64) -> Blurred {
-    BlurMemory::default().blur(src, (width, height), r2x, r2y)
+    let memory = &mut PixelMemory::default();
+    BlurMemory::default().blur(src, (width, height), r2x, r2y, memory)
 }
 
 /// The memory that blurs work in, for the next ones to use again.
@@ -124,13 +126,14 @@ pub(crate) struct BlurMemory {
 }
 
 impl BlurMemory {
-    /// [`gaussian_blur`] in this memory.
+    /// [`gaussian_blur`] in this memory, with the result in the one for pixels.
     pub(crate) fn blur(
         &mut self,
         src: &[u8],
         (width, height): (usize, usize),
         r2x: f64,
         r2y: f64,
+        memory: &mut PixelMemory,
     ) -> Blurred {
         let is_empty = width == 0 || height == 0 || src.len() < width * height;
         if (r2x <= 0.001 && r2y <= 0.001) || is_empty {
@@ -146,12 +149,15 @@ impl BlurMemory {
         let x = Axis::new(method_x, self.filter(method_x, r2x), width);
         let y = Axis::new(method_y, self.filter(method_y, r2y), height);
         self.is_used = true;
+        let blurred = memory.empty(x.length * y.length);
         Blurred {
             width: x.length,
             height: y.length,
             left: -method_x.spread(),
             top: -method_y.spread(),
-            data: self.pass.run(&src[..width * height], width, &x, &y),
+            data: self
+                .pass
+                .run(&src[..width * height], width, [&x, &y], blurred),
         }
     }
 

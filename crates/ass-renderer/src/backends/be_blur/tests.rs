@@ -39,7 +39,8 @@
 use super::{blur, padding};
 use crate::backends::blur::blur_tile;
 use crate::backends::cascade_blur::BlurMemory;
-use crate::backends::coverage::CoverageTile;
+use crate::backends::coverage::{ops::Positioned, CoverageTile};
+use crate::backends::pixel_memory::PixelMemory;
 
 #[cfg(feature = "nostd")]
 use alloc::{sync::Arc, vec, vec::Vec};
@@ -176,6 +177,12 @@ fn wrong_size_or_zero_passes_leave_the_buffer_alone() {
     assert_eq!(buf, vec![255; 5]);
 }
 
+/// `tile` with a `\be` of these `passes` and no `\blur`.
+fn softened(tile: Positioned, passes: u32) -> Positioned {
+    let (blurs, memory) = (&mut BlurMemory::default(), &mut PixelMemory::default());
+    blur_tile(tile, (0.0, 0.0), passes, blurs, memory)
+}
+
 #[test]
 fn blur_tile_pads_and_moves_the_offset() {
     let tile = CoverageTile {
@@ -183,7 +190,7 @@ fn blur_tile_pads_and_moves_the_offset() {
         height: 1,
         data: Arc::new(vec![255]),
     };
-    let (blurred, x, y) = blur_tile((tile, 10, 20), (0.0, 0.0), 1, &mut BlurMemory::default());
+    let (blurred, x, y) = softened((tile, 10, 20), 1);
     assert_eq!((blurred.width, blurred.height, x, y), (3, 3, 9, 19));
     assert_eq!(*blurred.data, vec![15, 31, 15, 31, 63, 31, 15, 31, 15]);
 }
@@ -195,7 +202,7 @@ fn blur_tile_without_passes_is_unchanged() {
         height: 1,
         data: Arc::new(vec![1, 2]),
     };
-    let (same, x, y) = blur_tile((tile, 3, 4), (0.0, 0.0), 0, &mut BlurMemory::default());
+    let (same, x, y) = softened((tile, 3, 4), 0);
     assert_eq!(
         (same.width, x, y, same.data.as_slice()),
         (2, 3, 4, &[1u8, 2][..])
@@ -225,7 +232,7 @@ fn blur_tile_pads_by_the_libass_padding() {
         height: 1,
         data: Arc::new(vec![255, 255]),
     };
-    let (blurred, x, y) = blur_tile((tile, 0, 0), (0.0, 0.0), 6, &mut BlurMemory::default());
+    let (blurred, x, y) = softened((tile, 0, 0), 6);
     assert_eq!((blurred.width, blurred.height, x, y), (10, 9, -4, -4));
     assert_eq!(blurred.data.len(), 90);
     assert!(blurred.data[4 * 10 + 4] > 0 && blurred.data[0] == 0);

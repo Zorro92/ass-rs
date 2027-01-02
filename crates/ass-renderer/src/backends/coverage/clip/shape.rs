@@ -7,9 +7,10 @@ use alloc::sync::Arc;
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
-use super::{cut, placement, Region};
+use super::{crop, part, placement, Region};
 use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
 use crate::backends::lanes;
+use crate::backends::pixel_memory::PixelMemory;
 
 mod multiply;
 use multiply::{multiply, Multiply};
@@ -46,27 +47,33 @@ impl ShapeMask {
         self.tile.data.capacity()
     }
 
-    /// `bitmap` cut to the shape, or to what lies outside it (`inverse`).
-    /// `None` when nothing of it is left.
+    /// `bitmap` cut to the shape, or to what lies outside it (`inverse`), in
+    /// this `memory`. `None` when nothing of it is left.
     #[must_use]
-    pub fn clip_bitmap(&self, bitmap: RenderBitmap, inverse: bool) -> Option<RenderBitmap> {
+    pub(crate) fn clip_bitmap(
+        &self,
+        bitmap: RenderBitmap,
+        inverse: bool,
+        memory: &mut PixelMemory,
+    ) -> Option<RenderBitmap> {
         let (x, y, width, height) = placement(&bitmap);
-        let Some(region) = self.overlap((x, y), (width, height)) else {
+        let Some(overlap) = self.overlap((x, y), (width, height)) else {
             return inverse.then_some(bitmap);
         };
-        let mut clipped = if inverse {
-            bitmap
+        let region = if inverse {
+            (0, 0, width, height)
         } else {
-            cut(&bitmap, region)
+            overlap
         };
-        let (x, y, width, height) = placement(&clipped);
-        let (data, channels) = match &mut clipped {
-            RenderBitmap::Coverage { coverage, .. } => (coverage, 1),
-            RenderBitmap::Rgba { pixels, .. } => (pixels, 4),
-        };
-        let data = Arc::make_mut(data);
-        self.multiply_under(data, channels, (x, y), (width, height), inverse);
-        Some(clipped)
+        let (left, top, right, bottom) = region;
+        Some(part(&bitmap, region, |pixels, stride, channels| {
+            let mut pixels = crop(pixels, stride, channels, region, |bytes| {
+                memory.empty(bytes)
+            });
+            let (corner, size) = ((x + left, y + top), (right - left, bottom - top));
+            self.multiply_under(&mut pixels, channels, corner, size, inverse);
+            memory.share(pixels)
+        }))
     }
 
     /// The part of the bitmap at `(x, y)` that lies under the mask's tile, in
