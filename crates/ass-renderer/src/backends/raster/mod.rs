@@ -115,7 +115,7 @@ impl Rasterizer {
     /// Add the edges of `path`, or some of them and return `None` if one of its
     /// points is nowhere.
     fn add(&mut self, path: &WholePath, place: impl Fn(Place) -> Option<Place>) -> Option<()> {
-        self.lines.reserve(path.parts().count() * LINES_OF_PART);
+        self.lines.reserve(path.part_count() * LINES_OF_PART);
         let at = |point: Place| place(point).map(|(x, y)| (i64::from(x), i64::from(y)));
         let mut start = (0, 0);
         let mut pen = start;
