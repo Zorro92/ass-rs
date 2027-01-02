@@ -1,8 +1,7 @@
 //! Where the text of an event breaks into lines, decided as in libass's
 //! `wrap_lines_naive` and `wrap_lines_rebalance`.
 
-#[cfg(feature = "nostd")]
-use alloc::{vec, vec::Vec};
+use smallvec::{smallvec, SmallVec};
 
 /// What a character means for the lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,19 +40,22 @@ struct LineStart {
 /// The cells that start a line because the one before would reach
 /// `max_width` pixels. `balance` evens out the widths of neighbouring lines.
 /// There is always a space before such a cell.
-pub(super) fn wrapped_starts(cells: &[Cell], max_width: f64, balance: bool) -> Vec<usize> {
+pub(super) fn wrapped_starts(
+    cells: &[Cell],
+    max_width: f64,
+    balance: bool,
+) -> impl Iterator<Item = usize> {
     let mut starts = fill_lines(cells, max_width);
     while balance && balance_lines(cells, &mut starts) {}
     starts
-        .iter()
+        .into_iter()
         .filter(|start| start.wrapped)
         .map(|start| start.at)
-        .collect()
 }
 
 /// Fill each line up to its last space before `max_width`.
-fn fill_lines(cells: &[Cell], max_width: f64) -> Vec<LineStart> {
-    let mut starts = vec![LineStart {
+fn fill_lines(cells: &[Cell], max_width: f64) -> SmallVec<[LineStart; 2]> {
+    let mut starts = smallvec![LineStart {
         at: 0,
         wrapped: false,
     }];

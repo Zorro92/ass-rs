@@ -26,13 +26,12 @@ impl super::SoftwarePipeline {
         moment: Moment,
         banner: bool,
     ) -> Segments {
-        let text = event.text.split('\0').next().unwrap_or_default();
         let usage = Usage {
             style: Arc::clone(style),
             banner,
             duration_ms: moment.duration_ms,
         };
-        if let Some(segments) = self.texts.get(text, &usage, moment.elapsed_ms) {
+        if let Some(segments) = self.texts.get(event.text, &usage, moment.elapsed_ms) {
             return segments;
         }
         let context = TagContext {
@@ -46,9 +45,10 @@ impl super::SoftwarePipeline {
                 Some(self.resolve_text_defaults(style).style_values())
             },
         };
+        let text = event.text.split('\0').next().unwrap_or_default();
         let (segments, times) = read_segments(text, &context, banner);
-        self.texts.store(text, usage, times, &segments);
-        Segments::from_vec(segments)
+        self.texts.store(event.text, usage, times, &segments);
+        segments
     }
 }
 
@@ -152,7 +152,8 @@ fn size(text: &str, segments: &[TextSegment]) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_segments, Arc, OwnedStyle, ReadTexts, TagContext, Usage};
+    use super::super::SoftwarePipeline;
+    use super::{read_segments, Arc, Event, Moment, OwnedStyle, ReadTexts, TagContext, Usage};
 
     fn usage(style: &Arc<OwnedStyle>, banner: bool, duration_ms: i32) -> Usage {
         Usage {
@@ -171,6 +172,27 @@ mod tests {
         };
         let (segments, times) = read_segments(text, &context, false);
         texts.store(text, usage(style, false, 1000), times, &segments);
+    }
+
+    #[test]
+    fn a_null_character_ends_a_text_in_each_frame() {
+        let style = Arc::new(OwnedStyle::built_in());
+        let event = Event {
+            text: "one\0two",
+            ..Event::default()
+        };
+        let moment = Moment {
+            elapsed_ms: 0,
+            duration_ms: 1000,
+        };
+        let mut pipeline = SoftwarePipeline::new();
+        for is_kept in [false, true] {
+            let usage = usage(&style, false, 1000);
+            assert_eq!(pipeline.texts.get(event.text, &usage, 0).is_some(), is_kept);
+            let segments = pipeline.read_text(&event, &style, moment, false);
+            let texts: Vec<_> = segments.iter().map(|segment| &*segment.text).collect();
+            assert_eq!(texts, ["one"]);
+        }
     }
 
     #[test]

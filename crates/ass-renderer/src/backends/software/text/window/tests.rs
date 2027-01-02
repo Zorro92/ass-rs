@@ -67,6 +67,7 @@ fn place(run: &RunEffects, origin: (f64, f64), frame: (u32, u32)) -> (Placement,
     let wheel = [RunGlyph {
         glyph: wheel(),
         backdrop: None,
+        cluster: 0,
         starts_sweep: true,
     }];
     let view = RunView {
@@ -77,8 +78,10 @@ fn place(run: &RunEffects, origin: (f64, f64), frame: (u32, u32)) -> (Placement,
     let projection = RunProjection::new(&view, 1.0, run);
     let mut kept = GlyphMasks::default();
     let border = run.border.map(|(_, x, y)| (x, y));
-    let placement = Placement::new(&wheel, &projection, border, &mut kept);
-    let placement = placement.expect("a glyph that is drawn");
+    let mut placement = Placement::default();
+    placement
+        .place(&wheel, &projection, border, &mut kept)
+        .expect("a glyph that is drawn");
     let window = Window::new(run, placement.pixel, frame);
     let masks = RunMasks::new(&placement.shapes, run, &window, &mut kept);
     (placement, masks)
@@ -250,7 +253,9 @@ fn the_sharp_masks_of_a_run_are_kept_as_those_of_one_that_is_not_soft() {
         let mut run = effects();
         (run.blur, run.edge_blur) = (blur, edge_blur);
         let (placement, _) = place(&run, (0.0, 0.0), FRAME);
-        let sharp = RunKey::new(&run, &placement).sharp();
+        let mut key = RunKey::default();
+        key.set(&run, &placement);
+        let sharp = key.sharp();
         let is_soft = blur != (0.0, 0.0) || edge_blur > 0;
         assert_eq!(sharp.is_some(), is_soft, "{blur:?} {edge_blur}");
         assert!(sharp.is_none_or(|key| key.sharp().is_none()));

@@ -3,9 +3,12 @@
 //! widths and the direction that they have next to what follows them.
 
 #[cfg(feature = "nostd")]
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
-use core::ops::Range;
+use core::ops::{Deref, Range};
+use std::sync::Arc;
+
+use smallvec::{smallvec, SmallVec};
 
 use super::bidi::visual_runs;
 use super::ink::ink_extents;
@@ -22,7 +25,7 @@ pub(super) struct FaceHeight {
 }
 
 /// A run that was shaped as a whole.
-pub(super) struct ShapedRun {
+pub(crate) struct ShapedRun {
     pub(super) whole: ShapedText,
     pub(super) heights: Vec<FaceHeight>,
     /// Whether some of the text reads right to left, so that the order of its
@@ -30,22 +33,54 @@ pub(super) struct ShapedRun {
     pub(super) is_mixed: bool,
 }
 
+/// A cached run, or just the glyphs needed for one line or drawing.
+pub(crate) enum RunGlyphs {
+    Whole(Arc<ShapedRun>),
+    Owned(ShapedText),
+}
+
+impl Deref for RunGlyphs {
+    type Target = ShapedText;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Whole(run) => &run.whole,
+            Self::Owned(text) => text,
+        }
+    }
+}
+
+impl RunGlyphs {
+    /// Take the glyphs out, copying only a shared run.
+    pub(crate) fn into_owned(self) -> ShapedText {
+        match self {
+            Self::Whole(run) => run.whole.clone(),
+            Self::Owned(text) => text,
+        }
+    }
+
+    /// Keep the extra room before upright text local to this use of the run.
+    pub(crate) fn with_room(self, letter: Option<usize>, spacing: f32) -> Self {
+        let Some(letter) = letter else { return self };
+        let mut text = self.into_owned();
+        text.make_room_for_letter(letter, spacing);
+        Self::Owned(text)
+    }
+}
+
 impl ShapedRun {
     /// The glyphs of the part of the run that `text` asks for, in the order they
     /// have on a line of their own.
     pub(super) fn part(&self, text: &RunText<'_>) -> ShapedText {
         let part = &text.part;
-        if *part == (0..text.whole.len()) {
-            return self.whole.clone();
-        }
-        let ranges = if self.is_mixed {
+        let ranges: SmallVec<[Range<usize>; 1]> = if self.is_mixed {
             let runs = visual_runs(text.whole, part.clone()).into_iter();
             runs.map(|run| run.range).collect()
         } else {
-            vec![part.clone()]
+            smallvec![part.clone()]
         };
         let mut pen = (0.0, 0.0);
-        let mut glyphs = Vec::new();
+        let mut glyphs = Vec::with_capacity(part.len().min(self.whole.glyphs.len()));
         for range in ranges {
             for glyph in &self.whole.glyphs {
                 let start = glyph.cluster as usize;

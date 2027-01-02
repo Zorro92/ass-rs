@@ -96,12 +96,13 @@ impl Pipeline for super::SoftwarePipeline {
     }
 
     fn kept_bytes(&self) -> usize {
-        self.cache.drawing_bytes() + self.texts.kept_bytes()
+        self.cache.drawing_bytes() + self.texts.kept_bytes() + self.row.kept_bytes()
     }
 
     fn drop_oldest(&mut self, share: f64) {
         self.cache.drop_oldest_drawings(share);
         self.texts.drop_oldest(share);
+        self.row = Default::default();
     }
 
     fn process_events(

@@ -55,9 +55,13 @@ impl super::super::SoftwarePipeline {
                 ink.filter(|ink| ink.0 < ink.1).map(|_| 0)
             } else {
                 let font = RunFont::resolve(&run.tags, defaults, scales);
-                let characters = font.characters(run, &self.fonts)?;
-                let last = characters.iter().rfind(|character| character.has_ink());
-                last.map(|character| character.start)
+                let mut last = None;
+                font.for_each_character(run, &self.fonts, |character| {
+                    if character.has_ink() {
+                        last = Some(character.start);
+                    }
+                })?;
+                last
             };
             if letter.is_some() {
                 return Ok(letter.map(|letter| (index, letter)));

@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use crate::backends::coverage::clip::ShapeMask;
+use crate::backends::raster::Rasterizer;
 use crate::pipeline::drawing::ClipShape;
 use crate::pipeline::outline::UNITS;
 use crate::utils::LimitedCache;
@@ -55,6 +56,7 @@ pub(super) fn clip_mask(
     shape: &ClipShape,
     frame: (u32, u32),
     kept: &mut ClipMasks,
+    raster: &mut Rasterizer,
 ) -> Option<Arc<ShapeMask>> {
     let Some(outline) = &shape.outline else {
         return Some(Arc::new(ShapeMask::new(None)));
@@ -71,7 +73,7 @@ pub(super) fn clip_mask(
     }
     let size = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
     let shape = GlyphShape::new(outlines, extent, steps, place);
-    let mask = shape.mask_within((0, 0, size(frame.0), size(frame.1)));
+    let mask = shape.mask_within((0, 0, size(frame.0), size(frame.1)), raster);
     let mask = Arc::new(ShapeMask::new(mask));
     let size = size_of_val(&key) + mask.size();
     kept.0.store(key, Arc::clone(&mask), size);
@@ -94,7 +96,12 @@ mod tests {
     }
 
     fn clip_mask(shape: &ClipShape, frame: (u32, u32)) -> Option<Arc<ShapeMask>> {
-        super::clip_mask(shape, frame, &mut ClipMasks::default())
+        super::clip_mask(
+            shape,
+            frame,
+            &mut ClipMasks::default(),
+            &mut Default::default(),
+        )
     }
 
     fn outline() -> Arc<SourceOutline> {
@@ -128,8 +135,9 @@ mod tests {
     fn a_mask_is_rasterized_once_for_each_shape_and_frame() {
         let outline = outline();
         let mut kept = ClipMasks::default();
+        let mut raster = Default::default();
         let mut mask = |scale, frame| {
-            super::clip_mask(&square(&outline, scale), frame, &mut kept).expect("mask")
+            super::clip_mask(&square(&outline, scale), frame, &mut kept, &mut raster).expect("mask")
         };
         let first = mask(1.0, (20, 20));
         assert!(Arc::ptr_eq(&first, &mask(1.0, (20, 20))));

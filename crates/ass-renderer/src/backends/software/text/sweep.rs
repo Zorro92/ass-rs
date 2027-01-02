@@ -45,12 +45,12 @@ pub(super) fn sweep_column(glyphs: &[RunGlyph], projection: &RunProjection, sung
 /// have the number of its first character. libass does not count the others as
 /// karaoke text, except in the letters right after a karaoke tag, which start at
 /// the bytes `after_tags` of the text.
-pub(super) fn start_at_letters(glyphs: &mut [(u32, RunGlyph)], after_tags: &[usize]) {
-    for letter in glyphs.chunk_by_mut(|a, b| a.0 == b.0) {
-        if after_tags.contains(&(letter[0].0 as usize)) {
+pub(super) fn start_at_letters(glyphs: &mut [RunGlyph], after_tags: &[usize]) {
+    for letter in glyphs.chunk_by_mut(|a, b| a.cluster == b.cluster) {
+        if after_tags.contains(&(letter[0].cluster as usize)) {
             continue;
         }
-        for (_, glyph) in &mut letter[1..] {
+        for glyph in &mut letter[1..] {
             glyph.starts_sweep = false;
         }
     }
@@ -99,6 +99,7 @@ mod tests {
                 place,
             },
             backdrop: None,
+            cluster: 0,
             starts_sweep: true,
         }
     }
@@ -132,9 +133,12 @@ mod tests {
     fn a_sweep_starts_at_the_first_glyphs_of_letters() {
         let start = |clusters: [u32; 4], after_tags: &[usize]| {
             let places = [9.0, 2.0, 4.0, -3.0].map(glyph);
-            let mut glyphs: Vec<_> = clusters.into_iter().zip(places).collect();
+            let mut glyphs: Vec<_> = clusters
+                .into_iter()
+                .zip(places)
+                .map(|(cluster, glyph)| RunGlyph { cluster, ..glyph })
+                .collect();
             start_at_letters(&mut glyphs, after_tags);
-            let glyphs: Vec<_> = glyphs.into_iter().map(|(_, glyph)| glyph).collect();
             column(&[], &glyphs, 1.0, 0.0) - 20
         };
         assert_eq!(start([0, 2, 4, 6], &[]), -3);

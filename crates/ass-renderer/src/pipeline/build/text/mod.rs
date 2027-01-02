@@ -45,6 +45,7 @@ mod style_runs;
 mod trim;
 mod types;
 mod wrap;
+pub(super) use wrap::Row;
 
 use border::RunBorder;
 use colors::{resolve_run_colors, split_into_logical_lines};

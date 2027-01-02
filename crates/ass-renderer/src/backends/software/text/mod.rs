@@ -5,13 +5,14 @@
 //! comes from the masks of [`run_masks`], which are cached by the run's shape;
 //! its colours, position, karaoke and clips are applied here in every frame.
 
-use smallvec::SmallVec;
 use std::sync::Arc;
 
 use crate::backends::cascade_blur::BlurMemory;
-use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
+use crate::backends::coverage::clip::{for_each_piece, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
-use crate::pipeline::shaping::{shape_text_cached, RunText, ShapeStyle, ShapedText, SungWidth};
+use crate::pipeline::shaping::{
+    shared_text, RunGlyphs, RunText, ShapeStyle, ShapedText, SungWidth,
+};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::{to_64ths, RenderError};
 
@@ -39,6 +40,10 @@ use run_projection::RunProjection;
 use sweep::{start_at_letters, sweep_column, WHOLE_SWEEP};
 use window::Window;
 
+/// The lists of a run are kept for the next one if it has no more glyphs than
+/// this.
+const KEPT_GLYPHS: usize = 128;
+
 /// The masks kept between frames, and the memory to blur them in.
 #[derive(Default)]
 pub(super) struct TextMasks {
@@ -46,13 +51,21 @@ pub(super) struct TextMasks {
     runs: RunCache,
     clips: ClipMasks,
     blurs: BlurMemory,
+    /// Empty between runs, as are the next two.
+    placed: Vec<RunGlyph>,
+    placement: Placement,
+    key: RunKey,
 }
 
 impl TextMasks {
     /// The bytes that the masks take.
     pub(super) fn kept_bytes(&self) -> usize {
         let masks = self.glyphs.kept_bytes() + self.runs.kept_bytes() + self.clips.kept_bytes();
-        masks + self.blurs.kept_bytes()
+        masks
+            + self.blurs.kept_bytes()
+            + self.placed.capacity() * size_of::<RunGlyph>()
+            + self.placement.kept_bytes()
+            + self.key.kept_bytes()
     }
 
     /// Drop masks if they take more than their limit, as is due between frames.
@@ -69,6 +82,9 @@ impl TextMasks {
         self.runs.drop_oldest(share);
         self.clips.drop_oldest(share);
         self.blurs.drop_unused();
+        self.placed = Vec::new();
+        self.placement = Placement::default();
+        self.key = RunKey::default();
     }
 }
 
@@ -100,21 +116,40 @@ impl super::SoftwareBackend {
             passes.extend(DrawPass::Shadow, [background]);
             return Ok(());
         }
+        let mut glyphs = core::mem::take(&mut self.text_masks.placed);
+        let mut placement = core::mem::take(&mut self.text_masks.placement);
+        let result = self.draw_pieces(data, pieces, passes, &mut glyphs, &mut placement);
+        if placement.shapes.capacity() <= KEPT_GLYPHS {
+            placement.shapes.clear();
+            self.text_masks.placement = placement;
+        }
+        if glyphs.capacity() <= KEPT_GLYPHS {
+            glyphs.clear();
+            self.text_masks.placed = glyphs;
+        }
+        result
+    }
+
+    /// Place all pieces from the first one and draw their masks together.
+    fn draw_pieces(
+        &mut self,
+        data: &TextData,
+        pieces: &[&TextData],
+        passes: &mut EventPasses,
+        glyphs: &mut Vec<RunGlyph>,
+        placement: &mut Placement,
+    ) -> Result<(), RenderError> {
         let run = RunEffects::of(data);
-        let mut glyphs = SmallVec::new();
         let mut sung_width = SungWidth::default();
         for piece in pieces {
             let shaped = self.shaped_run(piece, &run)?;
-            let mut placed = self.run_glyphs(piece, &run, &shaped)?;
+            let first = glyphs.len();
+            self.run_glyphs(piece, &run, &shaped, glyphs)?;
+            let placed = &mut glyphs[first..];
             let [start, end] = [&data.view, &piece.view].map(|view| view.pen);
             let way = ((end.0 - start.0) as f32, (end.1 - start.1) as f32);
             if way != (0.0, 0.0) {
                 placed.iter_mut().for_each(|glyph| glyph.move_by(way));
-            }
-            if glyphs.is_empty() {
-                glyphs = placed;
-            } else {
-                glyphs.append(&mut placed);
             }
             if run.karaoke.is_some() {
                 sung_width.add(&piece.text, &shaped, data.spacing);
@@ -124,10 +159,10 @@ impl super::SoftwareBackend {
         let border = run.border.filter(|_| run.is_bordered());
         let border = border.map(|(_, across, down)| (across, down));
         let kept = &mut self.text_masks.glyphs;
-        let Some(placement) = Placement::new(&glyphs, &projection, border, kept) else {
+        if placement.place(glyphs, &projection, border, kept).is_none() {
             return Ok(());
-        };
-        let masks = self.run_masks(&run, &placement);
+        }
+        let masks = self.run_masks(&run, placement);
 
         let pixel = placement.pixel;
         if let Some((colour, ..)) = run.shadow {
@@ -150,7 +185,7 @@ impl super::SoftwareBackend {
                     } else {
                         WHOLE_SWEEP
                     };
-                    let column = sweep_column(&glyphs, &projection, sung);
+                    let column = sweep_column(glyphs, &projection, sung);
                     let sung = split_bitmap(fill(data.color), column).0;
                     (sung, split_bitmap(fill(unsung), column).1)
                 }
@@ -164,9 +199,9 @@ impl super::SoftwareBackend {
 
     /// The run's glyphs, from the cache that the pipeline filled while it laid
     /// out the text.
-    fn shaped_run(&self, data: &TextData, run: &RunEffects) -> Result<ShapedText, RenderError> {
+    fn shaped_run(&self, data: &TextData, run: &RunEffects) -> Result<RunGlyphs, RenderError> {
         if let Some(shape) = &data.drawing {
-            return Ok(shape.shaped());
+            return Ok(RunGlyphs::Owned(shape.shaped()));
         }
         let style = ShapeStyle {
             weight: run.weight,
@@ -178,11 +213,8 @@ impl super::SoftwareBackend {
         };
         let text = RunText::new(&data.text, data.flow.as_deref());
         let (family, size) = (&data.font_family, data.font_size);
-        let mut shaped = shape_text_cached(text, family, size, style, &self.fonts)?;
-        if let Some(letter) = data.roomy_letter {
-            shaped.make_room_for_letter(letter, data.spacing);
-        }
-        Ok(shaped)
+        let shaped = shared_text(text, family, size, style, &self.fonts)?;
+        Ok(shaped.with_room(data.roomy_letter, data.spacing))
     }
 
     /// The glyphs of a piece of the run in the order of the text, or its
@@ -192,28 +224,38 @@ impl super::SoftwareBackend {
         data: &TextData,
         run: &RunEffects,
         shaped: &ShapedText,
-    ) -> Result<SmallVec<[RunGlyph; 1]>, RenderError> {
+        glyphs: &mut Vec<RunGlyph>,
+    ) -> Result<(), RenderError> {
         let boxes = data.boxes.iter().flat_map(|boxes| boxes.outlines());
         let mut boxes = boxes.cloned();
-        let mut with_box = |glyph| RunGlyph {
+        let mut with_box = |glyph, cluster| RunGlyph {
+            cluster,
             glyph,
             backdrop: boxes.next(),
             starts_sweep: true,
         };
         if let Some(shape) = &data.drawing {
-            return Ok(shape.outlines().iter().cloned().map(with_box).collect());
+            let outlines = shape.outlines().iter().cloned();
+            glyphs.extend(outlines.map(|outline| with_box(outline, 0)));
+            return Ok(());
         }
         let line = data.view.pen.1;
         let pens = shaped.pens(data.spacing, run.shear.climb(), line);
-        let mut glyphs = Vec::with_capacity(shaped.glyphs.len());
+        let first = glyphs.len();
+        glyphs.reserve(shaped.glyphs.len());
         for (glyph, pen) in pens {
             let renderer = &mut self.glyph_renderer;
             let outline = renderer.placed(glyph, pen, &self.fonts, data.lines())?;
-            glyphs.push((glyph.cluster, with_box(outline)));
+            glyphs.push(with_box(outline, glyph.cluster));
         }
-        glyphs.sort_by_key(|(cluster, _)| *cluster);
-        start_at_letters(&mut glyphs, &data.karaoke_letters);
-        Ok(glyphs.into_iter().map(|(_, glyph)| glyph).collect())
+        let piece = &mut glyphs[first..];
+        if !piece.is_sorted_by_key(|glyph| glyph.cluster) {
+            piece.sort_by_key(|glyph| glyph.cluster);
+        }
+        if run.karaoke.is_some() {
+            start_at_letters(piece, &data.karaoke_letters);
+        }
+        Ok(())
     }
 
     /// The masks of a run's shapes, from the cache or made now.
@@ -224,10 +266,12 @@ impl super::SoftwareBackend {
             glyphs,
             runs,
             blurs,
+            key,
             ..
         } = &mut self.text_masks;
-        let key = RunKey::new(run, placement);
-        if let Some(masks) = runs.get(&key, run, &window) {
+        key.set(run, placement);
+        if let Some(masks) = runs.get(key, run, &window) {
+            key.clear();
             return masks;
         }
         let mut sharp = || Arc::new(RunMasks::new(&placement.shapes, run, &window, glyphs));
@@ -243,7 +287,8 @@ impl super::SoftwareBackend {
         } else {
             sharp()
         };
-        runs.store(key, run, &masks);
+        runs.store(key.clone(), run, &masks);
+        key.clear();
         masks
     }
 
@@ -261,30 +306,31 @@ impl super::SoftwareBackend {
             passes.extend(pass, bitmaps);
             return;
         }
-        let mut bitmaps: Vec<_> = bitmaps.into_iter().collect();
         let frame = self.size;
         let whole = ClipRect::from_corners(0.0, 0.0, frame.0 as f32, frame.1 as f32, false);
         let clip = run.clip.or_else(|| (run.shift != 0).then_some(whole));
-        if let Some(clip) = &clip {
-            bitmaps = bitmaps
-                .into_iter()
-                .flat_map(|bitmap| clip_bitmap(bitmap, clip, frame))
-                .collect();
-        }
-        let shape = run.clip_shape.as_ref();
-        let clips = &mut self.text_masks.clips;
-        if let Some((shape, mask)) =
-            shape.and_then(|shape| Some((shape, clip_mask(shape, frame, clips)?)))
-        {
-            bitmaps = bitmaps
-                .into_iter()
-                .filter_map(|bitmap| mask.clip_bitmap(bitmap, shape.inverse))
-                .collect();
-        }
-        for bitmap in &mut bitmaps {
+        let TextMasks { clips, glyphs, .. } = &mut self.text_masks;
+        let mask = run
+            .clip_shape
+            .as_ref()
+            .and_then(|shape| Some((shape, clip_mask(shape, frame, clips, &mut glyphs.raster)?)));
+        let mut draw = |mut bitmap: RenderBitmap| {
+            if let Some((shape, mask)) = &mask {
+                let Some(part) = mask.clip_bitmap(bitmap, shape.inverse) else {
+                    return;
+                };
+                bitmap = part;
+            }
             bitmap.move_down(run.shift);
+            passes.extend(pass, [bitmap]);
+        };
+        for bitmap in bitmaps {
+            if let Some(clip) = &clip {
+                for_each_piece(bitmap, clip, frame, &mut draw);
+            } else {
+                draw(bitmap);
+            }
         }
-        passes.extend(pass, bitmaps);
     }
 }
 

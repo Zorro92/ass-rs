@@ -5,7 +5,7 @@ use smallvec::SmallVec;
 use super::run_font::RunFont;
 use super::Scales;
 use crate::pipeline::drawing::DrawingShape;
-use crate::pipeline::shaping::ShapedText;
+use crate::pipeline::shaping::RunGlyphs;
 use crate::pipeline::text_segmenter::TextSegment;
 use crate::utils::RenderError;
 
@@ -14,7 +14,7 @@ pub(super) struct RunShape {
     /// The drawing, if the run is one.
     pub(super) drawing: Option<DrawingShape>,
     /// The glyphs, or only the size of the drawing.
-    pub(super) shaped: ShapedText,
+    pub(super) shaped: RunGlyphs,
 }
 
 /// The shapes of a line's runs. One that cannot be shaped only matters if the
@@ -59,7 +59,7 @@ impl super::super::SoftwarePipeline {
     ) -> Result<RunShape, RenderError> {
         let drawing = self.drawing_shape(run, style_scale, scales);
         let shaped = match &drawing {
-            Some(drawing) => drawing.shaped(),
+            Some(drawing) => RunGlyphs::Owned(drawing.shaped()),
             None => font.shape_run(run, &self.fonts)?,
         };
         Ok(RunShape { drawing, shaped })

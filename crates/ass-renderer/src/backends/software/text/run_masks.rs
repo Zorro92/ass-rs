@@ -30,7 +30,7 @@ use super::window::{Cut, Window};
 const MAX_BYTES: usize = 64 << 20;
 
 /// Everything a run's masks depend on.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub(super) struct RunKey {
     glyphs: SmallVec<[ShapesKey; 1]>,
     /// The steps of the blur across and down.
@@ -41,13 +41,23 @@ pub(super) struct RunKey {
 }
 
 impl RunKey {
-    pub(super) fn new(run: &RunEffects, placement: &Placement) -> Self {
-        Self {
-            glyphs: placement.shapes.iter().map(GlyphShapes::key).collect(),
-            blur: (blur::blur_step(run.blur.0), blur::blur_step(run.blur.1)),
-            edge_blur: run.edge_blur,
-            is_bordered: run.is_bordered(),
-            is_boxed: run.boxed,
+    /// Fill the key with the shapes of the current placement.
+    pub(super) fn set(&mut self, run: &RunEffects, placement: &Placement) {
+        self.glyphs.clear();
+        self.glyphs
+            .extend(placement.shapes.iter().map(GlyphShapes::key));
+        self.blur = (blur::blur_step(run.blur.0), blur::blur_step(run.blur.1));
+        self.edge_blur = run.edge_blur;
+        self.is_bordered = run.is_bordered();
+        self.is_boxed = run.boxed;
+    }
+
+    /// Only keep space for an ordinary run between lookups.
+    pub(super) fn clear(&mut self) {
+        if self.glyphs.capacity() > super::KEPT_GLYPHS {
+            self.glyphs = SmallVec::new();
+        } else {
+            self.glyphs.clear();
         }
     }
 
@@ -59,6 +69,15 @@ impl RunKey {
             edge_blur: 0,
             ..self.clone()
         })
+    }
+
+    /// The memory that is kept for the key of the next run, in bytes.
+    pub(super) fn kept_bytes(&self) -> usize {
+        if self.glyphs.spilled() {
+            self.glyphs.capacity() * size_of::<ShapesKey>()
+        } else {
+            0
+        }
     }
 
     /// The memory that the key takes, in bytes.
@@ -164,7 +183,8 @@ impl RunMasks {
 
     /// The memory that the masks take once those of the `run` are made, in bytes.
     pub(super) fn size(&self, run: &RunEffects) -> usize {
-        let size = |mask: &Option<Positioned>| mask.as_ref().map_or(0, |mask| mask.0.data.len());
+        let size =
+            |mask: &Option<Positioned>| mask.as_ref().map_or(0, |mask| mask.0.data.capacity());
         let (fill, border) = (size(&self.fill), size(&self.border));
         let is_cut =
             run.border.is_some() && !run.under_fill.0 || run.shadow.is_some() && !run.under_fill.1;

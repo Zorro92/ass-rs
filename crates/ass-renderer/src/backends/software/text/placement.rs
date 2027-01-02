@@ -23,8 +23,6 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use smallvec::SmallVec;
-
 use crate::pipeline::outline::PlacedOutline;
 
 use super::glyph_map::GlyphMap;
@@ -35,6 +33,8 @@ use super::run_projection::RunProjection;
 /// A glyph of a run and the box behind it, if it has one.
 #[derive(Clone)]
 pub(super) struct RunGlyph {
+    /// Where its letter starts in the text of its piece.
+    pub(super) cluster: u32,
     pub(super) glyph: PlacedOutline,
     pub(super) backdrop: Option<PlacedOutline>,
     /// Whether a karaoke sweep may start at this glyph.
@@ -81,40 +81,50 @@ impl GlyphShapes {
 }
 
 /// The shapes of a run's glyphs, in the order of the text.
+#[derive(Default)]
 pub(super) struct Placement {
     /// The pixel that the shapes are placed from.
     pub(super) pixel: (i32, i32),
     /// The glyphs that are drawn, often a single drawing.
-    pub(super) shapes: SmallVec<[GlyphShapes; 1]>,
+    pub(super) shapes: Vec<GlyphShapes>,
 }
 
 impl Placement {
-    /// The shapes that the `projection` makes of `glyphs`, or `None` when it
-    /// makes none. Glyphs without a box have a border if it has a `width`
-    /// across and down, in pixels of the frame. Borders come from the `kept`
-    /// ones if they can.
-    pub(super) fn new(
+    /// The memory that is kept for the shapes of the next run, in bytes.
+    pub(super) fn kept_bytes(&self) -> usize {
+        self.shapes.capacity() * size_of::<GlyphShapes>()
+    }
+
+    /// Hold the shapes that the `projection` makes of `glyphs` instead of those
+    /// of another run, or return `None` when it makes none. Glyphs without a box
+    /// have a border if it has a `width` across and down, in pixels of the
+    /// frame. Borders come from the `kept` ones if they can.
+    pub(super) fn place(
+        &mut self,
         glyphs: &[RunGlyph],
         projection: &RunProjection,
         width: Option<(f64, f64)>,
         kept: &mut GlyphMasks,
-    ) -> Option<Self> {
+    ) -> Option<()> {
         let mut placer = Placer {
             projection,
             width,
             kept,
             rest: (0.0, 0.0),
         };
-        let mut shapes = SmallVec::<[GlyphShapes; 1]>::with_capacity(glyphs.len());
+        let shapes = &mut self.shapes;
+        shapes.clear();
+        shapes.reserve(glyphs.len());
         for glyph in glyphs {
             shapes.extend(placer.place(glyph, shapes.is_empty()));
         }
         let [fill, border] = shapes.first()?.shapes();
         let pixel = fill.or(border)?.pixel;
-        for glyph in &mut shapes {
+        for glyph in shapes {
             glyph.move_back(pixel);
         }
-        Some(Self { pixel, shapes })
+        self.pixel = pixel;
+        Some(())
     }
 }
 
