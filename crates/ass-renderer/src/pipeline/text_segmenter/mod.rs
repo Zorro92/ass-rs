@@ -175,7 +175,7 @@ pub fn segment_text_with_tags(
     context: &TagContext<'_>,
     banner: bool,
 ) -> Vec<TextSegment> {
-    read_segments(text, context, banner).0
+    read_segments(text, context, banner).0.into_vec()
 }
 
 /// The segments of `text` as [`segment_text_with_tags`] has them, and at which
@@ -185,8 +185,8 @@ pub(crate) fn read_segments(
     text: &str,
     context: &TagContext<'_>,
     banner: bool,
-) -> (Vec<TextSegment>, RangeInclusive<i32>) {
-    let mut segments = Vec::new();
+) -> (Segments, RangeInclusive<i32>) {
+    let mut segments = Segments::new();
     let mut reader = TagReader::new(context);
     let wrap_style = if banner { 2 } else { context.wrap_style };
     reader.tags.formatting.wrap_style = Some(wrap_style);
@@ -222,6 +222,12 @@ pub(crate) fn read_segments(
             reader.tags.karaoke = None;
             pos = end;
         } else {
+            let plain = rest.find(['{', '\\', '\t']).unwrap_or(rest.len());
+            if plain > 0 {
+                current_text.push_str(&rest[..plain]);
+                pos += plain;
+                continue;
+            }
             let soft_breaks = reader.tags.formatting.wrap_style == Some(2);
             pos += push_next_char(rest, soft_breaks, &mut current_text);
         }

@@ -48,7 +48,7 @@ impl super::SoftwarePipeline {
         };
         let (segments, times) = read_segments(text, &context, banner);
         self.texts.store(text, usage, times, &segments);
-        Segments::from_vec(segments)
+        segments
     }
 }
 
