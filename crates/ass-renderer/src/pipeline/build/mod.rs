@@ -39,6 +39,8 @@ pub struct SoftwarePipeline {
     styles: StyleSheet,
     /// The texts of the script that were read before
     texts: ReadTexts,
+    /// Empty wrapping buffers for up to 256 characters.
+    row: text::Row,
     /// Script playback resolution from PlayResX/PlayResY
     play_res_x: u32,
     play_res_y: u32,
@@ -73,6 +75,7 @@ impl SoftwarePipeline {
             cache: crate::cache::RenderCache::new(),
             styles: StyleSheet::default(),
             texts: ReadTexts::default(),
+            row: text::Row::default(),
             play_res_x: 1920, // Default resolution
             play_res_y: 1080, // Default resolution
             layout_res: None,

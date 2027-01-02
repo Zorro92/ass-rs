@@ -2,13 +2,12 @@
 //! before it breaks an event into lines.
 
 #[cfg(feature = "nostd")]
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::collections::BTreeMap;
 #[cfg(not(feature = "nostd"))]
-use std::{collections::BTreeMap, vec::Vec};
+use std::collections::BTreeMap;
 
 use super::run_font::RunFont;
 use crate::pipeline::font_set::FontSet;
-use crate::pipeline::shaping::ShapedGlyph;
 use crate::pipeline::text_segmenter::TextSegment;
 use crate::utils::RenderError;
 
@@ -34,20 +33,29 @@ impl Character {
 
 impl RunFont<'_> {
     /// The characters of the text run `run`, with the lines along them.
-    pub(super) fn characters(
+    pub(super) fn for_each_character(
         &self,
         run: &TextSegment,
         fonts: &FontSet,
-    ) -> Result<Vec<Character>, RenderError> {
+        mut visit: impl FnMut(Character),
+    ) -> Result<(), RenderError> {
         let shaped = self.shape_run(run, fonts)?;
-        let letters: BTreeMap<usize, &[ShapedGlyph]> = shaped
-            .glyphs
-            .chunk_by(|a, b| a.cluster == b.cluster)
-            .map(|glyphs| (glyphs[0].cluster as usize, glyphs))
-            .collect();
+        let glyphs = &shaped.glyphs;
+        let mut letters = glyphs.chunk_by(|a, b| a.cluster == b.cluster).peekable();
+        let reordered = (!glyphs.is_sorted_by_key(|glyph| glyph.cluster)).then(|| {
+            letters
+                .by_ref()
+                .map(|group| (group[0].cluster as usize, group))
+                .collect::<BTreeMap<_, _>>()
+        });
         let mut last = None;
-        let characters = run.text.char_indices().map(|(start, ch)| {
-            let letter = letters.get(&start).copied().unwrap_or_default();
+        for (start, ch) in run.text.char_indices() {
+            let letter = if let Some(map) = &reordered {
+                map.get(&start).copied()
+            } else {
+                letters.next_if(|group| group[0].cluster as usize == start)
+            }
+            .unwrap_or_default();
             last = letter.first().or(last);
             let ink = match (letter.first(), last) {
                 (Some(glyph), _) => glyph.ink,
@@ -61,14 +69,14 @@ impl RunFont<'_> {
             } else {
                 advances.sum()
             };
-            Ok(Character {
+            visit(Character {
                 ch,
                 start,
                 ink,
                 advance,
-            })
-        });
-        characters.collect()
+            });
+        }
+        Ok(())
     }
 }
 
@@ -102,7 +110,9 @@ mod tests {
                 spacing,
                 scale: (1.0, 1.0),
             };
-            let characters = font.characters(&run, &fonts).expect("characters");
+            let mut characters = Vec::new();
+            font.for_each_character(&run, &fonts, |ch| characters.push(ch))
+                .expect("characters");
             [0, 1].map(|index: usize| characters[index].advance)
         };
         let [letter, mark] = rooms(None, 0.0);
