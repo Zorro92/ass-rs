@@ -1,7 +1,7 @@
 //! Multiplying rows of a bitmap by the rows of a mask, as libass does
 //! (`ass_mul_bitmaps` and `ass_imul_bitmaps`).
 
-use bytemuck::{cast_slice, cast_slice_mut, pod_read_unaligned};
+use bytemuck::{bytes_of, bytes_of_mut, cast_slice, cast_slice_mut, pod_read_unaligned, Pod};
 
 use crate::backends::lanes::{Eight, Lanes, Work};
 
@@ -16,16 +16,14 @@ where
     type Output = ();
 
     #[inline(always)]
-    fn run<L: Lanes>(self, lanes: L) {
+    fn run<L: Lanes>(self, _: L) {
         for (row, mask) in self.0 {
             if row.len() >= size_of::<L::Bytes>() {
-                multiply_row::<L, INVERSE>(lanes, row, mask);
+                multiply_row::<L, INVERSE>(row, mask);
             } else if row.len() >= size_of::<<Eight as Lanes>::Bytes>() {
-                multiply_row::<Eight, INVERSE>(Eight, row, mask);
+                multiply_row::<Eight, INVERSE>(row, mask);
             } else {
-                for (value, &covered) in row.iter_mut().zip(mask) {
-                    multiply(value, if INVERSE { !covered } else { covered });
-                }
+                multiply_each::<INVERSE>(row, mask);
             }
         }
     }
@@ -34,43 +32,35 @@ where
 /// Multiply a row that fills registers. The last ones may overlap those before
 /// them, so that they are made first and stored at the end.
 #[inline(always)]
-fn multiply_row<L: Lanes, const INVERSE: bool>(lanes: L, row: &mut [u8], mask: &[u8]) {
+fn multiply_row<L: Lanes, const INVERSE: bool>(row: &mut [u8], mask: &[u8]) {
     let size = size_of::<L::Bytes>();
     let start = row.len() - size;
-    let last = product::<L, INVERSE>(
-        lanes,
-        pod_read_unaligned(&row[start..]),
+    let last = product::<_, INVERSE>(
+        pod_read_unaligned::<L::Bytes>(&row[start..]),
         pod_read_unaligned(&mask[start..row.len()]),
     );
     let before = start.next_multiple_of(size);
     let values = cast_slice_mut::<_, L::Bytes>(&mut row[..before]);
     for (values, &covered) in values.iter_mut().zip(cast_slice(&mask[..before])) {
-        *values = product::<L, INVERSE>(lanes, *values, covered);
+        *values = product::<_, INVERSE>(*values, covered);
     }
-    row[start..].copy_from_slice(bytemuck::bytes_of(&last));
+    row[start..].copy_from_slice(bytes_of(&last));
 }
 
-/// What [`multiply`] makes of each value.
+/// What [`multiply`] makes of each value. Compilers write this with the fewest
+/// instructions of each kind of processor, because they know how many values
+/// there are and that nothing else is where they are.
 #[inline(always)]
-fn product<L: Lanes, const INVERSE: bool>(
-    lanes: L,
-    values: L::Bytes,
-    covered: L::Bytes,
-) -> L::Bytes {
-    let most = lanes.splat(255);
-    let [values, covered] = [lanes.widen(values), lanes.widen(covered)];
-    let [low, high] = [0, 1].map(
-        #[inline(always)]
-        |half| {
-            let kept = if INVERSE {
-                lanes.sub(most, covered[half])
-            } else {
-                covered[half]
-            };
-            lanes.shift_right::<8>(lanes.add(lanes.mul(values[half], kept), most))
-        },
-    );
-    lanes.narrow(low, high)
+fn product<B: Pod, const INVERSE: bool>(mut values: B, covered: B) -> B {
+    multiply_each::<INVERSE>(bytes_of_mut(&mut values), bytes_of(&covered));
+    values
+}
+
+#[inline(always)]
+fn multiply_each<const INVERSE: bool>(values: &mut [u8], mask: &[u8]) {
+    for (value, &covered) in values.iter_mut().zip(mask) {
+        multiply(value, if INVERSE { !covered } else { covered });
+    }
 }
 
 /// Multiply `value` by what is `kept` of it, rounded up.
