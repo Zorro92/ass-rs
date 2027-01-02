@@ -5,7 +5,7 @@
 //! drawing are in [`shape`].
 
 #[cfg(feature = "nostd")]
-use alloc::{sync::Arc, vec, vec::Vec};
+use alloc::{sync::Arc, vec::Vec};
 #[cfg(not(feature = "nostd"))]
 use std::sync::Arc;
 
@@ -50,12 +50,12 @@ impl ClipRect {
         (x, y): (i32, i32),
         (width, height): (i32, i32),
         frame: (u32, u32),
-    ) -> Vec<Region> {
+    ) -> impl Iterator<Item = Region> {
         let (frame_w, frame_h) = (
             i32::try_from(frame.0).unwrap_or(i32::MAX),
             i32::try_from(frame.1).unwrap_or(i32::MAX),
         );
-        let on_screen = |(x0, y0, x1, y1): Region| {
+        let on_screen = move |(x0, y0, x1, y1): Region| {
             (
                 x0.max(-x),
                 y0.max(-y),
@@ -66,20 +66,22 @@ impl ClipRect {
         let (cx0, cx1) = (self.x0.clamp(0, frame_w) - x, self.x1.clamp(0, frame_w) - x);
         let (cy0, cy1) = (self.y0.clamp(0, frame_h) - y, self.y1.clamp(0, frame_h) - y);
         let pieces = if self.inverse {
-            vec![
+            [
                 (0, 0, cx0.min(width), height),
                 (cx0.max(0), 0, cx1.min(width), cy0.min(height)),
                 (cx0.max(0), cy1.max(0), cx1.min(width), height),
                 (cx1.max(0), 0, width, height),
             ]
         } else {
-            vec![(cx0.max(0), cy0.max(0), cx1.min(width), cy1.min(height))]
+            let mut pieces = [(0, 0, 0, 0); 4];
+            pieces[0] = (cx0.max(0), cy0.max(0), cx1.min(width), cy1.min(height));
+            pieces
         };
         pieces
             .into_iter()
+            .take(if self.inverse { 4 } else { 1 })
             .map(on_screen)
             .filter(|&(x0, y0, x1, y1)| x1 > x0 && y1 > y0)
-            .collect()
     }
 }
 
@@ -147,15 +149,26 @@ fn cut(bitmap: &RenderBitmap, region: Region) -> RenderBitmap {
 /// bitmap the clip leaves whole is passed on without a copy.
 #[must_use]
 pub fn clip_bitmap(bitmap: RenderBitmap, clip: &ClipRect, frame: (u32, u32)) -> Vec<RenderBitmap> {
+    let mut pieces = Vec::new();
+    for_each_piece(bitmap, clip, frame, |piece| pieces.push(piece));
+    pieces
+}
+
+/// Pass the visible parts straight to the drawing pass.
+pub(crate) fn for_each_piece(
+    bitmap: RenderBitmap,
+    clip: &ClipRect,
+    frame: (u32, u32),
+    mut draw: impl FnMut(RenderBitmap),
+) {
     let (x, y, width, height) = placement(&bitmap);
-    let regions = clip.visible((x, y), (width, height), frame);
-    if regions == [(0, 0, width, height)] {
-        return vec![bitmap];
+    for region in clip.visible((x, y), (width, height), frame) {
+        if region == (0, 0, width, height) {
+            draw(bitmap.clone());
+        } else {
+            draw(cut(&bitmap, region));
+        }
     }
-    regions
-        .into_iter()
-        .map(|region| cut(&bitmap, region))
-        .collect()
 }
 
 /// `bitmap` cut in two at the frame's `column`: what is left of it, and the

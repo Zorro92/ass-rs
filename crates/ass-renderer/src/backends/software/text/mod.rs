@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use crate::backends::cascade_blur::BlurMemory;
-use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
+use crate::backends::coverage::clip::{for_each_piece, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
 use crate::pipeline::shaping::{
     shared_text, RunGlyphs, RunText, ShapeStyle, ShapedText, SungWidth,
@@ -311,30 +311,31 @@ impl super::SoftwareBackend {
             passes.extend(pass, bitmaps);
             return;
         }
-        let mut bitmaps: Vec<_> = bitmaps.into_iter().collect();
         let frame = self.size;
         let whole = ClipRect::from_corners(0.0, 0.0, frame.0 as f32, frame.1 as f32, false);
         let clip = run.clip.or_else(|| (run.shift != 0).then_some(whole));
-        if let Some(clip) = &clip {
-            bitmaps = bitmaps
-                .into_iter()
-                .flat_map(|bitmap| clip_bitmap(bitmap, clip, frame))
-                .collect();
-        }
-        let shape = run.clip_shape.as_ref();
         let clips = &mut self.text_masks.clips;
-        if let Some((shape, mask)) =
-            shape.and_then(|shape| Some((shape, clip_mask(shape, frame, clips)?)))
-        {
-            bitmaps = bitmaps
-                .into_iter()
-                .filter_map(|bitmap| mask.clip_bitmap(bitmap, shape.inverse))
-                .collect();
-        }
-        for bitmap in &mut bitmaps {
+        let mask = run
+            .clip_shape
+            .as_ref()
+            .and_then(|shape| Some((shape, clip_mask(shape, frame, clips)?)));
+        let mut draw = |mut bitmap: RenderBitmap| {
+            if let Some((shape, mask)) = &mask {
+                let Some(part) = mask.clip_bitmap(bitmap, shape.inverse) else {
+                    return;
+                };
+                bitmap = part;
+            }
             bitmap.move_down(run.shift);
+            passes.extend(pass, [bitmap]);
+        };
+        for bitmap in bitmaps {
+            if let Some(clip) = &clip {
+                for_each_piece(bitmap, clip, frame, &mut draw);
+            } else {
+                draw(bitmap);
+            }
         }
-        passes.extend(pass, bitmaps);
     }
 }
 
