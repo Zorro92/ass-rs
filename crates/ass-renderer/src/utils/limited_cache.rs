@@ -99,9 +99,14 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
         self.get_growing(key, |_| 0)
     }
 
-    /// The value for `key`, if it is still kept. It takes as many bytes from now
-    /// on as `size` tells, unless it took more before.
-    pub(crate) fn get_growing<Q>(&mut self, key: &Q, size: impl FnOnce(&V) -> usize) -> Option<&V>
+    /// The value for `key`, if it is still kept. What `grow` adds to it may be
+    /// nothing. The value takes as many bytes from now on as that tells, unless it
+    /// took more before.
+    pub(crate) fn get_growing<Q>(
+        &mut self,
+        key: &Q,
+        grow: impl FnOnce(&mut V) -> usize,
+    ) -> Option<&V>
     where
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
@@ -109,7 +114,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
         let entry = self.entries.use_mut(key)?;
         self.clock += 1;
         entry.used = self.clock;
-        let growth = size(&entry.value).saturating_sub(entry.size);
+        let growth = grow(&mut entry.value).saturating_sub(entry.size);
         entry.size += growth;
         self.bytes += growth;
         Some(&entry.value)

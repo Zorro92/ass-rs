@@ -20,7 +20,7 @@ pub(super) fn source_outline(
 ) -> Option<SourceOutline> {
     let source = Source {
         font,
-        advances: HintedAdvances::of(font, &FontMetrics::of(font), glyph.size),
+        advances: HintedAdvances::of(font, &FontMetrics::of(font), glyph.size.is_of_font()),
         synthetic: glyph.synthetic,
         lines,
     };

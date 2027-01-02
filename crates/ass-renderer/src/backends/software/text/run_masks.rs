@@ -278,7 +278,7 @@ impl RunCache {
         run: &RunEffects,
         window: &Window,
     ) -> Option<Arc<RunMasks>> {
-        let size = |masks: &Arc<RunMasks>| key.size() + masks.size(run);
+        let size = |masks: &mut Arc<RunMasks>| key.size() + masks.size(run);
         let masks = self.0.get_growing(key, size)?;
         window.shows(masks.cut).then(|| Arc::clone(masks))
     }
