@@ -14,10 +14,14 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+mod half;
+
 use bytemuck::cast_slice_mut;
 
+pub(super) use half::half_plane;
+
 use super::segment::{Segment, DIAGONAL, DOWN, LEFT};
-use crate::backends::lanes::{self, words, words_mut, Block, Lanes, Work, BLOCK};
+use crate::backends::lanes::{self, words, words_mut, Block, Lanes, Work};
 
 pub(super) type Tile = [[u8; 16]; 16];
 
@@ -28,8 +32,14 @@ const PLACES: [Block; 1] = [Block([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ])];
 
+/// Signed distance of a tile corner in units of 1/1024 pixel.
+#[inline(always)]
+pub(super) fn distance(c: i64, scale: i64) -> i16 {
+    ((i64::from((c >> 11) as i32) * scale + (1 << 44)) >> 45) as i16
+}
+
 /// A line, and how far from it the pixels of a tile are.
-struct Plane<L> {
+pub(super) struct Plane<L> {
     lanes: L,
     a: i16,
     b: i16,
@@ -39,11 +49,12 @@ struct Plane<L> {
 }
 
 impl<L: Lanes> Plane<L> {
+    /// Scale the line equation and the horizontal steps once for all rows.
     #[inline(always)]
-    fn new(lanes: L, [a, b]: [i32; 2], c: i64, scale: i32) -> Self {
+    pub(super) fn new(lanes: L, [a, b]: [i32; 2], c: i64, scale: i32) -> Self {
         let scale = i64::from(scale);
         let rescale = |v: i32| ((i64::from(v) * scale + (1 << 49)) >> 50) as i16;
-        let c = ((i64::from((c >> 11) as i32) * scale + (1 << 44)) >> 45) as i16;
+        let c = distance(c, scale);
         let (a, b) = (rescale(a), rescale(b));
         let mut along = PLACES;
         for place in words_mut::<L>(&mut along) {
@@ -58,10 +69,10 @@ impl<L: Lanes> Plane<L> {
         }
     }
 
-    /// Add a row to `pixels`, or overwrite them if `IS_NEW`: the mean of two
+    /// Add a row to `pixels`, taking the mean of two
     /// samples a quarter of the smaller slope apart from the center.
     #[inline(always)]
-    fn row<const IS_NEW: bool>(&self, pixels: &mut [L::Words], center: i16) {
+    fn row(&self, pixels: &mut [L::Words], center: i16) {
         let Self { lanes, a, b, .. } = *self;
         let quarter = lanes.splat((a.abs().min(b.abs()) + 2) >> 2);
         let full = lanes.splat(FULL);
@@ -69,11 +80,7 @@ impl<L: Lanes> Plane<L> {
             let middle = lanes.sub(lanes.splat(center), along);
             let samples = [lanes.sub(middle, quarter), lanes.add(middle, quarter)];
             let mean = lanes.shift_right::<3>(sum_within(lanes, samples, full));
-            *pixels = if IS_NEW {
-                mean
-            } else {
-                lanes.add(*pixels, mean)
-            };
+            *pixels = lanes.add(*pixels, mean);
         }
     }
 
@@ -123,7 +130,7 @@ impl<L: Lanes> Plane<L> {
         }
         let base = FULL / 2 - (self.b >> 1);
         for row in whole {
-            self.row::<false>(
+            self.row(
                 words_mut::<L>(core::slice::from_mut(row)),
                 self.c.wrapping_add(base),
             );
@@ -154,33 +161,6 @@ fn tile<L: Lanes>(lanes: L, rows: &[Block; 16]) -> Tile {
         *bytes = lanes.narrow(pair[0], pair[1]);
     }
     tile
-}
-
-/// The pixels on one side of a line.
-struct HalfPlane {
-    ab: [i32; 2],
-    c: i64,
-    scale: i32,
-}
-
-impl Work for HalfPlane {
-    type Output = Tile;
-
-    #[inline(always)]
-    fn run<L: Lanes>(self, lanes: L) -> Tile {
-        let plane = Plane::new(lanes, self.ab, self.c, self.scale);
-        let mut center = plane.c.wrapping_add(FULL / 2 - ((plane.a + plane.b) >> 1));
-        let mut rows = [Block::ZERO; 16];
-        for row in words_mut::<L>(&mut rows).chunks_exact_mut(BLOCK / L::COUNT) {
-            plane.row::<true>(row, center);
-            center = center.wrapping_sub(plane.b);
-        }
-        tile(lanes, &rows)
-    }
-}
-
-pub(super) fn half_plane(ab: [i32; 2], c: i64, scale: i32) -> Tile {
-    lanes::run(HalfPlane { ab, c, scale })
 }
 
 /// Bottom of each row in 64ths of a pixel.

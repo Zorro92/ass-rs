@@ -355,3 +355,26 @@ fn open_edges_inside_one_row() {
         [20, 88, 156, 228, 255, 255, 0, 0, 0, 0, 0, 0]
     );
 }
+
+/// Starting partway along either axis must keep the distance from the
+/// original line, even when the first and last tiles are clipped.
+#[test]
+fn cropped_half_planes_keep_their_distance() {
+    for (a, b) in [((1, 5), (9200, 7100)), ((9200, 5), (1, 7100))] {
+        let path = WholePath::polygon(&[a, b, (9400, 7300)]);
+        let mut raster = Rasterizer::default();
+        let mut draw = |area| {
+            raster.set([&path].into_iter(), Some);
+            let grid = raster.grid().unwrap();
+            raster.render(area, grid)
+        };
+        let full = draw((0, 0, 160, 128));
+        let cropped = draw((35, 19, 119, 97));
+        for (actual, row) in cropped
+            .chunks_exact(84)
+            .zip(full.chunks_exact(160).skip(19))
+        {
+            assert_eq!(actual, &row[35..119]);
+        }
+    }
+}
