@@ -234,25 +234,29 @@ pub(super) fn generic(lines: impl Iterator<Item = Segment>, winding: i32) -> Til
     lanes::run(Lines { lines, winding })
 }
 
-/// Cross the left edge in both directions and wrap the winding repeatedly.
-#[test]
-fn winding_at_tile_edges_agrees_with_eight_lanes() {
+#[cfg(test)]
+mod tests {
+    use super::{generic, Lines, Segment, Work};
     use crate::backends::lanes::Eight;
 
-    let lines = [
-        ((0, 63), (1024, 64)),
-        ((1024, 65), (0, 64)),
-        ((0, 1024), (1024, 0)),
-        ((1024, 1024), (0, 1024)),
-    ]
-    .map(|(a, b)| Segment::new(a, b).unwrap());
-    for count in [1, 2, 3, 4, 1025] {
-        let lines = lines.into_iter().cycle().take(count);
-        let expected = Lines {
-            lines: lines.clone(),
-            winding: -1,
+    /// Cross the left edge in both directions and wrap the winding repeatedly.
+    #[test]
+    fn winding_at_tile_edges_agrees_with_eight_lanes() {
+        let lines = [
+            ((0, 63), (1024, 64)),
+            ((1024, 65), (0, 64)),
+            ((0, 1024), (1024, 0)),
+            ((1024, 1024), (0, 1024)),
+        ]
+        .map(|(a, b)| Segment::new(a, b).expect("line"));
+        for count in [1, 2, 3, 4, 1025] {
+            let lines = lines.into_iter().cycle().take(count);
+            let expected = Lines {
+                lines: lines.clone(),
+                winding: -1,
+            }
+            .run(Eight);
+            assert_eq!(generic(lines, -1), expected, "{count}");
         }
-        .run(Eight);
-        assert_eq!(generic(lines, -1), expected);
     }
 }
