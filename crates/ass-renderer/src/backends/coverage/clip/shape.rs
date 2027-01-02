@@ -9,6 +9,10 @@ use std::sync::Arc;
 
 use super::{cut, placement, Region};
 use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
+use crate::backends::lanes;
+
+mod multiply;
+use multiply::{multiply, Multiply};
 
 /// The coverage of a clip drawing inside the frame.
 pub struct ShapeMask {
@@ -100,50 +104,24 @@ impl ShapeMask {
             .skip(y0 as usize)
             .take((y1 - y0) as usize);
         let mask_rows = self.tile.data.chunks_exact(tile_stride).skip(tile_y);
-        let flipped = if inverse { u8::MAX } else { 0 };
-        for (row, mask_row) in rows.zip(mask_rows) {
+        let parts = rows.zip(mask_rows).map(|(row, mask_row)| {
             let (row, mask_row) = (&mut row[columns.clone()], &mask_row[tile_x..]);
-            if channels == 1 {
-                multiply_row(row, mask_row, flipped);
-                continue;
-            }
-            for (pixel, &covered) in row.chunks_exact_mut(channels).zip(mask_row) {
-                for value in pixel {
-                    multiply(value, covered ^ flipped);
+            let pixels = row.len() / channels;
+            (row, &mask_row[..pixels])
+        });
+        if channels > 1 {
+            for (row, mask_row) in parts {
+                for (pixel, &covered) in row.chunks_exact_mut(channels).zip(mask_row) {
+                    let kept = if inverse { !covered } else { covered };
+                    pixel.iter_mut().for_each(|value| multiply(value, kept));
                 }
             }
+        } else if inverse {
+            lanes::run(Multiply::<_, true>(parts));
+        } else {
+            lanes::run(Multiply::<_, false>(parts));
         }
     }
-}
-
-/// How many pixels are looked at together.
-const BLOCK: usize = 16;
-
-/// Multiply each value by the `mask`'s coverage over it with the bits `flipped`.
-/// Most of a mask covers all or nothing.
-fn multiply_row(row: &mut [u8], mask: &[u8], flipped: u8) {
-    let (blocks, rest) = row.split_at_mut(row.len() / BLOCK * BLOCK);
-    let (mask, last) = mask.split_at(blocks.len());
-    for (values, mask) in blocks.chunks_exact_mut(BLOCK).zip(mask.chunks_exact(BLOCK)) {
-        let kept: [u8; BLOCK] = core::array::from_fn(|k| mask[k] ^ flipped);
-        match u128::from_ne_bytes(kept) {
-            u128::MAX => {}
-            0 => values.fill(0),
-            _ => {
-                for (value, kept) in values.iter_mut().zip(kept) {
-                    multiply(value, kept);
-                }
-            }
-        }
-    }
-    for (value, &covered) in rest.iter_mut().zip(last) {
-        multiply(value, covered ^ flipped);
-    }
-}
-
-/// Multiply `value` by what is `kept` of it, rounded up as libass does.
-fn multiply(value: &mut u8, kept: u8) {
-    *value = ((u16::from(*value) * u16::from(kept) + 255) >> 8) as u8;
 }
 
 #[cfg(test)]
