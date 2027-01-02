@@ -101,36 +101,36 @@ impl<L: Lanes> Plane<L> {
         }
     }
 
+    /// Add the partial ends and the whole rows between them.
     #[inline(always)]
-    fn trapezoid(mut self, rows: &mut [Block; 16], top: i32, bottom: i32) {
-        let mut rows = words_mut::<L>(rows).chunks_exact_mut(BLOCK / L::COUNT);
-        let first = (top >> 6) as usize;
-        let last = (bottom >> 6) as usize;
-        let (up, down) = (top & 63, bottom & 63);
+    fn trapezoid(mut self, rows: &mut [Block; 16], top: usize, bottom: usize) {
+        let first = top >> 6;
+        let last = bottom >> 6;
+        let (up, down) = ((top & 63) as i32, (bottom & 63) as i32);
         self.c = self
             .c
             .wrapping_sub(self.a >> 1)
             .wrapping_sub(self.b * first as i16);
-        let mut rows = rows.by_ref().skip(first);
-        let mut whole = last - first;
+        if first == last {
+            return self.border(words_mut::<L>(&mut rows[first..=first]), up, down);
+        }
+        let mut whole = &mut rows[first..last];
         if up != 0 {
-            let Some(row) = rows.next() else { return };
-            if whole == 0 {
-                return self.border(row, up, down);
-            }
-            self.border(row, up, 64);
+            let (head, rest) = whole.split_at_mut(1);
+            self.border(words_mut::<L>(head), up, 64);
             self.c = self.c.wrapping_sub(self.b);
-            whole -= 1;
+            whole = rest;
         }
         let base = FULL / 2 - (self.b >> 1);
-        for row in rows.by_ref().take(whole) {
-            self.row::<false>(row, self.c.wrapping_add(base));
+        for row in whole {
+            self.row::<false>(
+                words_mut::<L>(core::slice::from_mut(row)),
+                self.c.wrapping_add(base),
+            );
             self.c = self.c.wrapping_sub(self.b);
         }
         if down != 0 {
-            if let Some(row) = rows.next() {
-                self.border(row, 0, down);
-            }
+            self.border(words_mut::<L>(&mut rows[last..=last]), 0, down);
         }
     }
 }
@@ -183,6 +183,41 @@ pub(super) fn half_plane(ab: [i32; 2], c: i64, scale: i32) -> Tile {
     lanes::run(HalfPlane { ab, c, scale })
 }
 
+/// Bottom of each row in 64ths of a pixel.
+const ENDS: [Block; 1] = [Block([
+    64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960, 1024,
+])];
+
+/// Each endpoint changes the winding below it by one turn. Count the
+/// 64ths below it in every row at once. An endpoint at the bottom of
+/// the tile contributes nothing, as does an inactive endpoint.
+#[inline(always)]
+fn add_winding<L: Lanes>(lanes: L, winding: &mut [Block; 1], line: Segment) {
+    let (top, bottom) = (line.min[1], line.max[1]);
+    let mut up = line.has(DOWN);
+    let mut down = up;
+    if line.min[0] == 0 && line.has(LEFT) {
+        down = !down;
+        if line.has(DIAGONAL) {
+            core::mem::swap(&mut up, &mut down);
+        }
+    }
+    if up || down {
+        let start = if up { top } else { 1024 };
+        let end = if down { bottom } else { 1024 };
+        for (bias, &y) in words_mut::<L>(winding).iter_mut().zip(words::<L>(&ENDS)) {
+            let below = |v| {
+                lanes.min(
+                    lanes.max(lanes.sub(y, lanes.splat(v as i16)), lanes.splat(0)),
+                    lanes.splat(64),
+                )
+            };
+            let change = lanes.sub(below(end), below(start));
+            *bias = lanes.add(*bias, lanes.shift_left::<2>(change));
+        }
+    }
+}
+
 /// The pixels between `lines` and the left edge, where the `winding` starts.
 struct Lines<I> {
     lines: I,
@@ -196,31 +231,17 @@ impl<I: Iterator<Item = Segment>> Work for Lines<I> {
     #[inline(always)]
     fn run<L: Lanes>(self, lanes: L) -> Tile {
         let mut rows = [Block::ZERO; 16];
-        let mut delta = [0i16; 18];
+        let mut winding = [Block([(self.winding as u16) << 8; 16])];
         for line in self.lines {
-            let mut up = if line.has(DOWN) { 4 } else { 0 };
-            let mut down = up;
-            if line.min[0] == 0 && line.has(LEFT) {
-                down ^= 4;
-            }
-            if line.has(DIAGONAL) {
-                core::mem::swap(&mut up, &mut down);
-            }
             let (top, bottom) = (line.min[1], line.max[1]);
-            for (y, d) in [(top, -up), (bottom, down)] {
-                let index = (y >> 6) as usize;
-                let pos = (y & 63) as i16;
-                delta[index] = delta[index].wrapping_add(d * (64 - pos));
-                delta[index + 1] = delta[index + 1].wrapping_add(d * pos);
-            }
+            add_winding(lanes, &mut winding, line);
             if top != bottom {
                 let plane = Plane::new(lanes, line.ab, line.c, line.scale);
-                plane.trapezoid(&mut rows, top, bottom);
+                plane.trapezoid(&mut rows, top as usize, bottom as usize);
             }
         }
-        let mut cur = (self.winding as i16) << 8;
-        for (row, change) in rows.iter_mut().zip(delta) {
-            cur = cur.wrapping_add(change);
+        for (row, cur) in rows.iter_mut().zip(winding[0].0) {
+            let cur = cur as i16;
             for pixels in words_mut::<L>(core::slice::from_mut(row)) {
                 *pixels = lanes.abs(lanes.add(*pixels, lanes.splat(cur)));
             }
@@ -231,4 +252,27 @@ impl<I: Iterator<Item = Segment>> Work for Lines<I> {
 
 pub(super) fn generic(lines: impl Iterator<Item = Segment>, winding: i32) -> Tile {
     lanes::run(Lines { lines, winding })
+}
+
+/// Cross the left edge in both directions and wrap the winding repeatedly.
+#[test]
+fn winding_at_tile_edges_agrees_with_eight_lanes() {
+    use crate::backends::lanes::Eight;
+
+    let lines = [
+        ((0, 63), (1024, 64)),
+        ((1024, 65), (0, 64)),
+        ((0, 1024), (1024, 0)),
+        ((1024, 1024), (0, 1024)),
+    ]
+    .map(|(a, b)| Segment::new(a, b).unwrap());
+    for count in [1, 2, 3, 4, 1025] {
+        let lines = lines.into_iter().cycle().take(count);
+        let expected = Lines {
+            lines: lines.clone(),
+            winding: -1,
+        }
+        .run(Eight);
+        assert_eq!(generic(lines, -1), expected);
+    }
 }

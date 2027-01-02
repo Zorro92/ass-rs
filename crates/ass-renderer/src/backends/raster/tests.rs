@@ -338,3 +338,20 @@ fn long_edges_keep_using_the_tree() {
     assert_eq!(raster.bins.kept_bytes(), 0);
     assert!(raster.lines.capacity() <= 8 * points.len());
 }
+
+/// One open edge selects a half plane. Two copies use just the part of
+/// the row between the endpoints, even though the line extends further.
+#[test]
+fn open_edges_inside_one_row() {
+    let mut raster = Rasterizer::new(6, 2);
+    raster.line(0.25, 0.125, 5.75, 0.875);
+    assert_eq!(
+        raster.finish(),
+        [214, 180, 145, 110, 75, 41, 255, 255, 255, 255, 255, 255]
+    );
+    raster.line(0.25, 0.125, 5.75, 0.875);
+    assert_eq!(
+        raster.finish(),
+        [20, 88, 156, 228, 255, 255, 0, 0, 0, 0, 0, 0]
+    );
+}
