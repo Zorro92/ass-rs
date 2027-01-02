@@ -227,7 +227,7 @@ fn a_rasterizer_draws_one_shape_after_the_other() {
 
 #[test]
 fn all_lists_count_as_memory() {
-    let raster = Rasterizer {
+    let mut raster = Rasterizer {
         lines: Vec::with_capacity(3),
         list: Vec::with_capacity(50),
         waiting: Vec::with_capacity(700),
@@ -235,6 +235,13 @@ fn all_lists_count_as_memory() {
     };
     let expected = 3 * size_of::<Segment>() + 750 * size_of::<u32>();
     assert_eq!(raster.kept_bytes(), expected);
+    let path = stepped_contour();
+    raster.set([&path].into_iter(), Some);
+    let _ = drawn(&mut raster);
+    let bins = raster.bins.kept_bytes();
+    assert!(bins > 0);
+    let lines = raster.lines.capacity() * size_of::<Segment>();
+    assert_eq!(raster.kept_bytes(), lines + 750 * size_of::<u32>() + bins);
 }
 
 /// Both sides are turned the same way, so what is in both of them would stay
@@ -267,5 +274,67 @@ fn parts_of_lines_are_only_kept_until_they_are_drawn() {
     raster.set([&zigzag].into_iter(), Some);
     let grid = raster.grid().expect("grid");
     let _ = raster.render((0, 0, 1600, 800), grid);
+    assert!(raster.lines.capacity() <= 8 * points.len());
+}
+
+/// Sixteen lines on a four by four grid. The top and left of the grid
+/// are zero, so the straight edges lie on cuts.
+fn stepped_contour() -> WholePath {
+    WholePath::polygon(&[
+        (1, 1),
+        (1024, 1024),
+        (2048, 1024),
+        (3072, 1024),
+        (3072, 2048),
+        (3840, 2048),
+        (3840, 3072),
+        (3072, 3072),
+        (3072, 3840),
+        (2048, 3840),
+        (2048, 3072),
+        (1024, 3072),
+        (1024, 2048),
+        (512, 2048),
+        (512, 1024),
+        (1, 1024),
+    ])
+}
+
+/// Splitting in a different order must preserve both sides' windings,
+/// including crossings in the part of the grid left of the window.
+#[test]
+fn bins_agree_with_the_tree_at_the_threshold() {
+    let path = stepped_contour();
+    let other = WholePath::polygon(&[(1024, 1), (3072, 2049), (1, 3072)]);
+    for sides in [&[&path][..], &[&path, &other]] {
+        for offset in [[0, 0], [19, 17], [-7, -2], [80, 1], [1, 80]] {
+            let mut raster = Rasterizer::default();
+            let mut draw = |closed| {
+                raster.set(sides.iter().copied(), Some);
+                let grid = raster.grid().expect("grid");
+                raster.draw(grid, offset, [53, 45], closed)
+            };
+            assert_eq!(draw(false), draw(true));
+            assert!(raster.bins.kept_bytes() > 0);
+        }
+    }
+    let mut raster = Rasterizer::default();
+    let shorter = WholePath::polygon(&path.points()[1..]);
+    raster.set([&shorter].into_iter(), Some);
+    let _ = drawn(&mut raster);
+    assert_eq!(raster.bins.kept_bytes(), 0);
+}
+
+/// Even on a small grid, storing every piece of long edges costs too much.
+#[test]
+fn long_edges_keep_using_the_tree() {
+    let points: Vec<_> = (0..200)
+        .map(|n| (64 * 400 * (n % 2), 64 * n + 31))
+        .collect();
+    let path = WholePath::polygon(&points);
+    let mut raster = Rasterizer::default();
+    raster.set([&path].into_iter(), Some);
+    let _ = drawn(&mut raster);
+    assert_eq!(raster.bins.kept_bytes(), 0);
     assert!(raster.lines.capacity() <= 8 * points.len());
 }

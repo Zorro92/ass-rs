@@ -15,10 +15,10 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-use core::ops::Range;
-
 use super::fill::{self, Tile};
-use super::segment::{split, Segment, Sides, DIAGONAL, DOWN, LEFT};
+use super::output::Output;
+use super::segment::{Segment, Sides};
+use super::split::split;
 
 /// A rectangle of whole tiles relative to the requested output.
 #[derive(Clone, Copy)]
@@ -30,6 +30,7 @@ pub(super) struct Region {
 }
 
 impl Region {
+    /// Divide at the largest power of two below this extent.
     fn split<const AXIS: usize>(self) -> (Self, Self) {
         let mut first = self;
         let mut second = self;
@@ -63,6 +64,7 @@ struct Side<'a> {
 }
 
 impl<'a> Side<'a> {
+    /// Classify the coverage from the number of edges and winding.
     fn new(lines: &'a [Segment], list: &'a [u32], area: Region, winding: i32) -> Self {
         let mut side = Self {
             cover: Cover::Lines,
@@ -76,11 +78,9 @@ impl<'a> Side<'a> {
             [] => Cover::Everything,
             &[line] => {
                 let line = side.line(line);
-                let add = line.has(DIAGONAL | LEFT) == line.has(DOWN);
-                match winding + i32::from(add) {
-                    0 => Cover::HalfPlane(line, -line.scale),
-                    1 => Cover::HalfPlane(line, line.scale),
-                    _ => Cover::Everything,
+                match line.plane_scale(winding) {
+                    Some(scale) => Cover::HalfPlane(line, scale),
+                    None => Cover::Everything,
                 }
             }
             _ => Cover::Lines,
@@ -108,12 +108,6 @@ impl<'a> Side<'a> {
     }
 }
 
-pub(super) struct Output {
-    pub width: usize,
-    pub height: usize,
-    pub data: Vec<u8>,
-}
-
 impl Output {
     /// Draw what either of the `sides` covers of the `area`. Their lines are those
     /// that `list` has from `first` on.
@@ -131,102 +125,76 @@ impl Output {
     ) {
         let [x, y] = area.origin;
         let [w, h] = area.size;
-        if x < self.width as i32 && y < self.height as i32 && x + w > 0 && y + h > 0 {
-            let lists = [&list[first..sides.second], &list[sides.second..]];
-            let [a, b] = [0, 1].map(|n| Side::new(lines, lists[n], area, sides.winding[n]));
-            let is_tile = w == 16 && h == 16;
-            match (&a.cover, &b.cover) {
-                (Cover::Everything, _) | (_, Cover::Everything) => {
-                    self.solid(area.origin, area.size);
-                }
-                (Cover::Nothing, Cover::Nothing) => {}
-                (Cover::HalfPlane(line, scale), Cover::Nothing)
-                | (Cover::Nothing, Cover::HalfPlane(line, scale)) => {
-                    self.half_plane(area, line, *scale);
-                }
-                (_, Cover::Nothing) if is_tile => self.tile(x, y, &a.tile()),
-                (Cover::Nothing, _) if is_tile => self.tile(x, y, &b.tile()),
-                _ if is_tile => {
-                    let (mut tile, under) = (a.tile(), b.tile());
-                    let pixels = tile.as_flattened_mut().iter_mut();
-                    for (pixel, &other) in pixels.zip(under.as_flattened()) {
-                        *pixel = other.max(*pixel);
-                    }
-                    self.tile(x, y, &tile);
-                }
-                _ => {
-                    let (count, next) = (lines.len(), other.len());
-                    let whole = (&mut *list, first);
-                    let (before, after, (near, far)) = if w > h {
-                        let (before, after) = area.split::<0>();
-                        let cut = (after.corner[0], area.corner[1]);
-                        (before, after, split::<0>(lines, whole, sides, other, cut))
-                    } else {
-                        let (before, after) = area.split::<1>();
-                        let cut = (after.corner[1], area.corner[0]);
-                        (before, after, split::<1>(lines, whole, sides, other, cut))
-                    };
-                    self.draw(lines, before, (list, first), near, other);
-                    self.draw(lines, after, (other, next), far, list);
-                    lines.truncate(count);
-                }
-            }
+        if x < self.width as i32
+            && y < self.height as i32
+            && x + w > 0
+            && y + h > 0
+            && !self.paint(lines, area, list, first, sides)
+        {
+            let (count, next) = (lines.len(), other.len());
+            let whole = (&mut *list, first);
+            let (before, after, (near, far)) = if w > h {
+                let (before, after) = area.split::<0>();
+                let cut = (after.corner[0], area.corner[1]);
+                (before, after, split::<0>(lines, whole, sides, other, cut))
+            } else {
+                let (before, after) = area.split::<1>();
+                let cut = (after.corner[1], area.corner[0]);
+                (before, after, split::<1>(lines, whole, sides, other, cut))
+            };
+            self.draw(lines, before, (list, first), near, other);
+            self.draw(lines, after, (other, next), far, list);
+            lines.truncate(count);
         }
         list.truncate(first);
     }
 
-    #[inline(never)]
-    fn solid(&mut self, [x, y]: [i32; 2], [w, h]: [i32; 2]) {
-        let left = x.max(0) as usize;
-        let right = ((x + w) as usize).min(self.width);
-        for row in y.max(0) as usize..((y + h) as usize).min(self.height) {
-            let base = row * self.width;
-            self.data[base + left..base + right].fill(255);
-        }
-    }
-
-    fn tile(&mut self, x: i32, y: i32, tile: &Tile) {
-        let left = x.max(0) as usize;
-        let skip = (-x).max(0) as usize;
-        let n = (16 - skip).min(self.width - left);
-        let top = y.max(0) as usize;
-        let rows = self.data[top * self.width..].chunks_exact_mut(self.width);
-        for (dst, src) in rows.zip(tile.iter().skip((-y).max(0) as usize)) {
-            let dst = &mut dst[left..left + n];
-            if let Ok(dst) = <&mut [u8; 16]>::try_from(&mut *dst) {
-                *dst = *src;
-            } else {
-                dst.copy_from_slice(&src[skip..skip + n]);
-            }
-        }
-    }
-
-    /// Draw what is on one side of a line. The full tiles next to each other are
-    /// filled at once.
-    #[inline(never)]
-    fn half_plane(&mut self, area: Region, line: &Segment, scale: i32) {
+    /// Draw a region if its coverage is already known or it is one tile.
+    #[inline(always)]
+    fn paint(
+        &mut self,
+        lines: &[Segment],
+        area: Region,
+        list: &[u32],
+        first: usize,
+        sides: Sides,
+    ) -> bool {
         let [x, y] = area.origin;
-        let [w, h] = area.size;
-        let [a, b] = line.ab.map(i64::from);
-        let radius = (a.abs() + b.abs()) << 9;
-        let center = (a + b) << 9;
-        let visible = |start: i32, size: i32, limit: usize| {
-            ((-start).max(0) & !15..size.min((limit as i32).saturating_sub(start))).step_by(16)
-        };
-        for dy in visible(y, h, self.height) {
-            let mut solid: Option<Range<i32>> = None;
-            for dx in visible(x, w, self.width) {
-                let c = line.c - ((a * i64::from(dx) + b * i64::from(dy)) << 6);
-                let distance = center - c;
-                if (w == 16 && h == 16) || distance.abs() < radius {
-                    self.tile(x + dx, y + dy, &fill::half_plane(line.ab, c, scale));
-                } else if (distance < 0) != (scale < 0) {
-                    solid.get_or_insert(dx..dx).end = dx + 16;
-                }
+        let is_tile = area.size == [16, 16];
+        let a = Side::new(lines, &list[first..sides.second], area, sides.winding[0]);
+        if sides.second == list.len() && sides.winding[1] == 0 {
+            match &a.cover {
+                Cover::Everything => self.solid(area.origin, area.size),
+                Cover::Nothing => {}
+                Cover::HalfPlane(line, scale) => self.half_plane(area, line, *scale),
+                Cover::Lines if is_tile => self.tile(x, y, &a.tile()),
+                Cover::Lines => return false,
             }
-            if let Some(Range { start, end }) = solid {
-                self.solid([x + start, y + dy], [end - start, 16]);
-            }
+            return true;
         }
+        let b = Side::new(lines, &list[sides.second..], area, sides.winding[1]);
+
+        match (&a.cover, &b.cover) {
+            (Cover::Everything, _) | (_, Cover::Everything) => {
+                self.solid(area.origin, area.size);
+            }
+            (Cover::Nothing, Cover::Nothing) => {}
+            (Cover::HalfPlane(line, scale), Cover::Nothing)
+            | (Cover::Nothing, Cover::HalfPlane(line, scale)) => {
+                self.half_plane(area, line, *scale);
+            }
+            (_, Cover::Nothing) if is_tile => self.tile(x, y, &a.tile()),
+            (Cover::Nothing, _) if is_tile => self.tile(x, y, &b.tile()),
+            _ if is_tile => {
+                let (mut tile, under) = (a.tile(), b.tile());
+                let pixels = tile.as_flattened_mut().iter_mut();
+                for (pixel, &other) in pixels.zip(under.as_flattened()) {
+                    *pixel = other.max(*pixel);
+                }
+                self.tile(x, y, &tile);
+            }
+            _ => return false,
+        }
+        true
     }
 }
