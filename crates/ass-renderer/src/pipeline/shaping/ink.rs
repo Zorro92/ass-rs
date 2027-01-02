@@ -7,8 +7,8 @@ use super::source::Source;
 use super::{ShapedGlyph, SyntheticStyle};
 
 /// Left and right edge of the outline of `glyph` from its own position, in 64ths
-/// of a pixel at the shaping size, or `None` when it has no ink. It has the style that `synthetic`
-/// makes and the lines along the text.
+/// of a pixel at the shaping size, or `None` when it has no ink. It has the style
+/// that `synthetic` makes and the lines along the text.
 pub(super) fn glyph_ink(
     face: &SizedFace<'_>,
     glyph: GlyphId,
