@@ -6,7 +6,7 @@ use super::types::TextDefaults;
 use super::Scales;
 use crate::pipeline::font_set::FontSet;
 use crate::pipeline::shaping::{
-    shape_text_cached, GlyphSize, RunText, ShapeStyle, ShapedGlyph, ShapedText, TextLines,
+    shared_text, GlyphSize, RunGlyphs, RunText, ShapeStyle, ShapedGlyph, ShapedText, TextLines,
 };
 use crate::pipeline::tag_processor::ProcessedTags;
 use crate::pipeline::text_segmenter::TextSegment;
@@ -77,8 +77,8 @@ impl<'a> RunFont<'a> {
         &self,
         text: impl Into<RunText<'t>>,
         fonts: &FontSet,
-    ) -> Result<ShapedText, RenderError> {
-        shape_text_cached(text, self.family, self.size, self.style, fonts)
+    ) -> Result<RunGlyphs, RenderError> {
+        shared_text(text, self.family, self.size, self.style, fonts)
     }
 
     /// Shape the text of `run`, with room for the slant of its last letter
@@ -87,13 +87,10 @@ impl<'a> RunFont<'a> {
         &self,
         run: &TextSegment,
         fonts: &FontSet,
-    ) -> Result<ShapedText, RenderError> {
+    ) -> Result<RunGlyphs, RenderError> {
         let flow = run.piece.as_ref().map(|piece| &piece.flow);
-        let mut shaped = self.shape(RunText::new(&run.text, flow), fonts)?;
-        if let Some(letter) = run.roomy_letter {
-            shaped.make_room_for_letter(letter, self.spacing);
-        }
-        Ok(shaped)
+        let shaped = self.shape(RunText::new(&run.text, flow), fonts)?;
+        Ok(shaped.with_room(run.roomy_letter, self.spacing))
     }
 
     /// The glyph that the character `ch` has by itself, which is part of the

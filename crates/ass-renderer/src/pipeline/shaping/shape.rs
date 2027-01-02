@@ -18,7 +18,7 @@ use super::font_select::{find_font, find_font_for_char};
 use super::ink::ink_extents;
 use super::script_runs::{script_runs, script_runs_from, ScriptRun};
 use super::shape_key::ShapeKey;
-use super::shaped_run::{FaceHeight, ShapedRun};
+use super::shaped_run::{FaceHeight, RunGlyphs, ShapedRun};
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::text_flow::PieceFlow;
 use super::vertical::{cut_turns, is_vertical_family, turns};
@@ -47,6 +47,17 @@ pub fn shape_text_cached<'t>(
     style: ShapeStyle,
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
+    shared_text(text, font_family, size, style, fonts).map(RunGlyphs::into_owned)
+}
+
+/// Share a whole run between layout and drawing.
+pub(crate) fn shared_text<'t>(
+    text: impl Into<RunText<'t>>,
+    font_family: &str,
+    size: impl Into<GlyphSize>,
+    style: ShapeStyle,
+    fonts: &FontSet,
+) -> Result<RunGlyphs, RenderError> {
     let (text, size) = (text.into(), size.into());
     let key = ShapeKey {
         text: text.whole,
@@ -56,7 +67,12 @@ pub fn shape_text_cached<'t>(
         style,
     };
     let shape = || shape_run(&text, font_family, size, style, fonts);
-    Ok(fonts.shaped().get_or_shape(key, shape)?.part(&text))
+    let run = fonts.shaped().get_or_shape(key, shape)?;
+    Ok(if text.part == (0..text.whole.len()) {
+        RunGlyphs::Whole(run)
+    } else {
+        RunGlyphs::Owned(run.part(&text))
+    })
 }
 
 /// Shape text with style options.
@@ -77,7 +93,11 @@ pub fn shape_text_with_style<'t>(
 ) -> Result<ShapedText, RenderError> {
     let text = text.into();
     let run = shape_run(&text, font_family, size.into(), style, fonts)?;
-    Ok(run.part(&text))
+    Ok(if text.part == (0..text.whole.len()) {
+        run.whole
+    } else {
+        run.part(&text)
+    })
 }
 
 /// Shape the whole run that `text` is a part of.

@@ -11,7 +11,9 @@ use std::sync::Arc;
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::clip::{clip_bitmap, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
-use crate::pipeline::shaping::{shape_text_cached, RunText, ShapeStyle, ShapedText, SungWidth};
+use crate::pipeline::shaping::{
+    shared_text, RunGlyphs, RunText, ShapeStyle, ShapedText, SungWidth,
+};
 use crate::pipeline::{DrawPass, TextData};
 use crate::utils::{to_64ths, RenderError};
 
@@ -164,9 +166,9 @@ impl super::SoftwareBackend {
 
     /// The run's glyphs, from the cache that the pipeline filled while it laid
     /// out the text.
-    fn shaped_run(&self, data: &TextData, run: &RunEffects) -> Result<ShapedText, RenderError> {
+    fn shaped_run(&self, data: &TextData, run: &RunEffects) -> Result<RunGlyphs, RenderError> {
         if let Some(shape) = &data.drawing {
-            return Ok(shape.shaped());
+            return Ok(RunGlyphs::Owned(shape.shaped()));
         }
         let style = ShapeStyle {
             weight: run.weight,
@@ -178,11 +180,8 @@ impl super::SoftwareBackend {
         };
         let text = RunText::new(&data.text, data.flow.as_deref());
         let (family, size) = (&data.font_family, data.font_size);
-        let mut shaped = shape_text_cached(text, family, size, style, &self.fonts)?;
-        if let Some(letter) = data.roomy_letter {
-            shaped.make_room_for_letter(letter, data.spacing);
-        }
-        Ok(shaped)
+        let shaped = shared_text(text, family, size, style, &self.fonts)?;
+        Ok(shaped.with_room(data.roomy_letter, data.spacing))
     }
 
     /// The glyphs of a piece of the run in the order of the text, or its
