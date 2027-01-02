@@ -30,9 +30,9 @@ use super::window::{Cut, Window};
 const MAX_BYTES: usize = 64 << 20;
 
 /// Everything a run's masks depend on.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub(super) struct RunKey {
-    glyphs: SmallVec<[ShapesKey; 1]>,
+    pub(super) glyphs: SmallVec<[ShapesKey; 1]>,
     /// The steps of the blur across and down.
     blur: (u32, u32),
     edge_blur: u32,
@@ -41,13 +41,23 @@ pub(super) struct RunKey {
 }
 
 impl RunKey {
-    pub(super) fn new(run: &RunEffects, placement: &Placement) -> Self {
-        Self {
-            glyphs: placement.shapes.iter().map(GlyphShapes::key).collect(),
-            blur: (blur::blur_step(run.blur.0), blur::blur_step(run.blur.1)),
-            edge_blur: run.edge_blur,
-            is_bordered: run.is_bordered(),
-            is_boxed: run.boxed,
+    /// Fill the key with the shapes of the current placement.
+    pub(super) fn set(&mut self, run: &RunEffects, placement: &Placement) {
+        self.glyphs.clear();
+        self.glyphs
+            .extend(placement.shapes.iter().map(GlyphShapes::key));
+        self.blur = (blur::blur_step(run.blur.0), blur::blur_step(run.blur.1));
+        self.edge_blur = run.edge_blur;
+        self.is_bordered = run.is_bordered();
+        self.is_boxed = run.boxed;
+    }
+
+    /// Only keep space for an ordinary run between lookups.
+    pub(super) fn clear(&mut self) {
+        if self.glyphs.capacity() > super::KEPT_GLYPHS {
+            self.glyphs = SmallVec::new();
+        } else {
+            self.glyphs.clear();
         }
     }
 

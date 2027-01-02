@@ -31,6 +31,7 @@ fn glyph(x: f32) -> RunGlyph {
     RunGlyph {
         glyph: outlined([0.0, -512.0, 640.0, 0.0], x),
         backdrop: None,
+        cluster: 0,
         starts_sweep: true,
     }
 }
@@ -57,7 +58,9 @@ fn placed(effects: &[TextEffect], view: &RunView, glyphs: &[RunGlyph]) -> Option
     let run = RunEffects::with(effects);
     let projection = RunProjection::new(view, 1.0, &run);
     let width = run.border.map(|(_, x, y)| (x, y));
-    Placement::new(glyphs, &projection, width, &mut GlyphMasks::default())
+    let mut placement = Placement::default();
+    placement.place(glyphs, &projection, width, &mut GlyphMasks::default())?;
+    Some(placement)
 }
 
 /// The placement of these `glyphs` from `(x, 30)` on.
