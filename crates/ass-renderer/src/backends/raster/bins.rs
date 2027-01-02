@@ -81,8 +81,9 @@ impl Bins {
     /// A line wholly inside a tile cannot change another tile's winding.
     /// The grid starts strictly left of every edge, so every row starts
     /// at winding zero. Each crossing at its top changes the next tile.
-    fn group(&mut self, lines: &[Segment], width: usize, base: usize) {
-        for &line in lines {
+    fn group(&mut self, lines: &[Segment], width: usize, base: usize, corner: [i32; 2]) {
+        for mut line in lines.iter().copied() {
+            line.translate(corner);
             let [x, y] = line.min;
             if x & 1023 != 0 && y & 1023 != 0 && (x ^ line.max[0]) | (y ^ line.max[1]) < 1024 {
                 let index = base + (y as usize >> 10) * width + (x as usize >> 10);
@@ -175,9 +176,9 @@ impl Bins {
         self.tiles
             .resize(if two { count * 2 } else { count }, Bin::default());
         self.parts.clear();
-        self.group(&lines[..second], width, 0);
+        self.group(&lines[..second], width, 0, area.corner);
         if two {
-            self.group(&lines[second..], width, count);
+            self.group(&lines[second..], width, count, area.corner);
         }
         let [left, top] = area.origin;
         for row in 0..height {

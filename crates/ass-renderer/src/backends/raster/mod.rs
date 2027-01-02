@@ -22,6 +22,8 @@ pub struct Rasterizer {
     width: usize,
     height: usize,
     lines: Vec<Segment>,
+    /// Extents before the first cut.
+    bounds: grid::Bounds,
     /// Where the lines of the second side of a border start, if it has one.
     second: Option<usize>,
     /// The lines of the area that is drawn.
@@ -56,13 +58,16 @@ impl Rasterizer {
         place: impl Fn(Place) -> Option<Place>,
     ) {
         self.lines.clear();
+        self.bounds = grid::Bounds::default();
         let mut starts = [None; 2];
         for side in sides {
             let start = self.lines.len();
+            let bounds = self.bounds;
             if self.add(side, &place).is_some() {
                 starts = [starts[1], Some(start)];
             } else {
                 self.lines.truncate(start);
+                self.bounds = bounds;
             }
         }
         self.second = starts[0].and(starts[1]);
@@ -117,6 +122,7 @@ impl Rasterizer {
 
     fn edge(&mut self, start: Point, end: Point) {
         if let Some(line) = Segment::new(start, end) {
+            self.bounds.include(&line);
             self.lines.push(line);
         }
     }
@@ -185,7 +191,7 @@ impl Rasterizer {
 
     /// The grid that libass draws the edges in, or `None` without any.
     pub(crate) fn grid(&self) -> Option<Grid> {
-        Grid::new(self.lines.iter())
+        self.bounds.grid()
     }
 
     /// The coverage of the pixels in `area`, in row order. The edges are used up.
@@ -208,7 +214,7 @@ impl Rasterizer {
             data: vec![0; width * height],
         };
         let lines = &mut self.lines;
-        let area = grid.prepare(lines, offset);
+        let area = grid.region(offset);
         let second = self.second.unwrap_or(lines.len());
         if closed && self.bins.draw(&mut output, lines, area, second) {
             return output.data;

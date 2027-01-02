@@ -378,3 +378,19 @@ fn cropped_half_planes_keep_their_distance() {
         }
     }
 }
+
+/// A failed placement can happen after some outlying edges were added.
+#[test]
+fn discarded_side_does_not_expand_the_grid() {
+    let kept = WholePath::rect(640, 640);
+    let discarded = WholePath::polygon(&[(-4096, 0), (8192, 0), (0, 99)]);
+    let mut raster = Rasterizer::default();
+    for sides in [[&kept, &discarded], [&discarded, &kept]] {
+        raster.set(sides.into_iter(), |(x, y)| (y != 99).then_some((x, y)));
+        assert_eq!(raster.grid().unwrap().area(), (-1, -1, 11, 11));
+    }
+    raster.set([&discarded].into_iter(), |(x, y)| {
+        (y != 99).then_some((x, y))
+    });
+    assert!(raster.grid().is_none());
+}
