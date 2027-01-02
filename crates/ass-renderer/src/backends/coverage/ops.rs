@@ -137,28 +137,25 @@ fn is_empty(pixels: &[u8]) -> bool {
     pixels[pixels.len() - 16..] == [0; 16]
 }
 
-/// Cut `tile` to `size`, unless something in it is outside of that.
-pub(super) fn trim(tile: &mut CoverageTile, size: (u32, u32)) {
-    let (width, height) = (size.0.min(tile.width), size.1.min(tile.height));
-    if (width, height) == (tile.width, tile.height) {
-        return;
+/// Cut a mask of the size `whole` to `size`, unless something in it is outside
+/// of that. Returns the size that it has then.
+pub(super) fn trim(pixels: &mut Vec<u8>, whole: (u32, u32), size: (u32, u32)) -> (u32, u32) {
+    let (width, height) = (size.0.min(whole.0), size.1.min(whole.1));
+    if (width, height) == whole {
+        return whole;
     }
-    let (row_size, columns) = (tile.width as usize, width as usize);
-    let (kept, below) = tile.data.split_at(row_size * height as usize);
+    let (row_size, columns) = (whole.0 as usize, width as usize);
+    let (kept, below) = pixels.split_at(row_size * height as usize);
     let rows = kept.chunks_exact(row_size.max(1));
     if !is_empty(below) || !rows.map(|row| &row[columns..]).all(is_empty) {
-        return;
+        return whole;
     }
-    let data = Arc::make_mut(&mut tile.data);
     for row in 1..height as usize {
         let start = row * row_size;
-        data.copy_within(start..start + columns, row * columns);
+        pixels.copy_within(start..start + columns, row * columns);
     }
-    data.truncate(columns * height as usize);
-    if data.capacity() - data.len() > (data.len() / 8).min(1024) {
-        data.shrink_to_fit();
-    }
-    (tile.width, tile.height) = (width, height);
+    pixels.truncate(columns * height as usize);
+    (width, height)
 }
 
 /// Whether libass's mask of these `tiles` together has a column to the right of

@@ -4,16 +4,17 @@
 use std::borrow::Borrow;
 use std::hash::{Hash, Hasher};
 
-use super::{GlyphSizeKey, ShapeStyle, TextFlow};
+use super::{ShapeStyle, TextFlow};
 
-/// Everything the glyphs of a text depend on besides the fonts.
+/// Everything the glyphs of a text depend on besides the fonts, before they get
+/// their size.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct ShapeKey<'a> {
     pub(super) text: &'a str,
     /// The place of the text in its event.
     pub(super) flow: Option<&'a TextFlow>,
     pub(super) family: &'a str,
-    pub(super) size: GlyphSizeKey,
+    pub(super) is_of_font: bool,
     pub(super) style: ShapeStyle,
 }
 
@@ -22,7 +23,7 @@ pub(super) struct KeptShapeKey {
     text: String,
     flow: Option<TextFlow>,
     family: String,
-    size: GlyphSizeKey,
+    is_of_font: bool,
     style: ShapeStyle,
 }
 
@@ -32,7 +33,7 @@ impl From<ShapeKey<'_>> for KeptShapeKey {
             text: key.text.to_owned(),
             flow: key.flow.cloned(),
             family: key.family.to_owned(),
-            size: key.size,
+            is_of_font: key.is_of_font,
             style: key.style,
         }
     }
@@ -56,7 +57,7 @@ impl AsShapeKey for KeptShapeKey {
             text: &self.text,
             flow: self.flow.as_ref(),
             family: &self.family,
-            size: self.size,
+            is_of_font: self.is_of_font,
             style: self.style,
         }
     }

@@ -1,4 +1,5 @@
-//! A face scaled to an ASS font size, and shaping one run with it.
+//! A face scaled to the size that libass shapes text at, and shaping one run
+//! with it.
 
 #[cfg(feature = "nostd")]
 use alloc::{format, string::String, sync::Arc, vec::Vec};
@@ -25,8 +26,9 @@ use super::script_language::run_language;
 use super::shaping_fonts::StyledFont;
 use super::text_flow::PieceFlow;
 use super::turned_glyphs::Turns;
+use super::unscaled_run::{UnscaledFace, UnscaledGlyph};
 use super::vertical::{turns, vertical_advance};
-use super::{FontMetrics, GlyphSize, ShapeStyle, ShapedGlyph, SyntheticStyle, TextLines};
+use super::{FontMetrics, ShapeStyle, ShapedGlyph, SyntheticStyle, TextLines};
 
 /// What the runs of a text are shaped with, whichever face they use.
 pub(super) struct RunFeatures<'a> {
@@ -50,7 +52,7 @@ pub(super) struct TextPiece {
 }
 
 /// A face parsed for shaping and scaled so its ascender-to-descender box is
-/// the ASS font size, as libass sizes every face of a font.
+/// the shaping size, as libass sizes every face of a font.
 pub(super) struct SizedFace<'a> {
     pub(super) id: FontId,
     face: &'a LoadedFace,
@@ -58,17 +60,12 @@ pub(super) struct SizedFace<'a> {
     hinters: Option<&'a Hinters>,
     /// Whether that moves the edges of its glyphs sideways, too.
     is_auto_hinted: bool,
+    /// Whether the font size is 0, so that glyphs are in font units.
+    pub(super) is_of_font: bool,
     /// The rules of the face.
     pub(super) font: Arc<StyledFont>,
     pub(super) advances: HintedAdvances,
-    /// The ASS font size.
-    pub(super) size: GlyphSize,
-    /// The height of the em in pixels.
-    pub(super) em_size: f32,
-    /// Ascender in pixels, above the baseline.
-    pub(super) ascent: f32,
-    /// Descender in pixels, negative below the baseline.
-    pub(super) descent: f32,
+    metrics: FontMetrics,
     /// What the face lacks of the style asked for.
     synthetic: SyntheticStyle,
     /// The lines along the text.
@@ -76,86 +73,80 @@ pub(super) struct SizedFace<'a> {
 }
 
 impl<'a> SizedFace<'a> {
-    /// Parse `face` of `fonts` and give it a `size`, to be drawn in `style`.
+    /// Parse `face` of `fonts`, to be drawn in `style`. At a font size of 0 the
+    /// size of its glyphs `is_of_font`.
     pub(super) fn new(
         fonts: &'a FontSet,
         face: &'a LoadedFace,
-        size: GlyphSize,
+        is_of_font: bool,
         style: ShapeStyle,
     ) -> Result<Self, RenderError> {
         let font = face.shaping_font(fonts)?;
         let metrics = FontMetrics::of(&font);
-        let advances = HintedAdvances::of(&font, &metrics, size);
-        let height = |units: f32| size.y(advances.height(units as i32));
         Ok(Self {
             id: face.id,
             face,
-            hinters: (!size.is_of_font()).then(|| fonts.hinters()),
+            hinters: (!is_of_font).then(|| fonts.hinters()),
             is_auto_hinted: is_hinted_by_code(&font) == Some(false),
-            advances,
-            size,
+            is_of_font,
+            advances: HintedAdvances::of(&font, &metrics, is_of_font),
+            metrics,
             synthetic: SyntheticStyle::missing(&font.rules.tables(), style.weight, style.italic),
             lines: style.lines,
             font,
-            em_size: (size.units().1 * advances.steps()) as f32 * metrics.units_per_em,
-            ascent: height(metrics.ascender),
-            descent: height(metrics.descender),
         })
     }
 
-    /// Append the glyphs of a `piece` of `text` as they were `shaped`, at `cursor`,
-    /// advancing it. Clusters index the whole text. Fonts count up and pixels down,
-    /// so vertical offsets and advances change sign. In an `@` font (`vertical`) the
-    /// glyphs of characters from U+02F1 up are turned.
-    pub(super) fn place(
-        &self,
-        text: &str,
-        piece: &TextPiece,
-        shaped: &Buffer,
+    /// What a run needs of the face once it is shaped.
+    pub(super) fn unscaled(&self) -> UnscaledFace {
+        let height = |units: f32| self.advances.height(units as i32);
+        UnscaledFace {
+            id: self.id,
+            synthetic: self.synthetic,
+            em: (self.advances.steps(), self.metrics.units_per_em),
+            ascent: height(self.metrics.ascender),
+            descent: height(self.metrics.descender),
+        }
+    }
+
+    /// The glyphs of a `piece` of `text` as they were `shaped` with this face,
+    /// which is the one of this `number`. Clusters index the whole text. In an `@`
+    /// font (`vertical`) the glyphs of characters from U+02F1 up are turned.
+    pub(super) fn glyphs<'t>(
+        &'t self,
+        number: usize,
+        text: &'t str,
+        piece: &'t TextPiece,
+        shaped: &'t Buffer,
         vertical: bool,
-        glyphs: &mut Vec<ShapedGlyph>,
-        cursor: &mut (f32, f32),
-    ) {
-        let size = self.size;
+    ) -> impl Iterator<Item = UnscaledGlyph> + 't {
         let text = &text[piece.range.clone()];
-        for (info, at) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+        let glyphs = shaped.glyph_infos().iter().zip(shaped.glyph_positions());
+        glyphs.map(move |(info, at)| {
             let start = info.cluster as usize;
             let letter = text.get(start..).and_then(|rest| rest.chars().next());
             let turned = vertical && letter.is_some_and(turns);
             let id = GlyphId::new(info.glyph_id);
-            let (x_offset, y_offset) = (size.x(at.x_offset.into()), -size.y(at.y_offset.into()));
-            let (x_advance, y_advance) =
-                (size.x(at.x_advance.into()), -size.y(at.y_advance.into()));
-            glyphs.push(ShapedGlyph {
+            UnscaledGlyph {
                 glyph_id: id.to_u32(),
-                x_position: cursor.0 + x_offset,
-                y_position: cursor.1 + y_offset,
-                x_offset,
-                y_offset,
-                x_advance,
-                room: 0.0,
-                y_advance,
                 cluster: u32::try_from(piece.range.start + start).unwrap_or(u32::MAX),
-                font_id: self.id,
-                font_size: self.em_size,
-                size,
-                ascent: self.ascent,
-                descent: self.descent,
+                face: number,
+                offset: (at.x_offset, at.y_offset),
+                advance: (at.x_advance, at.y_advance),
                 turned,
-                synthetic: self.synthetic,
                 ink: glyph_ink(self, id, turned, self.synthetic),
-            });
-            cursor.0 += x_advance;
-            cursor.1 += y_advance;
-        }
+            }
+        })
     }
 
     /// The glyph `id` in place of `glyph`, with its own advance and ink.
     pub(super) fn measured(&self, id: GlyphId, glyph: &ShapedGlyph) -> ShapedGlyph {
+        let size = glyph.size;
+        let ink = glyph_ink(self, id, glyph.turned, glyph.synthetic);
         ShapedGlyph {
             glyph_id: id.to_u32(),
-            x_advance: self.size.x(self.advance(id, glyph.turned)),
-            ink: glyph_ink(self, id, glyph.turned, glyph.synthetic),
+            x_advance: size.x(self.advance(id, glyph.turned)),
+            ink: ink.map(|(left, right)| (size.x(left), size.x(right))),
             ..glyph.clone()
         }
     }
@@ -244,6 +235,7 @@ mod tests {
     use super::super::test_font::{fvar, with_tables};
     #[cfg(feature = "hinting")]
     use super::super::test_variations::{gvar, Move};
+    use super::super::unscaled_run::UnscaledRun;
     use super::super::{GlyphSize, ShapeStyle, ShapedGlyph};
     use super::{RunFeatures, SizedFace, TextPiece};
     use crate::pipeline::font_set::FontSet;
@@ -266,9 +258,8 @@ mod tests {
         let id = db.faces().next().expect("face").id;
         let fonts = FontSet::new(db);
         let loaded = LoadedFace::load(&fonts, id).expect("load");
-        let face =
-            SizedFace::new(&fonts, &loaded, size.into(), ShapeStyle::default()).expect("size");
-        let (mut glyphs, mut cursor) = (Vec::new(), (5.0, 0.0));
+        let (size, style) = (size.into(), ShapeStyle::default());
+        let face = SizedFace::new(&fonts, &loaded, size.is_of_font(), style).expect("size");
         let with = RunFeatures {
             features: Vec::new(),
             turns: None,
@@ -282,9 +273,16 @@ mod tests {
         };
         let text = format!("1234567{text}");
         let shaped = face.shape(&text, &piece, &with).expect("shape");
-        face.place(&text, &piece, &shaped, false, &mut glyphs, &mut cursor);
-        assert!((cursor.0 - glyphs.iter().map(|g| g.x_advance).sum::<f32>() - 5.0).abs() < 1e-4);
-        glyphs
+        let run = UnscaledRun {
+            glyphs: face.glyphs(0, &text, &piece, &shaped, false).collect(),
+            faces: vec![face.unscaled()],
+            parts: Vec::new(),
+            is_mixed: false,
+        };
+        let text = run.at(size).whole;
+        let advances = text.glyphs.iter().map(|glyph| glyph.x_advance);
+        assert!((text.width - advances.sum::<f32>()).abs() < 1e-4);
+        text.glyphs
     }
 
     /// Glyph ids, clusters, pen positions and advances of `text` shaped with
@@ -303,9 +301,9 @@ mod tests {
         assert_eq!(
             legacy("麗Aש", Direction::LeftToRight),
             [
-                (2, 7, 5.0, 77.0),
-                (3, 10, 82.0, 102.0),
-                (0, 11, 184.0, 26.0)
+                (2, 7, 0.0, 77.0),
+                (3, 10, 77.0, 102.0),
+                (0, 11, 179.0, 26.0)
             ]
         );
     }
@@ -326,7 +324,7 @@ mod tests {
     #[test]
     fn right_to_left_legacy_runs_are_reversed() {
         let glyphs = legacy("麗A", Direction::RightToLeft);
-        assert_eq!(glyphs, [(3, 10, 5.0, 102.0), (2, 7, 107.0, 77.0)]);
+        assert_eq!(glyphs, [(3, 10, 0.0, 102.0), (2, 7, 102.0, 77.0)]);
     }
 
     #[test]
@@ -397,8 +395,7 @@ mod tests {
         let style = db.faces().find(|face| face.index > 0).expect("style").id;
         let fonts = FontSet::new(db);
         let loaded = LoadedFace::load(&fonts, style).expect("load");
-        let size = GlyphSize::from(256.0);
-        let face = SizedFace::new(&fonts, &loaded, size, ShapeStyle::default()).expect("size");
+        let face = SizedFace::new(&fonts, &loaded, false, ShapeStyle::default()).expect("size");
         assert_eq!(face.advance(GlyphId::new(1), false), 54 * 64);
     }
 
@@ -416,8 +413,7 @@ mod tests {
         let id = db.faces().next().expect("face").id;
         let fonts = FontSet::new(db);
         let loaded = LoadedFace::load(&fonts, id).expect("load");
-        let size = GlyphSize::from(256.0);
-        let face = SizedFace::new(&fonts, &loaded, size, ShapeStyle::default()).expect("size");
+        let face = SizedFace::new(&fonts, &loaded, false, ShapeStyle::default()).expect("size");
         let heights = [1, 8, 9].map(|glyph| face.advance(GlyphId::new(glyph), true));
         assert_eq!(heights, [257 * 64, 257 * 64, 256 * 64]);
     }

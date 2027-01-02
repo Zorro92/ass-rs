@@ -136,6 +136,11 @@ impl WholePath {
         (!self.is_empty()).then_some([left, top, right, bottom])
     }
 
+    /// How many [`parts`](Self::parts) the outline has.
+    pub(crate) fn part_count(&self) -> usize {
+        self.verbs.len()
+    }
+
     pub(crate) fn parts(&self) -> impl Iterator<Item = Part> + '_ {
         let mut points = self.points.iter().copied();
         self.verbs.iter().map_while(move |verb| {
@@ -232,7 +237,7 @@ mod tests {
         let parts: Vec<Part> = leaf().parts().collect();
         assert_eq!(parts[0], Part::MoveTo((3, -5)));
         assert_eq!(parts[3], Part::CubicTo((10, 25), (5, 22), (0, 16)));
-        assert_eq!(parts.len(), 5);
+        assert_eq!((parts.len(), leaf().part_count()), (5, 5));
     }
 
     #[test]

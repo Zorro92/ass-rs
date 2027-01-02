@@ -35,7 +35,7 @@ type Sides = [Option<WholePath>; 2];
 /// The masks and the borders made last.
 pub(super) struct GlyphMasks {
     masks: LimitedCache<MaskKey, Option<Positioned>>,
-    borders: LimitedCache<BorderKey, Sides>,
+    borders: LimitedCache<BorderKey, Arc<Sides>>,
     /// Where masks are drawn.
     pub(super) raster: Rasterizer,
 }
@@ -53,7 +53,7 @@ impl Default for GlyphMasks {
 impl GlyphMasks {
     /// The bytes that the masks and the borders take.
     pub(super) fn kept_bytes(&self) -> usize {
-        self.masks.kept_bytes() + self.borders.kept_bytes() + self.raster.kept_bytes()
+        self.masks.kept_bytes() + self.borders.kept_bytes()
     }
 
     /// Drop masks and borders if they take more than their limits, as is due
@@ -68,7 +68,6 @@ impl GlyphMasks {
     pub(super) fn drop_oldest(&mut self, share: f64) {
         self.masks.drop_oldest(share);
         self.borders.drop_oldest(share);
-        self.raster = Rasterizer::default();
     }
 }
 
@@ -87,7 +86,7 @@ impl Outlines {
         kept: &mut GlyphMasks,
     ) -> Self {
         let key = (outline.id(), steps);
-        let sides = kept.borders.get(&key).unwrap_or_else(|| {
+        let sides = kept.borders.get(&key).cloned().unwrap_or_else(|| {
             let sides = Arc::new(border_outlines(outline.whole(), steps.0, steps.1));
             let points = sides.iter().flatten().map(WholePath::size);
             let size = size_of_val(&key) + size_of_val(&*sides) + points.sum::<usize>();
@@ -170,18 +169,15 @@ impl GlyphShape {
     /// The mask of the shape, from the `kept` ones or rasterized now.
     pub(super) fn mask(&self, kept: &mut GlyphMasks) -> Option<Positioned> {
         let key = self.key();
-        let mask = kept.masks.get(&key).unwrap_or_else(|| {
+        let mask = kept.masks.get(&key).cloned().unwrap_or_else(|| {
             self.load(&mut kept.raster);
-            let mask = Arc::new(CoverageTile::draw(&mut kept.raster, None));
-            let pixels = mask
-                .as_ref()
-                .as_ref()
-                .map_or(0, |(tile, ..)| tile.data.capacity());
-            let size = size_of_val(&key) + size_of_val(&*mask) + pixels;
-            kept.masks.store(key, Arc::clone(&mask), size);
+            let mask = CoverageTile::draw(&mut kept.raster, None);
+            let pixels = mask.as_ref().map_or(0, |(tile, ..)| tile.data.capacity());
+            let size = size_of_val(&key) + size_of_val(&mask) + pixels;
+            kept.masks.store(key, mask.clone(), size);
             mask
         });
-        let (tile, x, y) = mask.as_ref().clone()?;
+        let (tile, x, y) = mask?;
         Some((tile, x + self.pixel.0, y + self.pixel.1))
     }
 

@@ -39,7 +39,7 @@ impl<'a> FontQueries<'a> {
 
     /// Whether `glyph` is turned, which `now` says if it wasn't asked for before.
     fn is_turned(&self, glyph: GlyphId, now: bool) -> bool {
-        let glyph = (self.face.id, self.face.size.is_of_font(), glyph);
+        let glyph = (self.face.id, self.face.is_of_font, glyph);
         self.turns.is_some_and(|turns| turns.settle(glyph, now))
     }
 }

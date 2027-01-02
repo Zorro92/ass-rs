@@ -20,7 +20,7 @@ impl ShapedGlyph {
         fonts: &FontSet,
     ) -> Result<Self, RenderError> {
         let loaded = LoadedFace::load(fonts, self.font_id)?;
-        let face = SizedFace::new(fonts, &loaded, self.size, style)?;
+        let face = SizedFace::new(fonts, &loaded, self.size.is_of_font(), style)?;
         let own = Charmap::of(&face.font.rules.tables()).glyph(ch);
         let id = own.filter(|_| !is_ignorable(ch)).unwrap_or_default();
         Ok(face.measured(id, self))

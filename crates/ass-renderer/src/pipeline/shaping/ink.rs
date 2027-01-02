@@ -6,15 +6,15 @@ use super::sized_face::SizedFace;
 use super::source::Source;
 use super::{ShapedGlyph, SyntheticStyle};
 
-/// Left and right edge of the outline of `glyph` in pixels from its own
-/// position, or `None` when it has no ink. It has the style that `synthetic`
-/// makes and the lines along the text.
+/// Left and right edge of the outline of `glyph` from its own position, in 64ths
+/// of a pixel at the shaping size, or `None` when it has no ink. It has the style
+/// that `synthetic` makes and the lines along the text.
 pub(super) fn glyph_ink(
     face: &SizedFace<'_>,
     glyph: GlyphId,
     turned: bool,
     synthetic: SyntheticStyle,
-) -> Option<(f32, f32)> {
+) -> Option<(i64, i64)> {
     let source = Source {
         font: &face.font,
         advances: face.advances,
@@ -22,7 +22,7 @@ pub(super) fn glyph_ink(
         lines: face.lines,
     };
     let bounds = source.outline(glyph, turned)?.bounds();
-    let column = |units: f32| face.size.x(units.round() as i64);
+    let column = |units: f32| units.round() as i64;
     Some((column(bounds.left()), column(bounds.right())))
 }
 

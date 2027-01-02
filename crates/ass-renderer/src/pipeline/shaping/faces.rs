@@ -65,7 +65,7 @@ impl LoadedFace {
 
 /// The installed font files that text was drawn with last, so that a file is
 /// not read again for every text.
-pub(crate) struct FontFiles(Mutex<LimitedCache<PathBuf, Vec<u8>>>);
+pub(crate) struct FontFiles(Mutex<LimitedCache<PathBuf, Arc<Vec<u8>>>>);
 
 impl Default for FontFiles {
     fn default() -> Self {
@@ -90,7 +90,7 @@ impl FontFiles {
     fn read(&self, path: PathBuf) -> Result<Arc<Vec<u8>>, RenderError> {
         let mut files = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(data) = files.get(&path) {
-            return Ok(data);
+            return Ok(Arc::clone(data));
         }
         let data = std::fs::read(&path)
             .map_err(|e| RenderError::FontError(format!("Failed to read font file: {e}")))?;

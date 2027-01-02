@@ -15,12 +15,12 @@ use super::charmap::Charmap;
 use super::face_runs::{face_runs, FaceRun};
 use super::faces::LoadedFace;
 use super::font_select::{find_font, find_font_for_char};
-use super::ink::ink_extents;
 use super::script_runs::{script_runs, script_runs_from, ScriptRun};
 use super::shape_key::ShapeKey;
-use super::shaped_run::{FaceHeight, RunGlyphs, ShapedRun};
+use super::shaped_run::RunGlyphs;
 use super::sized_face::{RunFeatures, SizedFace, TextPiece};
 use super::text_flow::PieceFlow;
+use super::unscaled_run::UnscaledRun;
 use super::vertical::{cut_turns, is_vertical_family, turns};
 use super::{GlyphSize, RunText, ShapeStyle, ShapedText, TextFlow};
 
@@ -63,11 +63,11 @@ pub(crate) fn shared_text<'t>(
         text: text.whole,
         flow: text.flow,
         family: font_family,
-        size: size.key(),
+        is_of_font: size.is_of_font(),
         style,
     };
-    let shape = || shape_run(&text, font_family, size, style, fonts);
-    let run = fonts.shaped().get_or_shape(key, shape)?;
+    let shape = || shape_run(&text, font_family, size.is_of_font(), style, fonts);
+    let run = fonts.shaped().get_or_shape(key, size, shape)?;
     Ok(if text.part == (0..text.whole.len()) {
         RunGlyphs::Whole(run)
     } else {
@@ -92,7 +92,8 @@ pub fn shape_text_with_style<'t>(
     fonts: &FontSet,
 ) -> Result<ShapedText, RenderError> {
     let text = text.into();
-    let run = shape_run(&text, font_family, size.into(), style, fonts)?;
+    let size = size.into();
+    let run = shape_run(&text, font_family, size.is_of_font(), style, fonts)?.at(size);
     Ok(if text.part == (0..text.whole.len()) {
         run.whole
     } else {
@@ -100,14 +101,15 @@ pub fn shape_text_with_style<'t>(
     })
 }
 
-/// Shape the whole run that `text` is a part of.
+/// Shape the whole run that `text` is a part of. At a font size of 0 the size of
+/// its glyphs `is_of_font`.
 pub(super) fn shape_run(
     text: &RunText<'_>,
     font_family: &str,
-    size: GlyphSize,
+    is_of_font: bool,
     style: ShapeStyle,
     fonts: &FontSet,
-) -> Result<ShapedRun, RenderError> {
+) -> Result<UnscaledRun, RenderError> {
     let RunText {
         whole: text, flow, ..
     } = *text;
@@ -153,7 +155,7 @@ pub(super) fn shape_run(
     }
     let faces = loaded
         .iter()
-        .map(|face| SizedFace::new(fonts, face, size, style))
+        .map(|face| SizedFace::new(fonts, face, is_of_font, style))
         .collect::<Result<Vec<_>, _>>()?;
 
     let with = RunFeatures {
@@ -162,9 +164,7 @@ pub(super) fn shape_run(
         language: style.language,
         piece,
     };
-    let face_of = |id| faces.iter().find(|face| face.id == id).unwrap_or(&faces[0]);
-    let mut glyphs = Vec::new();
-    let mut cursor = (0.0, 0.0);
+    let number_of = |id| faces.iter().position(|face| face.id == id).unwrap_or(0);
     let directions = match piece {
         Some(piece) => vec![(0..text.len(), piece.direction())],
         None => directional_runs(text, is_apart),
@@ -175,46 +175,17 @@ pub(super) fn shape_run(
             .iter()
             .any(|(_, direction)| *direction == Direction::RightToLeft);
     let pieces = displayed_pieces(directions, &scripts, &runs);
-    for (face, piece, shaped) in &shape_as_read(text, pieces, &with, face_of)? {
-        face.place(text, piece, shaped, vertical, &mut glyphs, &mut cursor);
+    let shape = |piece: &TextPiece, face| faces[number_of(face)].shape(text, piece, &with);
+    let mut glyphs = Vec::new();
+    for (piece, face, shaped) in &shape_as_read(pieces, shape)? {
+        let number = number_of(*face);
+        glyphs.extend(faces[number].glyphs(number, text, piece, shaped, vertical));
     }
-    let width = cursor.0;
-
-    // `height` is the ascent+descent box (Windows metrics) of the faces used,
-    // matching libass, which takes each line's ascent and descent from the
-    // faces of its glyphs; the line-to-line advance is computed in the pipeline.
-    let heights: Vec<FaceHeight> = runs
-        .into_iter()
-        .map(|run| {
-            let face = face_of(run.face);
-            FaceHeight {
-                range: run.range,
-                ascent: face.ascent,
-                descent: face.descent,
-            }
-        })
-        .collect();
-    let (ascent, descent) = heights
-        .iter()
-        .map(|face| (face.ascent, face.descent))
-        .reduce(|a, b| (a.0.max(b.0), a.1.min(b.1)))
-        .unwrap_or((faces[0].ascent, faces[0].descent));
-    let (ink_min, ink_max) = ink_extents(&glyphs).unwrap_or((0.0, width));
-
-    let whole = ShapedText {
-        width,
-        height: ascent - descent,
-        baseline: ascent,
-        font_size: faces[0].em_size,
+    let parts = runs.into_iter().map(|run| (run.range, number_of(run.face)));
+    Ok(UnscaledRun {
         glyphs,
-        ascent,
-        descent,
-        ink_min,
-        ink_max,
-    };
-    Ok(ShapedRun {
-        whole,
-        heights,
+        parts: parts.collect(),
+        faces: faces.iter().map(SizedFace::unscaled).collect(),
         is_mixed,
     })
 }
@@ -249,20 +220,17 @@ fn displayed_pieces(
     displayed
 }
 
-/// The faces and the glyphs of the `displayed` pieces of `text`. They are shaped in
-/// the order in which they are read, as in libass.
-fn shape_as_read<'f, 'd: 'f>(
-    text: &str,
+/// The `displayed` pieces of a text with their glyphs, which `shape` makes. They
+/// are shaped in the order in which they are read, as in libass.
+fn shape_as_read(
     displayed: Vec<(TextPiece, FontId)>,
-    with: &RunFeatures<'_>,
-    face_of: impl Fn(FontId) -> &'f SizedFace<'d>,
-) -> Result<Vec<(&'f SizedFace<'d>, TextPiece, Buffer)>, RenderError> {
+    shape: impl Fn(&TextPiece, FontId) -> Result<Buffer, RenderError>,
+) -> Result<Vec<(TextPiece, FontId, Buffer)>, RenderError> {
     let mut pieces: Vec<_> = displayed.into_iter().enumerate().collect();
     pieces.sort_unstable_by_key(|(_, (piece, _))| piece.range.start);
-    let shape = |(place, (piece, id))| {
-        let face = face_of(id);
-        let shaped = face.shape(text, &piece, with)?;
-        Ok((place, (face, piece, shaped)))
+    let shape = |(place, (piece, face))| {
+        let shaped = shape(&piece, face)?;
+        Ok((place, (piece, face, shaped)))
     };
     let shaped = pieces.into_iter().map(shape);
     let mut shaped = shaped.collect::<Result<Vec<_>, RenderError>>()?;

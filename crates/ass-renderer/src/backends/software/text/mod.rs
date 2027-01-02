@@ -10,6 +10,7 @@ use std::sync::Arc;
 use crate::backends::cascade_blur::BlurMemory;
 use crate::backends::coverage::clip::{for_each_piece, split_bitmap, ClipRect};
 use crate::backends::coverage::{ops::Positioned, RenderBitmap};
+use crate::backends::raster::Rasterizer;
 use crate::pipeline::shaping::{
     shared_text, RunGlyphs, RunText, ShapeStyle, ShapedText, SungWidth,
 };
@@ -44,6 +45,10 @@ use window::Window;
 /// this.
 const KEPT_GLYPHS: usize = 128;
 
+/// The memory that masks are made in is given back if it takes more than this
+/// part of all memory.
+const LARGE_PART: usize = 8;
+
 /// The masks kept between frames, and the memory to blur them in.
 #[derive(Default)]
 pub(super) struct TextMasks {
@@ -58,11 +63,18 @@ pub(super) struct TextMasks {
 }
 
 impl TextMasks {
-    /// The bytes that the masks take.
+    /// The bytes that the masks take, with the memory that they are made in.
     pub(super) fn kept_bytes(&self) -> usize {
-        let masks = self.glyphs.kept_bytes() + self.runs.kept_bytes() + self.clips.kept_bytes();
-        masks
-            + self.blurs.kept_bytes()
+        self.mask_bytes() + self.list_bytes() + self.blurs.kept_bytes()
+    }
+
+    fn mask_bytes(&self) -> usize {
+        self.glyphs.kept_bytes() + self.runs.kept_bytes() + self.clips.kept_bytes()
+    }
+
+    /// The bytes that the outlines on the screen and the lists of a run take.
+    fn list_bytes(&self) -> usize {
+        self.glyphs.raster.kept_bytes()
             + self.placed.capacity() * size_of::<RunGlyph>()
             + self.placement.kept_bytes()
             + self.key.kept_bytes()
@@ -75,16 +87,26 @@ impl TextMasks {
         self.clips.trim();
     }
 
-    /// Drop the masks used longest ago, so that this `share` of their memory is
-    /// left.
+    /// Drop the masks used longest ago, so that this `share` of all memory is
+    /// left. What masks are made in goes only where it takes a large part of that,
+    /// because the next frame needs it again.
     pub(super) fn drop_oldest(&mut self, share: f64) {
+        let left = (self.kept_bytes() as f64 * share) as usize;
+        if self.list_bytes() > left / LARGE_PART {
+            self.glyphs.raster = Rasterizer::default();
+            self.placed = Vec::new();
+            self.placement = Placement::default();
+            self.key = RunKey::default();
+        }
+        if self.blurs.kept_bytes() > left / LARGE_PART {
+            self.blurs.drop_unused();
+        }
+        let others = self.list_bytes() + self.blurs.kept_bytes();
+        let left = left.saturating_sub(others) as f64;
+        let share = left / self.mask_bytes().max(1) as f64;
         self.glyphs.drop_oldest(share);
         self.runs.drop_oldest(share);
         self.clips.drop_oldest(share);
-        self.blurs.drop_unused();
-        self.placed = Vec::new();
-        self.placement = Placement::default();
-        self.key = RunKey::default();
     }
 }
 

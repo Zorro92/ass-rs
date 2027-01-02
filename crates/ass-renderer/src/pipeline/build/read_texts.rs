@@ -138,7 +138,7 @@ impl ReadTexts {
             segments: segments.to_vec(),
         };
         let size = size(text, segments);
-        self.0.store(text.to_owned(), Arc::new(read), size);
+        self.0.store(text.to_owned(), read, size);
     }
 }
 

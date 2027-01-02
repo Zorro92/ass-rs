@@ -23,7 +23,7 @@ const MAX_BYTES: usize = 64 << 20;
 type MaskKey = (u64, StepMap, (i32, i32), (u32, u32));
 
 /// The masks that clipped last.
-pub(super) struct ClipMasks(LimitedCache<MaskKey, ShapeMask>);
+pub(super) struct ClipMasks(LimitedCache<MaskKey, Arc<ShapeMask>>);
 
 impl Default for ClipMasks {
     fn default() -> Self {
@@ -69,7 +69,7 @@ pub(super) fn clip_mask(
     let (steps, place) = (map.steps()?, map.place((0.0, 0.0))?);
     let key = (outline.id(), steps, place, frame);
     if let Some(mask) = kept.0.get(&key) {
-        return Some(mask);
+        return Some(Arc::clone(mask));
     }
     let size = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
     let shape = GlyphShape::new(outlines, extent, steps, place);

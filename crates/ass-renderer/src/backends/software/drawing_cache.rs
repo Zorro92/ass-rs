@@ -7,8 +7,6 @@
 //! composite, and a miss blurs one channel instead of four. Bordered drawings
 //! are drawn in [`super::vector`].
 
-use std::sync::Arc;
-
 use tiny_skia::{Path, PathSegment, Point, Transform};
 
 use crate::backends::blur::blur_tile;
@@ -91,16 +89,16 @@ impl DrawingMasks {
     }
 
     /// The mask of `local` blurred by `blur`, rasterized now on a miss.
-    fn mask(&mut self, local: &Path, blur: f32) -> Option<Arc<Positioned>> {
+    fn mask(&mut self, local: &Path, blur: f32) -> Option<Positioned> {
         let key = DrawingKey::new(local, blur);
         if let Some(mask) = self.0.get(&key) {
-            return Some(mask);
+            return Some(mask.clone());
         }
         let tile = CoverageTile::rasterize(local)?;
         let radius = (blur.into(), blur.into());
-        let mask = Arc::new(blur_tile(tile, radius, 0, &mut BlurMemory::default()));
+        let mask = blur_tile(tile, radius, 0, &mut BlurMemory::default());
         let size = key.size() + mask.0.data.len();
-        self.0.store(key, Arc::clone(&mask), size);
+        self.0.store(key, mask.clone(), size);
         Some(mask)
     }
 }
@@ -115,12 +113,11 @@ pub(super) fn cached_drawing(
     let bounds = path.bounds();
     let origin = (bounds.left().floor() as i32, bounds.top().floor() as i32);
     let shift = Transform::from_translate(-origin.0 as f32, -origin.1 as f32);
-    let mask = kept.mask(&path.clone().transform(shift)?, data.blur)?;
-    let (tile, x, y) = &*mask;
+    let (tile, x, y) = kept.mask(&path.clone().transform(shift)?, data.blur)?;
     Some(RenderBitmap::Coverage {
         width: tile.width,
         height: tile.height,
-        coverage: Arc::clone(&tile.data),
+        coverage: tile.data,
         x: origin.0 + x,
         y: origin.1 + y,
         color: data.color,

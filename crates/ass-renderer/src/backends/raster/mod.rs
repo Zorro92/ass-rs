@@ -32,10 +32,15 @@ pub struct Rasterizer {
     waiting: Vec<u32>,
     /// The lines sorted by tile, for shapes with many short ones.
     bins: bins::Bins,
+    /// Where small shapes are drawn.
+    pixels: Vec<u8>,
 }
 
 /// About as many lines as a part of a path is drawn with.
 const LINES_OF_PART: usize = 4;
+
+/// Shapes of more pixels than this are not drawn in the memory of the last one.
+const SMALL_SHAPE: usize = 1 << 16;
 
 impl Rasterizer {
     /// Create a rasterizer for a `width × height` coverage bitmap.
@@ -79,12 +84,38 @@ impl Rasterizer {
         self.lines.capacity() * size_of::<Segment>()
             + lists * size_of::<u32>()
             + self.bins.kept_bytes()
+            + self.pixels.capacity()
+    }
+
+    /// Make a mask of `pixels` that were drawn here. Those of a small shape are
+    /// copied, which leaves their memory for the next one.
+    pub(crate) fn mask(&mut self, mut pixels: Vec<u8>) -> Vec<u8> {
+        if pixels.capacity() <= SMALL_SHAPE {
+            let mask = pixels.as_slice().to_vec();
+            self.pixels = pixels;
+            return mask;
+        }
+        if pixels.capacity() - pixels.len() > (pixels.len() / 8).min(1024) {
+            pixels.shrink_to_fit();
+        }
+        pixels
+    }
+
+    /// Memory for `count` pixels without any coverage.
+    fn empty_pixels(&mut self, count: usize) -> Vec<u8> {
+        if count > SMALL_SHAPE {
+            return vec![0; count];
+        }
+        let mut pixels = core::mem::take(&mut self.pixels);
+        pixels.clear();
+        pixels.resize(count, 0);
+        pixels
     }
 
     /// Add the edges of `path`, or some of them and return `None` if one of its
     /// points is nowhere.
     fn add(&mut self, path: &WholePath, place: impl Fn(Place) -> Option<Place>) -> Option<()> {
-        self.lines.reserve(path.parts().count() * LINES_OF_PART);
+        self.lines.reserve(path.part_count() * LINES_OF_PART);
         let at = |point: Place| place(point).map(|(x, y)| (i64::from(x), i64::from(y)));
         let mut start = (0, 0);
         let mut pen = start;
@@ -211,7 +242,7 @@ impl Rasterizer {
         let mut output = Output {
             width,
             height,
-            data: vec![0; width * height],
+            data: self.empty_pixels(width * height),
         };
         let lines = &mut self.lines;
         let area = grid.region(offset);

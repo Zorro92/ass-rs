@@ -117,14 +117,14 @@ impl RenderCache {
     ) -> Option<DrawingOutline> {
         if let Some(outline) = self.drawing_cache.get(commands) {
             self.stats.drawing_hits += 1;
-            return outline.as_ref().clone();
+            return outline.clone();
         }
         self.stats.drawing_misses += 1;
         let outline = parse(commands);
         let points = outline.as_ref().map_or(0, DrawingOutline::size);
         let size = size_of::<String>() + commands.len() + points;
-        let kept = Arc::new(outline.clone());
-        self.drawing_cache.store(commands.to_owned(), kept, size);
+        self.drawing_cache
+            .store(commands.to_owned(), outline.clone(), size);
         self.drawing_cache.trim();
         outline
     }

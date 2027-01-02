@@ -14,7 +14,7 @@ use read_fonts::TableProvider;
 
 use super::glyph_size::SHAPING_SIZE;
 use super::shaping_fonts::StyledFont;
-use super::{FontMetrics, GlyphSize};
+use super::FontMetrics;
 
 /// The longest `prep` table that does no hinting: it only sets how the
 /// glyphs are smoothed.
@@ -39,10 +39,10 @@ pub(super) struct HintedAdvances {
 }
 
 impl HintedAdvances {
-    /// The factors for `font`, whose metrics are `metrics`, when its glyphs are
-    /// drawn at `size`.
-    pub(super) fn of(font: &StyledFont, metrics: &FontMetrics, size: GlyphSize) -> Self {
-        if size.is_of_font() {
+    /// The factors for `font`, whose metrics are `metrics`, unless its glyphs are
+    /// drawn at the size of the font itself.
+    pub(super) fn of(font: &StyledFont, metrics: &FontMetrics, is_of_font: bool) -> Self {
+        if is_of_font {
             return Self::in_font_units();
         }
         let units_per_em = i64::from(font.rules.units_per_em());

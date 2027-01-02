@@ -69,6 +69,13 @@ impl RunGlyphs {
 }
 
 impl ShapedRun {
+    /// The memory that the run takes, in bytes.
+    pub(super) fn bytes(&self) -> usize {
+        size_of::<Self>()
+            + size_of_val(self.whole.glyphs.as_slice())
+            + size_of_val(self.heights.as_slice())
+    }
+
     /// The glyphs of the part of the run that `text` asks for, in the order they
     /// have on a line of their own.
     pub(super) fn part(&self, text: &RunText<'_>) -> ShapedText {
