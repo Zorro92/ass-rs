@@ -19,6 +19,7 @@ use core::ops::Range;
 use super::fill::{self, Tile};
 use super::segment::Segment;
 use super::tree::Region;
+use crate::backends::lanes::{self, Lanes, Work};
 
 /// The coverage bitmap that is drawn.
 pub(super) struct Output {
@@ -45,7 +46,16 @@ impl Output {
         let skip = (-x).max(0) as usize;
         let n = (16 - skip).min(self.width - left);
         let top = y.max(0) as usize;
-        let rows = self.data[top * self.width..].chunks_exact_mut(self.width);
+        let width = self.width;
+        if n == 16 && y >= 0 && top + 16 <= self.height && width <= usize::MAX / 16 {
+            let start = top * width + left;
+            let data = &mut self.data[start..start + 15 * width + 16];
+            for (i, row) in tile.iter().enumerate() {
+                data[i * width..i * width + 16].copy_from_slice(row);
+            }
+            return;
+        }
+        let rows = self.data[top * self.width..].chunks_mut(self.width);
         for (dst, src) in rows.zip(tile.iter().skip((-y).max(0) as usize)) {
             let dst = &mut dst[left..left + n];
             if let Ok(dst) = <&mut [u8; 16]>::try_from(&mut *dst) {
@@ -60,27 +70,68 @@ impl Output {
     /// filled at once.
     #[inline(never)]
     pub(super) fn half_plane(&mut self, area: Region, line: &Segment, scale: i32) {
+        lanes::run(HalfPlane {
+            output: self,
+            area,
+            line,
+            scale,
+        });
+    }
+}
+
+/// The visible tiles cut by one line share the same slope.
+struct HalfPlane<'a> {
+    /// The bitmap to fill.
+    output: &'a mut Output,
+    /// The rectangle to draw.
+    area: Region,
+    /// The line relative to its corner.
+    line: &'a Segment,
+    /// Signed scale selecting the covered side.
+    scale: i32,
+}
+
+impl Work for HalfPlane<'_> {
+    type Output = ();
+
+    #[inline(always)]
+    fn run<L: Lanes>(self, lanes: L) {
+        let Self {
+            output,
+            area,
+            line,
+            scale,
+        } = self;
+        let plane = fill::Plane::new(lanes, line.ab, 0, scale);
         let [x, y] = area.origin;
         let [w, h] = area.size;
         let [a, b] = line.ab.map(i64::from);
         let radius = (a.abs() + b.abs()) << 9;
         let center = (a + b) << 9;
         let visible = |start: i32, size: i32, limit: usize| {
-            ((-start).max(0) & !15..size.min((limit as i32).saturating_sub(start))).step_by(16)
+            (-start).max(0) & !15..size.min((limit as i32).saturating_sub(start))
         };
-        for dy in visible(y, h, self.height) {
+        let columns = visible(x, w, output.width);
+        let first = i64::from(columns.start);
+        let origin = line.c - ((a * first) << 6);
+        for dy in visible(y, h, output.height).step_by(16) {
+            let mut c = origin - ((b * i64::from(dy)) << 6);
             let mut solid: Option<Range<i32>> = None;
-            for dx in visible(x, w, self.width) {
-                let c = line.c - ((a * i64::from(dx) + b * i64::from(dy)) << 6);
+            for dx in columns.clone().step_by(16) {
                 let distance = center - c;
                 if (w == 16 && h == 16) || distance.abs() < radius {
-                    self.tile(x + dx, y + dy, &fill::half_plane(line.ab, c, scale));
+                    output.tile(
+                        x + dx,
+                        y + dy,
+                        &plane.half(fill::distance(c, i64::from(scale))),
+                    );
                 } else if (distance < 0) != (scale < 0) {
                     solid.get_or_insert(dx..dx).end = dx + 16;
                 }
+                c -= a << 10;
             }
             if let Some(Range { start, end }) = solid {
-                self.solid([x + start, y + dy], [end - start, 16]);
+                output.solid([x + start, y + dy], [end - start, 16]);
             }
         }
     }

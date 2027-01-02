@@ -338,3 +338,59 @@ fn long_edges_keep_using_the_tree() {
     assert_eq!(raster.bins.kept_bytes(), 0);
     assert!(raster.lines.capacity() <= 8 * points.len());
 }
+
+/// One open edge selects a half plane. Two copies use just the part of
+/// the row between the endpoints, even though the line extends further.
+#[test]
+fn open_edges_inside_one_row() {
+    let mut raster = Rasterizer::new(6, 2);
+    raster.line(0.25, 0.125, 5.75, 0.875);
+    assert_eq!(
+        raster.finish(),
+        [214, 180, 145, 110, 75, 41, 255, 255, 255, 255, 255, 255]
+    );
+    raster.line(0.25, 0.125, 5.75, 0.875);
+    assert_eq!(
+        raster.finish(),
+        [20, 88, 156, 228, 255, 255, 0, 0, 0, 0, 0, 0]
+    );
+}
+
+/// Starting partway along either axis must keep the distance from the
+/// original line, even when the first and last tiles are clipped.
+#[test]
+fn cropped_half_planes_keep_their_distance() {
+    for (a, b) in [((1, 5), (9200, 7100)), ((9200, 5), (1, 7100))] {
+        let path = WholePath::polygon(&[a, b, (9400, 7300)]);
+        let mut raster = Rasterizer::default();
+        let mut draw = |area| {
+            raster.set([&path].into_iter(), Some);
+            let grid = raster.grid().unwrap();
+            raster.render(area, grid)
+        };
+        let full = draw((0, 0, 160, 128));
+        let cropped = draw((35, 19, 119, 97));
+        for (actual, row) in cropped
+            .chunks_exact(84)
+            .zip(full.chunks_exact(160).skip(19))
+        {
+            assert_eq!(actual, &row[35..119]);
+        }
+    }
+}
+
+/// A failed placement can happen after some outlying edges were added.
+#[test]
+fn discarded_side_does_not_expand_the_grid() {
+    let kept = WholePath::rect(640, 640);
+    let discarded = WholePath::polygon(&[(-4096, 0), (8192, 0), (0, 99)]);
+    let mut raster = Rasterizer::default();
+    for sides in [[&kept, &discarded], [&discarded, &kept]] {
+        raster.set(sides.into_iter(), |(x, y)| (y != 99).then_some((x, y)));
+        assert_eq!(raster.grid().unwrap().area(), (-1, -1, 11, 11));
+    }
+    raster.set([&discarded].into_iter(), |(x, y)| {
+        (y != 99).then_some((x, y))
+    });
+    assert!(raster.grid().is_none());
+}
