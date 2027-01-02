@@ -53,7 +53,7 @@ impl Default for GlyphMasks {
 impl GlyphMasks {
     /// The bytes that the masks and the borders take.
     pub(super) fn kept_bytes(&self) -> usize {
-        self.masks.kept_bytes() + self.borders.kept_bytes() + self.raster.kept_bytes()
+        self.masks.kept_bytes() + self.borders.kept_bytes()
     }
 
     /// Drop masks and borders if they take more than their limits, as is due
@@ -68,7 +68,6 @@ impl GlyphMasks {
     pub(super) fn drop_oldest(&mut self, share: f64) {
         self.masks.drop_oldest(share);
         self.borders.drop_oldest(share);
-        self.raster = Rasterizer::default();
     }
 }
 

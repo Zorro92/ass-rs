@@ -1,7 +1,7 @@
 //! Values kept between frames, within a limit on the memory they take.
 //!
-//! What was used longest ago is dropped first, as in libass, and some more than
-//! has to be, so that not every new value drops another one.
+//! What was used longest ago is dropped first, as in libass, and no more than
+//! has to be.
 //!
 //! That only happens when the owner of a cache trims it. Those of masks are
 //! trimmed between frames. A frame that needs more than the limit would
@@ -12,7 +12,7 @@ use std::borrow::Borrow;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use ahash::AHashMap;
+use super::recent_map::RecentMap;
 
 struct Entry<V> {
     value: Arc<V>,
@@ -25,7 +25,7 @@ struct Entry<V> {
 /// The values used last, each found by its key. Whoever adds some has to
 /// [`trim`](Self::trim) it now and then.
 pub(crate) struct LimitedCache<K, V> {
-    entries: AHashMap<K, Entry<V>>,
+    entries: RecentMap<K, Entry<V>>,
     /// The bytes that the values take.
     bytes: usize,
     /// The bytes that they may take once the cache is trimmed.
@@ -42,7 +42,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
     /// An empty cache for values of `max_bytes` together.
     pub(crate) fn new(max_bytes: usize) -> Self {
         Self {
-            entries: AHashMap::new(),
+            entries: RecentMap::new(),
             bytes: 0,
             max_bytes,
             clock: 0,
@@ -59,9 +59,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
     /// Drop the values used longest ago if all of them take more than the limit,
     /// but none that was used since the last time.
     pub(crate) fn trim(&mut self) {
-        if self.bytes > self.max_bytes {
-            self.drop_beyond(after_trimming(self.max_bytes), self.last_trim);
-        }
+        self.drop_beyond(self.max_bytes, self.last_trim);
         self.last_trim = self.clock;
     }
 
@@ -75,19 +73,17 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
     /// Drop the values used longest ago until the others take no more than
     /// `max_bytes`, but none that was used after the time `last`.
     fn drop_beyond(&mut self, max_bytes: usize, last: u64) {
-        let entries = self.entries.values();
-        let mut uses: Vec<_> = entries.map(|entry| (entry.used, entry.size)).collect();
-        uses.retain(|(used, _)| *used <= last);
-        uses.sort_unstable();
-        let mut last_dropped = 0;
-        for (used, size) in uses {
-            if self.bytes <= max_bytes {
+        while self.bytes > max_bytes {
+            if !self
+                .entries
+                .oldest()
+                .is_some_and(|entry| entry.used <= last)
+            {
                 break;
             }
-            self.bytes -= size;
-            last_dropped = used;
+            let dropped = self.entries.remove_oldest();
+            self.bytes -= dropped.map_or(0, |entry| entry.size);
         }
-        self.entries.retain(|_, entry| entry.used > last_dropped);
     }
 
     /// Drop all values.
@@ -115,7 +111,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
     {
-        let entry = self.entries.get_mut(key)?;
+        let entry = self.entries.use_mut(key)?;
         self.clock += 1;
         entry.used = self.clock;
         let growth = size(&entry.value).saturating_sub(entry.size);
@@ -134,20 +130,13 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
     }
 }
 
-/// The bytes that are left of values that take more than `max_bytes`.
-pub(crate) const fn after_trimming(max_bytes: usize) -> usize {
-    max_bytes - max_bytes / 8
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Arc, LimitedCache};
 
     /// The keys from 0 to 9 that `cache` still has a value for.
     fn kept(cache: &LimitedCache<u8, u8>) -> Vec<u8> {
-        (0..10)
-            .filter(|key| cache.entries.contains_key(key))
-            .collect()
+        (0..10).filter(|key| cache.entries.contains(key)).collect()
     }
 
     /// A cache for `max_bytes` with values of `size` for the keys from 0 to
@@ -177,8 +166,8 @@ mod tests {
         assert!(cache.get(&0).is_some());
         cache.store(8, Arc::new(8), 5);
         cache.trim();
-        assert_eq!(kept(&cache), [0, 4, 5, 6, 7, 8]);
-        assert_eq!(cache.kept_bytes(), 25);
+        assert_eq!(kept(&cache), [0, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(cache.kept_bytes(), 29);
     }
 
     /// All of them are drawn again in the next frame.

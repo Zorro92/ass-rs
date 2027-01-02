@@ -3,7 +3,6 @@
 use super::Renderer;
 use crate::cache::{CacheLimits, CacheUsage};
 use crate::pipeline::font_set::FontSet;
-use crate::utils::after_trimming;
 
 impl Renderer {
     /// Take no more memory than `limits` from now on for what is kept between
@@ -62,5 +61,5 @@ impl Renderer {
 /// The share of `bytes` that is left when they are trimmed to `max_bytes`, or
 /// `None` if they are within it.
 fn share_within(max_bytes: usize, bytes: usize) -> Option<f64> {
-    (bytes > max_bytes).then(|| after_trimming(max_bytes) as f64 / bytes as f64)
+    (bytes > max_bytes).then(|| max_bytes as f64 / bytes as f64)
 }
