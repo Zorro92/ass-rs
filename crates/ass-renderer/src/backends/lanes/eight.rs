@@ -44,6 +44,23 @@ fn add_both([low, high]: Sums, [a, b]: [i16x8; 2], weights: i16x8) -> Sums {
     [low + first.dot(weights), high + second.dot(weights)]
 }
 
+/// Widen the lower bytes and the upper ones, which is one instruction of x86
+/// each.
+#[inline(always)]
+fn widen_halves(bytes: [u8; 16]) -> [i16x8; 2] {
+    let bytes = u8x16::new(bytes);
+    cast([u16x8::from_u8x16_low(bytes), u16x8::from_u8x16_high(bytes)])
+}
+
+/// Take every other byte of pairs and put them in their order again. Compilers
+/// write [`widen_halves`] with many more instructions for ARM.
+#[inline(always)]
+fn widen_pairs(bytes: [u8; 16]) -> [i16x8; 2] {
+    let pairs: u16x8 = cast(bytes);
+    let (even, odd) = (pairs & u16x8::splat(255), pairs >> 8);
+    Eight.interleave(cast(even), cast(odd))
+}
+
 impl Lanes for Eight {
     const COUNT: usize = 8;
     type Words = i16x8;
@@ -64,8 +81,11 @@ impl Lanes for Eight {
 
     #[inline(always)]
     fn widen(self, bytes: [u8; 16]) -> [i16x8; 2] {
-        let bytes = u8x16::new(bytes);
-        cast([u16x8::from_u8x16_low(bytes), u16x8::from_u8x16_high(bytes)])
+        if cfg!(all(target_arch = "aarch64", target_endian = "little")) {
+            widen_pairs(bytes)
+        } else {
+            widen_halves(bytes)
+        }
     }
 
     #[inline(always)]
@@ -179,7 +199,7 @@ impl Lanes for Eight {
 
 #[cfg(test)]
 mod tests {
-    use super::{add_both, add_each, add_once, i16x8, i32x4, Sums};
+    use super::{add_both, add_each, add_once, i16x8, i32x4, widen_halves, widen_pairs, Sums};
 
     const FACTOR: i16x8 = i16x8::new([i16::MIN, -0x4000, -300, -1, 0, 1, 12_345, i16::MAX]);
 
@@ -216,5 +236,17 @@ mod tests {
             |sums, weights| add_both(sums, [FACTOR; 2], weights),
         ]);
         assert_eq!(once, both);
+    }
+
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn both_ways_to_widen_bytes_are_the_same() {
+        for start in (0..=240_u8).step_by(16) {
+            let bytes = core::array::from_fn(|k| start + k as u8);
+            let numbers =
+                [0, 8].map(|half| i16x8::new(core::array::from_fn(|k| i16::from(bytes[half + k]))));
+            assert_eq!(widen_halves(bytes), numbers);
+            assert_eq!(widen_pairs(bytes), numbers);
+        }
     }
 }
