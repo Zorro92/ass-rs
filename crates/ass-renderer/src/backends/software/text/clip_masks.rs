@@ -59,7 +59,7 @@ pub(super) fn clip_mask(
     raster: &mut Rasterizer,
 ) -> Option<Arc<ShapeMask>> {
     let Some(outline) = &shape.outline else {
-        return Some(Arc::new(ShapeMask::new(None)));
+        return Some(Arc::default());
     };
     let outlines = Outlines::Glyph(Arc::clone(outline));
     let extent = outlines.extent()?;
@@ -73,8 +73,9 @@ pub(super) fn clip_mask(
     }
     let size = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
     let shape = GlyphShape::new(outlines, extent, steps, place);
-    let mask = shape.mask_within((0, 0, size(frame.0), size(frame.1)), raster);
-    let mask = Arc::new(ShapeMask::new(mask));
+    let drawn = shape.drawn_within((0, 0, size(frame.0), size(frame.1)), raster);
+    let mask =
+        Arc::new(drawn.map_or_else(ShapeMask::default, |drawn| ShapeMask::new(drawn, raster)));
     let size = size_of_val(&key) + mask.size();
     kept.0.store(key, Arc::clone(&mask), size);
     Some(mask)

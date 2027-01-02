@@ -256,8 +256,8 @@ fn only_small_shapes_are_drawn_in_the_memory_of_the_last_one() {
         pixels.fill(9);
         pixels.truncate(500);
         let memory = pixels.as_ptr();
-        let mask = raster.mask(pixels);
-        assert!(mask == [9; 500] && mask.capacity() < 600);
+        let mask = raster.share(pixels);
+        assert!(*mask == [9; 500] && mask.capacity() < 600);
         let is_kept = raster.pixels.as_ptr() == memory && raster.pixels.capacity() >= drawn;
         assert_eq!(is_kept, is_small, "{drawn}");
     }

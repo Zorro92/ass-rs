@@ -138,9 +138,9 @@ fn is_empty(pixels: &[u8]) -> bool {
     pixels[pixels.len() - 16..] == [0; 16]
 }
 
-/// Cut a mask of the size `whole` to `size`, unless something in it is outside
-/// of that. Returns the size that it has then.
-pub(super) fn trim(pixels: &mut Vec<u8>, whole: (u32, u32), size: (u32, u32)) -> (u32, u32) {
+/// The `size` that a mask of the size `whole` can be cut to, or `whole` if
+/// something in it is outside of that.
+pub(super) fn trimmed(pixels: &[u8], whole: (u32, u32), size: (u32, u32)) -> (u32, u32) {
     let (width, height) = (size.0.min(whole.0), size.1.min(whole.1));
     if (width, height) == whole {
         return whole;
@@ -151,11 +151,6 @@ pub(super) fn trim(pixels: &mut Vec<u8>, whole: (u32, u32), size: (u32, u32)) ->
     if !is_empty(below) || !rows.map(|row| &row[columns..]).all(is_empty) {
         return whole;
     }
-    for row in 1..height as usize {
-        let start = row * row_size;
-        pixels.copy_within(start..start + columns, row * columns);
-    }
-    pixels.truncate(columns * height as usize);
     (width, height)
 }
 

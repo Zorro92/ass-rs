@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use tiny_skia::{PathBuilder, Rect};
 
-use super::{CoverageTile, RenderBitmap, ShapeMask};
+use super::{Drawn, RenderBitmap, ShapeMask};
 use crate::backends::pixel_memory::PixelMemory;
+use crate::backends::raster::Rasterizer;
 use crate::backends::whole_path::WholePath;
 
 /// The mask of the rectangle `x0..x1`, `y0..y1` in a 10 by 10 frame.
@@ -14,11 +15,23 @@ fn rectangle(x0: f32, y0: f32, x1: f32, y1: f32) -> ShapeMask {
     let columns = ((x0 as i32).max(0), (x1.ceil() as i32).min(10));
     let rows = ((y0 as i32).max(0), (y1.ceil() as i32).min(10));
     let area = (columns.0, rows.0, columns.1, rows.1);
-    ShapeMask::new(CoverageTile::rasterize_pair(
-        &WholePath::of(&PathBuilder::from_rect(rect), 64.0),
-        None,
-        Some(area),
-    ))
+    let path = WholePath::of(&PathBuilder::from_rect(rect), 64.0);
+    let mut raster = Rasterizer::default();
+    raster.set([&path].into_iter(), Some);
+    let drawn = Drawn::new(&mut raster, Some(area)).expect("shape");
+    ShapeMask::new(drawn, &mut raster)
+}
+
+/// The mask with this `coverage` in rows of `stride`, of which only the first
+/// `width` belong to it, at `corner`.
+fn mask(width: u32, stride: usize, coverage: Vec<u8>, corner: (i32, i32)) -> ShapeMask {
+    let drawn = Drawn {
+        size: (width, (coverage.len() / stride) as u32),
+        stride,
+        pixels: coverage,
+        corner,
+    };
+    ShapeMask::new(drawn, &mut Rasterizer::default())
 }
 
 /// A `width`-wide coverage bitmap at `(x, y)`.
@@ -110,20 +123,28 @@ fn a_shape_in_the_middle_of_a_coloured_bitmap_is_multiplied_in_place() {
         x: 5,
         y: 2,
     };
-    let pixel = CoverageTile {
-        width: 1,
-        height: 1,
-        data: Arc::new(vec![255]),
-    };
-    let out = clipped(&ShapeMask::new(Some((pixel, 7, 3))), bitmap, true);
+    let out = clipped(&mask(1, 1, vec![255], (7, 3)), bitmap, true);
     let mut want: Vec<u8> = (1..=48).collect();
     want[24..28].fill(0);
     assert_eq!(parts(out), Some((5, 2, 4, want)));
 }
 
+/// What is next to the mask in its rows is not a part of it.
+#[test]
+fn a_shape_ends_before_its_rows() {
+    let shape = mask(2, 4, vec![255, 51, 9, 9, 0, 102, 9, 9], (1, 0));
+    let all = || bitmap(0, 0, 5, &[200; 15]);
+    let inside = parts(clipped(&shape, all(), false));
+    assert_eq!(inside, Some((1, 0, 2, vec![200, 40, 0, 80])));
+    let outside = parts(clipped(&shape, all(), true)).expect("the rest");
+    assert_eq!(outside.3[..5], [200, 0, 160, 200, 200]);
+    assert_eq!(outside.3[5..10], [200, 200, 120, 200, 200]);
+    assert_eq!(outside.3[10..], [200; 5]);
+}
+
 #[test]
 fn a_shape_without_coverage_has_nothing_inside() {
-    let nothing = ShapeMask::new(None);
+    let nothing = ShapeMask::default();
     assert_eq!(nothing.size(), 0);
     let all = || bitmap(4, 3, 2, &[9, 8]);
     assert_eq!(parts(clipped(&nothing, all(), false)), None);
@@ -141,12 +162,7 @@ fn every_pixel_of_a_long_row_is_multiplied() {
             _ => at * 5,
         })
         .collect();
-    let row = |data: Vec<u8>| CoverageTile {
-        width: 70,
-        height: 1,
-        data: Arc::new(data),
-    };
-    let mask = ShapeMask::new(Some((row(coverage.clone()), 3, 0)));
+    let mask = mask(70, 70, coverage.clone(), (3, 0));
     let values: Vec<u8> = (0..70).map(|at| 255 - at).collect();
     for inverse in [false, true] {
         let out = parts(clipped(&mask, bitmap(4, 0, 70, &values), inverse)).expect("overlap");

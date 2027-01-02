@@ -9,6 +9,8 @@ mod segment;
 mod split;
 mod tree;
 
+use std::sync::Arc;
+
 use super::coverage::PixelArea;
 use super::pixel_memory::{PixelMemory, SMALL};
 use super::whole_path::{Part, Place, WholePath};
@@ -99,16 +101,16 @@ impl Rasterizer {
 
     /// Make a mask of `pixels` that were drawn here. Those of a small shape are
     /// copied, which leaves their memory for the next one.
-    pub(crate) fn mask(&mut self, mut pixels: Vec<u8>) -> Vec<u8> {
+    pub(crate) fn share(&mut self, mut pixels: Vec<u8>) -> Arc<Vec<u8>> {
         if pixels.capacity() <= SMALL {
-            let mask = pixels.as_slice().to_vec();
+            let mask = Arc::new(pixels.as_slice().to_vec());
             self.pixels = pixels;
             return mask;
         }
         if pixels.capacity() - pixels.len() > pixels.len() / 2 {
             pixels.shrink_to_fit();
         }
-        pixels
+        self.memory.share(pixels)
     }
 
     /// Memory for `count` pixels without any coverage.

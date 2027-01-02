@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use crate::backends::coverage::{ops::Positioned, CoverageTile, PixelArea};
+use crate::backends::coverage::{ops::Positioned, CoverageTile, Drawn, PixelArea};
 use crate::backends::raster::Rasterizer;
 use crate::backends::stroker::border_outlines;
 use crate::backends::whole_path::WholePath;
@@ -187,11 +187,17 @@ impl GlyphShape {
         cut: PixelArea,
         raster: &mut Rasterizer,
     ) -> Option<Positioned> {
+        Some(CoverageTile::of(self.drawn_within(cut, raster)?, raster))
+    }
+
+    /// The same part in the rows that it is drawn in.
+    pub(super) fn drawn_within(&self, cut: PixelArea, raster: &mut Rasterizer) -> Option<Drawn> {
         let (x, y) = self.pixel;
         let cut = (cut.0 - x, cut.1 - y, cut.2 - x, cut.3 - y);
         self.load(raster);
-        let (tile, left, top) = CoverageTile::draw(raster, Some(cut))?;
-        Some((tile, left + x, top + y))
+        let mut drawn = Drawn::new(raster, Some(cut))?;
+        drawn.corner = (drawn.corner.0 + x, drawn.corner.1 + y);
+        Some(drawn)
     }
 
     /// Go on in `raster` with the outlines on the screen, in 64ths from the pixel

@@ -8,43 +8,41 @@ use alloc::sync::Arc;
 use std::sync::Arc;
 
 use super::{crop, part, placement, Region};
-use crate::backends::coverage::{ops::Positioned, CoverageTile, RenderBitmap};
+use crate::backends::coverage::{Drawn, RenderBitmap};
 use crate::backends::lanes;
 use crate::backends::pixel_memory::PixelMemory;
+use crate::backends::raster::Rasterizer;
 
 mod multiply;
 use multiply::{multiply, Multiply};
 
-/// The coverage of a clip drawing inside the frame.
+/// The coverage of a clip drawing inside the frame, or of nothing. Its rows
+/// stay as far apart as they were drawn.
+#[derive(Default)]
 pub struct ShapeMask {
-    tile: CoverageTile,
-    /// The frame pixel of the tile's top-left corner.
+    pixels: Arc<Vec<u8>>,
+    stride: usize,
+    size: (i32, i32),
     origin: (i32, i32),
 }
 
 impl ShapeMask {
-    /// The mask with the coverage of a tile at its place in the frame, or of
-    /// nothing.
+    /// The mask with the coverage of a shape at its place in the frame, which
+    /// `raster` has drawn.
     #[must_use]
-    pub fn new(tile: Option<Positioned>) -> Self {
-        let (tile, x, y) = tile.unwrap_or_else(|| {
-            let nothing = CoverageTile {
-                width: 0,
-                height: 0,
-                data: Arc::default(),
-            };
-            (nothing, 0, 0)
-        });
+    pub(crate) fn new(shape: Drawn, raster: &mut Rasterizer) -> Self {
         Self {
-            tile,
-            origin: (x, y),
+            pixels: raster.share(shape.pixels),
+            stride: shape.stride,
+            size: (shape.size.0 as i32, shape.size.1 as i32),
+            origin: shape.corner,
         }
     }
 
     /// The memory the mask's coverage takes, in bytes.
     #[must_use]
     pub fn size(&self) -> usize {
-        self.tile.data.capacity()
+        self.pixels.capacity()
     }
 
     /// `bitmap` cut to the shape, or to what lies outside it (`inverse`), in
@@ -76,20 +74,20 @@ impl ShapeMask {
         }))
     }
 
-    /// The part of the bitmap at `(x, y)` that lies under the mask's tile, in
+    /// The part of the bitmap at `(x, y)` that lies under the mask, in
     /// the bitmap's own pixels.
     fn overlap(&self, (x, y): (i32, i32), (width, height): (i32, i32)) -> Option<Region> {
         let (left, top) = (self.origin.0 - x, self.origin.1 - y);
         let region = (
             left.max(0),
             top.max(0),
-            (left + self.tile.width as i32).min(width),
-            (top + self.tile.height as i32).min(height),
+            (left + self.size.0).min(width),
+            (top + self.size.1).min(height),
         );
         (region.0 < region.2 && region.1 < region.3).then_some(region)
     }
 
-    /// Multiply the pixels under the tile, of `channels` bytes each, by its
+    /// Multiply the pixels under the mask, of `channels` bytes each, by its
     /// coverage or (`inverse`) by the rest of it.
     fn multiply_under(
         &self,
@@ -102,17 +100,17 @@ impl ShapeMask {
         let Some((x0, y0, x1, y1)) = self.overlap((x, y), size) else {
             return;
         };
-        let (stride, tile_stride) = (size.0 as usize * channels, self.tile.width as usize);
+        let stride = size.0 as usize * channels;
         let columns = x0 as usize * channels..x1 as usize * channels;
-        let tile_x = (x0 + x - self.origin.0) as usize;
-        let tile_y = (y0 + y - self.origin.1) as usize;
+        let mask_x = (x0 + x - self.origin.0) as usize;
+        let mask_y = (y0 + y - self.origin.1) as usize;
         let rows = data
             .chunks_exact_mut(stride)
             .skip(y0 as usize)
             .take((y1 - y0) as usize);
-        let mask_rows = self.tile.data.chunks_exact(tile_stride).skip(tile_y);
+        let mask_rows = self.pixels.chunks_exact(self.stride).skip(mask_y);
         let parts = rows.zip(mask_rows).map(|(row, mask_row)| {
-            let (row, mask_row) = (&mut row[columns.clone()], &mask_row[tile_x..]);
+            let (row, mask_row) = (&mut row[columns.clone()], &mask_row[mask_x..]);
             let pixels = row.len() / channels;
             (row, &mask_row[..pixels])
         });

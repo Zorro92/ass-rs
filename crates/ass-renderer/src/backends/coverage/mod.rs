@@ -22,9 +22,11 @@ use crate::backends::whole_path::WholePath;
 mod blend;
 pub(crate) mod clip;
 mod composite;
+mod drawn;
 pub(crate) mod ops;
 
 pub use composite::{composite, composite_bitmap};
+pub(crate) use drawn::Drawn;
 
 /// An area of whole pixels: its first column and row, and the ones after its
 /// last.
@@ -123,36 +125,20 @@ impl CoverageTile {
     }
 
     /// Draw the `shape`, or the part of it in the area `cut`.
-    ///
-    /// A border has two independent windings on one grid. Both outlines
-    /// determine the grid even if only one intersects the requested area.
-    ///
-    /// The tile ends at the outlines, unless there is something left of their
-    /// lines in the rest of the last tile of libass's grid.
     pub(crate) fn draw(shape: &mut Rasterizer, cut: Option<PixelArea>) -> Option<ops::Positioned> {
-        let grid = grid(shape)?;
-        let within_cut = |area: PixelArea| {
-            let cut = cut.unwrap_or(area);
-            let (left, top) = (area.0.max(cut.0), area.1.max(cut.1));
-            (left, top, area.2.min(cut.2), area.3.min(cut.3))
-        };
-        let (left, top, right, bottom) = within_cut(grid.area());
-        if left >= right || top >= bottom {
-            return None;
-        }
-        let size = ((right - left) as u32, (bottom - top) as u32);
-        let (.., right, bottom) = within_cut(grid.tiles());
-        let drawn = ((right - left) as u32, (bottom - top) as u32);
-        let mut pixels = shape.render((left, top, right, bottom), grid);
-        let (width, height) = ops::trim(&mut pixels, drawn, size);
-        let pixels = shape.mask(pixels);
-        let data = shape.memory.share(pixels);
+        Some(Self::of(Drawn::new(shape, cut)?, shape))
+    }
+
+    /// The tile of a shape that `raster` has drawn.
+    pub(crate) fn of(shape: Drawn, raster: &mut Rasterizer) -> ops::Positioned {
+        let ((width, height), (left, top)) = (shape.size, shape.corner);
+        let data = raster.share(shape.packed());
         let tile = Self {
             width,
             height,
             data,
         };
-        Some((tile, left, top))
+        (tile, left, top)
     }
 }
 
