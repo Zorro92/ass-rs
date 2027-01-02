@@ -106,7 +106,7 @@ fn both_ends<const ADD: bool, const N: usize>(row: &mut [u8], src: &[u8]) {
 }
 
 /// Save the last block before the loop, since its first pixels may also
-/// belong to the preceding block. Store it once all full blocks are done.
+/// belong to the preceding block. Only combine blocks starting before it.
 #[inline(always)]
 fn blocks<const ADD: bool, const N: usize>(row: &mut [u8], src: &[u8]) {
     let start = row.len() - N;
@@ -116,7 +116,7 @@ fn blocks<const ADD: bool, const N: usize>(row: &mut [u8], src: &[u8]) {
     for (pixel, &other) in last.iter_mut().zip(tail) {
         *pixel = combined::<ADD>(*pixel, other);
     }
-    let n = row.len() / N * N;
+    let n = (row.len() - 1) / N * N;
     for (pixel, &other) in row[..n].iter_mut().zip(&src[..n]) {
         *pixel = combined::<ADD>(*pixel, other);
     }
@@ -155,4 +155,22 @@ fn register<const ADD: bool, const N: usize>(row: &[u8], src: &[u8]) -> [u8; N] 
     let mut pixels = [0; N];
     pixels.copy_from_slice(&out.to_array()[..N]);
     pixels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::combine;
+
+    /// Neither the overlap nor a whole final block changes a pixel twice.
+    #[test]
+    fn both_sides_of_a_block_boundary() {
+        for width in [31, 32, 33, 64] {
+            let source = vec![22; width];
+            let mut row = vec![50; width];
+            combine::<true>(&mut row, &source);
+            assert_eq!(row, vec![72; width]);
+            combine::<false>(&mut row, &source);
+            assert_eq!(row, vec![61; width]);
+        }
+    }
 }
