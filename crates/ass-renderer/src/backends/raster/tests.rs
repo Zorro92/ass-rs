@@ -1,4 +1,4 @@
-use super::{Rasterizer, Segment};
+use super::{Rasterizer, Segment, SMALL_SHAPE};
 use crate::backends::whole_path::WholePath;
 use tiny_skia::{FillRule, Mask, PathBuilder, Transform};
 
@@ -241,7 +241,26 @@ fn all_lists_count_as_memory() {
     let bins = raster.bins.kept_bytes();
     assert!(bins > 0);
     let lines = raster.lines.capacity() * size_of::<Segment>();
-    assert_eq!(raster.kept_bytes(), lines + 750 * size_of::<u32>() + bins);
+    let others = lines + 750 * size_of::<u32>() + bins;
+    assert_eq!(raster.kept_bytes(), others);
+    raster.pixels = Vec::with_capacity(70);
+    assert_eq!(raster.kept_bytes(), others + 70);
+}
+
+#[test]
+fn only_small_shapes_are_drawn_in_the_memory_of_the_last_one() {
+    let mut raster = Rasterizer::default();
+    for (drawn, is_small) in [(600, true), (SMALL_SHAPE + 1, false), (900, true)] {
+        let mut pixels = raster.empty_pixels(drawn);
+        assert!(pixels.len() == drawn && pixels.iter().all(|&pixel| pixel == 0));
+        pixels.fill(9);
+        pixels.truncate(500);
+        let memory = pixels.as_ptr();
+        let mask = raster.mask(pixels);
+        assert!(mask == [9; 500] && mask.capacity() < 600);
+        let is_kept = raster.pixels.as_ptr() == memory && raster.pixels.capacity() >= drawn;
+        assert_eq!(is_kept, is_small, "{drawn}");
+    }
 }
 
 /// Both sides are turned the same way, so what is in both of them would stay

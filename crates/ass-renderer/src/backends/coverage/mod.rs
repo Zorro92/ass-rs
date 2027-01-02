@@ -142,12 +142,15 @@ impl CoverageTile {
         }
         let size = ((right - left) as u32, (bottom - top) as u32);
         let (.., right, bottom) = within_cut(grid.tiles());
-        let mut tile = Self {
-            width: (right - left) as u32,
-            height: (bottom - top) as u32,
-            data: Arc::new(shape.render((left, top, right, bottom), grid)),
+        let drawn = ((right - left) as u32, (bottom - top) as u32);
+        let mut pixels = shape.render((left, top, right, bottom), grid);
+        let (width, height) = ops::trim(&mut pixels, drawn, size);
+        let data = Arc::new(shape.mask(pixels));
+        let tile = Self {
+            width,
+            height,
+            data,
         };
-        ops::trim(&mut tile, size);
         Some((tile, left, top))
     }
 }

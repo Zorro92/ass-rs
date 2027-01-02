@@ -103,9 +103,9 @@ fn cut_fill_halves_partial_fill_at_edges() {
 #[test]
 fn only_empty_sides_are_trimmed() {
     let trimmed = |data: [u8; 9], size| {
-        let mut tile = tile(3, 3, &data);
-        trim(&mut tile, size);
-        (tile.width, tile.height, tile.data.to_vec())
+        let mut pixels = data.to_vec();
+        let (width, height) = trim(&mut pixels, (3, 3), size);
+        (width, height, pixels)
     };
     let corner = [1, 2, 0, 3, 4, 0, 0, 0, 0];
     assert_eq!(trimmed(corner, (2, 2)), (2, 2, vec![1, 2, 3, 4]));
@@ -118,11 +118,9 @@ fn only_empty_sides_are_trimmed() {
 #[test]
 fn a_wide_tile_is_trimmed_if_all_of_its_sides_are_empty() {
     let trimmed = |covered: &[usize]| {
-        let mut data = [0; 3 * 40];
+        let mut data = vec![0; 3 * 40];
         covered.iter().for_each(|&at| data[at] = 7);
-        let mut tile = tile(40, 3, &data);
-        trim(&mut tile, (4, 2));
-        (tile.width, tile.height)
+        trim(&mut data, (40, 3), (4, 2))
     };
     assert_eq!(trimmed(&[0, 43]), (4, 2));
     for at in (4..40).chain(44..119) {
