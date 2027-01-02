@@ -1,4 +1,4 @@
-//! The bitmap bounds from libass's `ass_bitmap.c`, computed after flattening.
+//! The bitmap bounds from libass's `ass_bitmap.c`, tracked during flattening.
 //!
 //! Copyright (C) 2006 Evgeniy Stepanov <eugeni.stepanov@gmail.com>
 //! Copyright (C) 2011 Grigori Goronzy <greg@chown.ath.cx>
@@ -41,25 +41,47 @@ pub(crate) struct Grid {
     end: [i32; 2],
 }
 
-impl Grid {
-    pub(super) fn new<'a>(lines: impl Iterator<Item = &'a Segment>) -> Option<Self> {
-        let mut min = [i32::MAX; 2];
-        let mut max = [i32::MIN; 2];
-        for line in lines {
-            for axis in 0..2 {
-                min[axis] = min[axis].min(line.min[axis]);
-                max[axis] = max[axis].max(line.max[axis]);
-            }
+/// Extents of the nonempty edges in 64ths of a pixel.
+#[derive(Clone, Copy)]
+pub(super) struct Bounds {
+    /// Leftmost and topmost coordinates.
+    min: [i32; 2],
+    /// Rightmost and bottommost coordinates.
+    max: [i32; 2],
+}
+
+impl Default for Bounds {
+    fn default() -> Self {
+        Self {
+            min: [i32::MAX; 2],
+            max: [i32::MIN; 2],
         }
+    }
+}
+
+impl Bounds {
+    /// Include both ends, even for an open path.
+    pub fn include(&mut self, line: &Segment) {
+        for axis in 0..2 {
+            self.min[axis] = self.min[axis].min(line.min[axis]);
+            self.max[axis] = self.max[axis].max(line.max[axis]);
+        }
+    }
+
+    /// Round outwards only once, after all edges are in place.
+    pub fn grid(self) -> Option<Grid> {
+        let Self { min, max } = self;
         if min[0] > max[0] {
             return None;
         }
-        Some(Self {
+        Some(Grid {
             origin: min.map(|v| (v - 1) >> 6),
             end: max.map(|v| (v + 127) >> 6),
         })
     }
+}
 
+impl Grid {
     /// The pixels around the lines, with one to the right and below in which a
     /// shadow can move.
     pub(crate) fn area(self) -> PixelArea {
@@ -77,15 +99,12 @@ impl Grid {
         core::array::from_fn(|i| (self.end[i] - self.origin[i] + 15) & !15)
     }
 
-    pub(super) fn prepare(self, lines: &mut [Segment], offset: [i32; 2]) -> Region {
-        let units = self.origin.map(|v| v << 6);
-        for line in lines {
-            line.translate(units);
-        }
+    /// Keep the lines in shape coordinates until a tile needs them.
+    pub(super) fn region(self, offset: [i32; 2]) -> Region {
         let origin = core::array::from_fn(|i| self.origin[i].saturating_sub(offset[i]));
         Region {
             origin,
-            corner: [0; 2],
+            corner: self.origin.map(|v| v << 6),
             size: self.size(),
         }
     }

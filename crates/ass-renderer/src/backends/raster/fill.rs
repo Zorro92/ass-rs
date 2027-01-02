@@ -14,10 +14,14 @@
 //! ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 //! OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+mod half;
+
 use bytemuck::cast_slice_mut;
 
+pub(super) use half::half_plane;
+
 use super::segment::{Segment, DIAGONAL, DOWN, LEFT};
-use crate::backends::lanes::{self, words, words_mut, Block, Lanes, Work, BLOCK};
+use crate::backends::lanes::{self, words, words_mut, Block, Lanes, Work};
 
 pub(super) type Tile = [[u8; 16]; 16];
 
@@ -28,8 +32,14 @@ const PLACES: [Block; 1] = [Block([
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ])];
 
+/// Signed distance of a tile corner in units of 1/1024 pixel.
+#[inline(always)]
+pub(super) fn distance(c: i64, scale: i64) -> i16 {
+    ((i64::from((c >> 11) as i32) * scale + (1 << 44)) >> 45) as i16
+}
+
 /// A line, and how far from it the pixels of a tile are.
-struct Plane<L> {
+pub(super) struct Plane<L> {
     lanes: L,
     a: i16,
     b: i16,
@@ -39,11 +49,12 @@ struct Plane<L> {
 }
 
 impl<L: Lanes> Plane<L> {
+    /// Scale the line equation and the horizontal steps once for all rows.
     #[inline(always)]
-    fn new(lanes: L, [a, b]: [i32; 2], c: i64, scale: i32) -> Self {
+    pub(super) fn new(lanes: L, [a, b]: [i32; 2], c: i64, scale: i32) -> Self {
         let scale = i64::from(scale);
         let rescale = |v: i32| ((i64::from(v) * scale + (1 << 49)) >> 50) as i16;
-        let c = ((i64::from((c >> 11) as i32) * scale + (1 << 44)) >> 45) as i16;
+        let c = distance(c, scale);
         let (a, b) = (rescale(a), rescale(b));
         let mut along = PLACES;
         for place in words_mut::<L>(&mut along) {
@@ -58,10 +69,10 @@ impl<L: Lanes> Plane<L> {
         }
     }
 
-    /// Add a row to `pixels`, or overwrite them if `IS_NEW`: the mean of two
+    /// Add a row to `pixels`, taking the mean of two
     /// samples a quarter of the smaller slope apart from the center.
     #[inline(always)]
-    fn row<const IS_NEW: bool>(&self, pixels: &mut [L::Words], center: i16) {
+    fn row(&self, pixels: &mut [L::Words], center: i16) {
         let Self { lanes, a, b, .. } = *self;
         let quarter = lanes.splat((a.abs().min(b.abs()) + 2) >> 2);
         let full = lanes.splat(FULL);
@@ -69,11 +80,7 @@ impl<L: Lanes> Plane<L> {
             let middle = lanes.sub(lanes.splat(center), along);
             let samples = [lanes.sub(middle, quarter), lanes.add(middle, quarter)];
             let mean = lanes.shift_right::<3>(sum_within(lanes, samples, full));
-            *pixels = if IS_NEW {
-                mean
-            } else {
-                lanes.add(*pixels, mean)
-            };
+            *pixels = lanes.add(*pixels, mean);
         }
     }
 
@@ -101,36 +108,36 @@ impl<L: Lanes> Plane<L> {
         }
     }
 
+    /// Add the partial ends and the whole rows between them.
     #[inline(always)]
-    fn trapezoid(mut self, rows: &mut [Block; 16], top: i32, bottom: i32) {
-        let mut rows = words_mut::<L>(rows).chunks_exact_mut(BLOCK / L::COUNT);
-        let first = (top >> 6) as usize;
-        let last = (bottom >> 6) as usize;
-        let (up, down) = (top & 63, bottom & 63);
+    fn trapezoid(mut self, rows: &mut [Block; 16], top: usize, bottom: usize) {
+        let first = top >> 6;
+        let last = bottom >> 6;
+        let (up, down) = ((top & 63) as i32, (bottom & 63) as i32);
         self.c = self
             .c
             .wrapping_sub(self.a >> 1)
             .wrapping_sub(self.b * first as i16);
-        let mut rows = rows.by_ref().skip(first);
-        let mut whole = last - first;
+        if first == last {
+            return self.border(words_mut::<L>(&mut rows[first..=first]), up, down);
+        }
+        let mut whole = &mut rows[first..last];
         if up != 0 {
-            let Some(row) = rows.next() else { return };
-            if whole == 0 {
-                return self.border(row, up, down);
-            }
-            self.border(row, up, 64);
+            let (head, rest) = whole.split_at_mut(1);
+            self.border(words_mut::<L>(head), up, 64);
             self.c = self.c.wrapping_sub(self.b);
-            whole -= 1;
+            whole = rest;
         }
         let base = FULL / 2 - (self.b >> 1);
-        for row in rows.by_ref().take(whole) {
-            self.row::<false>(row, self.c.wrapping_add(base));
+        for row in whole {
+            self.row(
+                words_mut::<L>(core::slice::from_mut(row)),
+                self.c.wrapping_add(base),
+            );
             self.c = self.c.wrapping_sub(self.b);
         }
         if down != 0 {
-            if let Some(row) = rows.next() {
-                self.border(row, 0, down);
-            }
+            self.border(words_mut::<L>(&mut rows[last..=last]), 0, down);
         }
     }
 }
@@ -156,31 +163,39 @@ fn tile<L: Lanes>(lanes: L, rows: &[Block; 16]) -> Tile {
     tile
 }
 
-/// The pixels on one side of a line.
-struct HalfPlane {
-    ab: [i32; 2],
-    c: i64,
-    scale: i32,
-}
+/// Bottom of each row in 64ths of a pixel.
+const ENDS: [Block; 1] = [Block([
+    64, 128, 192, 256, 320, 384, 448, 512, 576, 640, 704, 768, 832, 896, 960, 1024,
+])];
 
-impl Work for HalfPlane {
-    type Output = Tile;
-
-    #[inline(always)]
-    fn run<L: Lanes>(self, lanes: L) -> Tile {
-        let plane = Plane::new(lanes, self.ab, self.c, self.scale);
-        let mut center = plane.c.wrapping_add(FULL / 2 - ((plane.a + plane.b) >> 1));
-        let mut rows = [Block::ZERO; 16];
-        for row in words_mut::<L>(&mut rows).chunks_exact_mut(BLOCK / L::COUNT) {
-            plane.row::<true>(row, center);
-            center = center.wrapping_sub(plane.b);
+/// Each endpoint changes the winding below it by one turn. Count the
+/// 64ths below it in every row at once. An endpoint at the bottom of
+/// the tile contributes nothing, as does an inactive endpoint.
+#[inline(always)]
+fn add_winding<L: Lanes>(lanes: L, winding: &mut [Block; 1], line: Segment) {
+    let (top, bottom) = (line.min[1], line.max[1]);
+    let mut up = line.has(DOWN);
+    let mut down = up;
+    if line.min[0] == 0 && line.has(LEFT) {
+        down = !down;
+        if line.has(DIAGONAL) {
+            core::mem::swap(&mut up, &mut down);
         }
-        tile(lanes, &rows)
     }
-}
-
-pub(super) fn half_plane(ab: [i32; 2], c: i64, scale: i32) -> Tile {
-    lanes::run(HalfPlane { ab, c, scale })
+    if up || down {
+        let start = if up { top } else { 1024 };
+        let end = if down { bottom } else { 1024 };
+        for (bias, &y) in words_mut::<L>(winding).iter_mut().zip(words::<L>(&ENDS)) {
+            let below = |v| {
+                lanes.min(
+                    lanes.max(lanes.sub(y, lanes.splat(v as i16)), lanes.splat(0)),
+                    lanes.splat(64),
+                )
+            };
+            let change = lanes.sub(below(end), below(start));
+            *bias = lanes.add(*bias, lanes.shift_left::<2>(change));
+        }
+    }
 }
 
 /// The pixels between `lines` and the left edge, where the `winding` starts.
@@ -196,31 +211,17 @@ impl<I: Iterator<Item = Segment>> Work for Lines<I> {
     #[inline(always)]
     fn run<L: Lanes>(self, lanes: L) -> Tile {
         let mut rows = [Block::ZERO; 16];
-        let mut delta = [0i16; 18];
+        let mut winding = [Block([(self.winding as u16) << 8; 16])];
         for line in self.lines {
-            let mut up = if line.has(DOWN) { 4 } else { 0 };
-            let mut down = up;
-            if line.min[0] == 0 && line.has(LEFT) {
-                down ^= 4;
-            }
-            if line.has(DIAGONAL) {
-                core::mem::swap(&mut up, &mut down);
-            }
             let (top, bottom) = (line.min[1], line.max[1]);
-            for (y, d) in [(top, -up), (bottom, down)] {
-                let index = (y >> 6) as usize;
-                let pos = (y & 63) as i16;
-                delta[index] = delta[index].wrapping_add(d * (64 - pos));
-                delta[index + 1] = delta[index + 1].wrapping_add(d * pos);
-            }
+            add_winding(lanes, &mut winding, line);
             if top != bottom {
                 let plane = Plane::new(lanes, line.ab, line.c, line.scale);
-                plane.trapezoid(&mut rows, top, bottom);
+                plane.trapezoid(&mut rows, top as usize, bottom as usize);
             }
         }
-        let mut cur = (self.winding as i16) << 8;
-        for (row, change) in rows.iter_mut().zip(delta) {
-            cur = cur.wrapping_add(change);
+        for (row, cur) in rows.iter_mut().zip(winding[0].0) {
+            let cur = cur as i16;
             for pixels in words_mut::<L>(core::slice::from_mut(row)) {
                 *pixels = lanes.abs(lanes.add(*pixels, lanes.splat(cur)));
             }
@@ -231,4 +232,31 @@ impl<I: Iterator<Item = Segment>> Work for Lines<I> {
 
 pub(super) fn generic(lines: impl Iterator<Item = Segment>, winding: i32) -> Tile {
     lanes::run(Lines { lines, winding })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{generic, Lines, Segment, Work};
+    use crate::backends::lanes::Eight;
+
+    /// Cross the left edge in both directions and wrap the winding repeatedly.
+    #[test]
+    fn winding_at_tile_edges_agrees_with_eight_lanes() {
+        let lines = [
+            ((0, 63), (1024, 64)),
+            ((1024, 65), (0, 64)),
+            ((0, 1024), (1024, 0)),
+            ((1024, 1024), (0, 1024)),
+        ]
+        .map(|(a, b)| Segment::new(a, b).expect("line"));
+        for count in [1, 2, 3, 4, 1025] {
+            let lines = lines.into_iter().cycle().take(count);
+            let expected = Lines {
+                lines: lines.clone(),
+                winding: -1,
+            }
+            .run(Eight);
+            assert_eq!(generic(lines, -1), expected, "{count}");
+        }
+    }
 }
