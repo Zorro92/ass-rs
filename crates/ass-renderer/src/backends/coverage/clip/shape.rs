@@ -39,7 +39,7 @@ impl ShapeMask {
     /// The memory the mask's coverage takes, in bytes.
     #[must_use]
     pub fn size(&self) -> usize {
-        self.tile.data.len()
+        self.tile.data.capacity()
     }
 
     /// `bitmap` cut to the shape, or to what lies outside it (`inverse`).

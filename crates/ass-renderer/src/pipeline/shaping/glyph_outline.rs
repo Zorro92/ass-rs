@@ -6,6 +6,7 @@
 use alloc::vec::Vec;
 
 use read_fonts::types::GlyphId;
+use smallvec::SmallVec;
 use tiny_skia::{Path, PathBuilder};
 
 use super::font_outline::contours;
@@ -66,7 +67,8 @@ impl GlyphOutline {
     /// makes it: contours of one or two points are left out, and the middle of
     /// two control points is a whole-number point too.
     pub(super) fn path(&self) -> Option<Path> {
-        let mut builder = PathBuilder::new();
+        let count = self.contours.iter().map(Vec::len).sum::<usize>();
+        let mut builder = PathBuilder::with_capacity(count + self.contours.len(), count * 2);
         for contour in &self.contours {
             if contour.len() > 2 {
                 add_contour(contour, &mut builder);
@@ -85,7 +87,7 @@ fn add_contour(points: &[OutlinePoint], builder: &mut PathBuilder) {
         _ => return,
     };
     builder.move_to(start.0 as f32, start.1 as f32);
-    let mut controls: Vec<(i32, i32)> = Vec::with_capacity(2);
+    let mut controls = SmallVec::<[(i32, i32); 2]>::new();
     for point in points {
         let to = place(*point);
         match (point.kind, controls.first()) {
@@ -95,7 +97,8 @@ fn add_contour(points: &[OutlinePoint], builder: &mut PathBuilder) {
             }
             (Kind::Conic, Some(&control)) => {
                 add_segment(&controls, middle(control, to), builder);
-                controls = [to].into();
+                controls.clear();
+                controls.push(to);
             }
             (Kind::Conic, None) | (Kind::Cubic, _) => controls.push(to),
         }

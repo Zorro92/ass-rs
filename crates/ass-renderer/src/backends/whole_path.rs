@@ -59,7 +59,11 @@ impl WholePath {
             (length * units).round().clamp(-furthest, furthest) as i32
         };
         let place = |point: Point| (whole(point.x), whole(point.y));
-        let mut outline = Self::default();
+        let mut outline = Self {
+            points: Vec::with_capacity(path.points().len()),
+            verbs: Vec::with_capacity(path.verbs().len()),
+            ..Self::default()
+        };
         for segment in path.segments() {
             match segment {
                 PathSegment::MoveTo(to) => outline.move_to(place(to)),
@@ -70,6 +74,12 @@ impl WholePath {
             }
         }
         outline
+    }
+
+    /// Make room for a closed contour, including its move and closing line.
+    pub(crate) fn reserve_contour(&mut self, segments: usize, points: usize) {
+        self.verbs.reserve(segments + 2);
+        self.points.reserve(points + 1);
     }
 
     pub(crate) fn move_to(&mut self, to: Place) {
@@ -111,7 +121,7 @@ impl WholePath {
 
     /// The memory that the points and their verbs take, in bytes.
     pub(crate) fn size(&self) -> usize {
-        size_of_val(self.points.as_slice()) + size_of_val(self.verbs.as_slice())
+        self.points.capacity() * size_of::<Place>() + self.verbs.capacity() * size_of::<Verb>()
     }
 
     /// All points, also the ones that curves only bend towards.

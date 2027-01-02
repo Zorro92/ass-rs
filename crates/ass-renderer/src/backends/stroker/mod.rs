@@ -102,7 +102,7 @@ pub(crate) fn border_outlines(
     let along = |place: i32, factor: f64| (f64::from(place) * factor).floor() as i32;
     let at = |(x, y): whole_path::Place| Place::new(along(x, factors.0), along(y, factors.1));
 
-    let mut stroker = Stroker::new(steps);
+    let mut stroker = Stroker::new(steps, path.points().len());
     let mut is_open = false;
     for part in path.parts() {
         let was_open = is_open;
@@ -126,7 +126,7 @@ pub(crate) fn border_outlines(
 
 impl Stroker {
     /// A stroker for borders of `steps` times [`PRECISION`] across and down.
-    fn new(steps: (i32, i32)) -> Self {
+    fn new(steps: (i32, i32), points: usize) -> Self {
         let width = (
             steps.0.saturating_mul(PRECISION),
             steps.1.saturating_mul(PRECISION),
@@ -134,7 +134,7 @@ impl Stroker {
         let error = f64::from(PRECISION) / f64::from(width.0.max(width.1));
         let root = (2.0 * error).sqrt();
         Self {
-            sides: [Side::default(), Side::default()],
+            sides: core::array::from_fn(|_| Side::with_capacity(points)),
             border: (width.0.into(), width.1.into()),
             scale: (
                 1.0 / f64::from(width.0.max(PRECISION)),

@@ -174,7 +174,8 @@ impl RunMasks {
 
     /// The memory that the masks take once those of the `run` are made, in bytes.
     pub(super) fn size(&self, run: &RunEffects) -> usize {
-        let size = |mask: &Option<Positioned>| mask.as_ref().map_or(0, |mask| mask.0.data.len());
+        let size =
+            |mask: &Option<Positioned>| mask.as_ref().map_or(0, |mask| mask.0.data.capacity());
         let (fill, border) = (size(&self.fill), size(&self.border));
         let is_cut =
             run.border.is_some() && !run.under_fill.0 || run.shadow.is_some() && !run.under_fill.1;

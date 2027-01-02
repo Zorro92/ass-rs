@@ -24,6 +24,16 @@ pub(super) struct Side {
 }
 
 impl Side {
+    /// Allow for joints and curves without reserving an entire large drawing.
+    pub(super) fn with_capacity(points: usize) -> Self {
+        let count = points.min(128) * 2;
+        Self {
+            points: Vec::with_capacity(count),
+            segments: Vec::with_capacity(count),
+            ..Self::default()
+        }
+    }
+
     /// Start a `segment` at `place`.
     pub(super) fn begin(&mut self, place: Place, segment: Segment) {
         self.control(place);
@@ -46,6 +56,8 @@ impl Side {
 
     /// End the contour with the first point.
     pub(super) fn close(&mut self) {
+        self.done
+            .reserve_contour(self.segments.len(), self.points.len());
         let point = |index: usize| {
             let place = self.points[index % self.points.len()];
             (place.x, place.y)

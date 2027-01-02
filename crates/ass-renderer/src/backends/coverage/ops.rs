@@ -155,7 +155,9 @@ pub(super) fn trim(tile: &mut CoverageTile, size: (u32, u32)) {
         data.copy_within(start..start + columns, row * columns);
     }
     data.truncate(columns * height as usize);
-    data.shrink_to_fit();
+    if data.capacity() - data.len() > (data.len() / 8).min(1024) {
+        data.shrink_to_fit();
+    }
     (tile.width, tile.height) = (width, height);
 }
 

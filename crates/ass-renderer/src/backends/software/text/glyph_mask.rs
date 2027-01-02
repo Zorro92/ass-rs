@@ -176,7 +176,7 @@ impl GlyphShape {
             let pixels = mask
                 .as_ref()
                 .as_ref()
-                .map_or(0, |(tile, ..)| tile.data.len());
+                .map_or(0, |(tile, ..)| tile.data.capacity());
             let size = size_of_val(&key) + size_of_val(&*mask) + pixels;
             kept.masks.store(key, Arc::clone(&mask), size);
             mask
