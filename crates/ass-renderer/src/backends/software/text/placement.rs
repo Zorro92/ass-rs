@@ -33,6 +33,7 @@ use super::run_projection::RunProjection;
 /// A glyph of a run and the box behind it, if it has one.
 #[derive(Clone)]
 pub(super) struct RunGlyph {
+    /// Where its letter starts in the text of its piece.
     pub(super) cluster: u32,
     pub(super) glyph: PlacedOutline,
     pub(super) backdrop: Option<PlacedOutline>,
@@ -89,10 +90,15 @@ pub(super) struct Placement {
 }
 
 impl Placement {
-    /// The shapes that the `projection` makes of `glyphs`, or `None` when it
-    /// makes none. Glyphs without a box have a border if it has a `width`
-    /// across and down, in pixels of the frame. Borders come from the `kept`
-    /// ones if they can.
+    /// The memory that is kept for the shapes of the next run, in bytes.
+    pub(super) fn kept_bytes(&self) -> usize {
+        self.shapes.capacity() * size_of::<GlyphShapes>()
+    }
+
+    /// Hold the shapes that the `projection` makes of `glyphs` instead of those
+    /// of another run, or return `None` when it makes none. Glyphs without a box
+    /// have a border if it has a `width` across and down, in pixels of the
+    /// frame. Borders come from the `kept` ones if they can.
     pub(super) fn place(
         &mut self,
         glyphs: &[RunGlyph],

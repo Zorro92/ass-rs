@@ -34,13 +34,14 @@ use clip_masks::{clip_mask, ClipMasks};
 use effects::{Colour, RunEffects};
 use glyph_mask::GlyphMasks;
 pub(super) use passes::EventPasses;
-use placement::{GlyphShapes, Placement, RunGlyph, ShapesKey};
+use placement::{Placement, RunGlyph};
 use run_masks::{RunCache, RunKey, RunMasks};
 use run_projection::RunProjection;
 use sweep::{start_at_letters, sweep_column, WHOLE_SWEEP};
 use window::Window;
 
-/// Reuse ordinary subtitle runs without holding on to large drawings.
+/// The lists of a run are kept for the next one if it has no more glyphs than
+/// this.
 const KEPT_GLYPHS: usize = 128;
 
 /// The masks kept between frames, and the memory to blur them in.
@@ -50,6 +51,7 @@ pub(super) struct TextMasks {
     runs: RunCache,
     clips: ClipMasks,
     blurs: BlurMemory,
+    /// Empty between runs, as are the next two.
     placed: Vec<RunGlyph>,
     placement: Placement,
     key: RunKey,
@@ -62,10 +64,8 @@ impl TextMasks {
         masks
             + self.blurs.kept_bytes()
             + self.placed.capacity() * size_of::<RunGlyph>()
-            + self.placement.shapes.capacity() * size_of::<GlyphShapes>()
-            + self.key.glyphs.capacity()
-                * size_of::<ShapesKey>()
-                * usize::from(self.key.glyphs.spilled())
+            + self.placement.kept_bytes()
+            + self.key.kept_bytes()
     }
 
     /// Drop masks if they take more than their limit, as is due between frames.
@@ -159,9 +159,9 @@ impl super::SoftwareBackend {
         let border = run.border.filter(|_| run.is_bordered());
         let border = border.map(|(_, across, down)| (across, down));
         let kept = &mut self.text_masks.glyphs;
-        let Some(()) = placement.place(glyphs, &projection, border, kept) else {
+        if placement.place(glyphs, &projection, border, kept).is_none() {
             return Ok(());
-        };
+        }
         let masks = self.run_masks(&run, placement);
 
         let pixel = placement.pixel;
@@ -235,13 +235,8 @@ impl super::SoftwareBackend {
             starts_sweep: true,
         };
         if let Some(shape) = &data.drawing {
-            glyphs.extend(
-                shape
-                    .outlines()
-                    .iter()
-                    .cloned()
-                    .map(|outline| with_box(outline, 0)),
-            );
+            let outlines = shape.outlines().iter().cloned();
+            glyphs.extend(outlines.map(|outline| with_box(outline, 0)));
             return Ok(());
         }
         let line = data.view.pen.1;

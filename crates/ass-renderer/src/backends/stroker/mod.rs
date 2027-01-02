@@ -125,7 +125,8 @@ pub(crate) fn border_outlines(
 }
 
 impl Stroker {
-    /// A stroker for borders of `steps` times [`PRECISION`] across and down.
+    /// A stroker for borders of `steps` times [`PRECISION`] across and down, of an
+    /// outline with this many `points`.
     fn new(steps: (i32, i32), points: usize) -> Self {
         let width = (
             steps.0.saturating_mul(PRECISION),

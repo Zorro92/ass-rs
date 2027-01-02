@@ -76,6 +76,7 @@ impl RunFont<'_> {
                 advance,
             });
         }
+        debug_assert!(letters.peek().is_none(), "each letter starts a character");
         Ok(())
     }
 }

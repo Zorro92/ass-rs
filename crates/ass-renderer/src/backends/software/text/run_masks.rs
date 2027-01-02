@@ -32,7 +32,7 @@ const MAX_BYTES: usize = 64 << 20;
 /// Everything a run's masks depend on.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub(super) struct RunKey {
-    pub(super) glyphs: SmallVec<[ShapesKey; 1]>,
+    glyphs: SmallVec<[ShapesKey; 1]>,
     /// The steps of the blur across and down.
     blur: (u32, u32),
     edge_blur: u32,
@@ -69,6 +69,15 @@ impl RunKey {
             edge_blur: 0,
             ..self.clone()
         })
+    }
+
+    /// The memory that is kept for the key of the next run, in bytes.
+    pub(super) fn kept_bytes(&self) -> usize {
+        if self.glyphs.spilled() {
+            self.glyphs.capacity() * size_of::<ShapesKey>()
+        } else {
+            0
+        }
     }
 
     /// The memory that the key takes, in bytes.
