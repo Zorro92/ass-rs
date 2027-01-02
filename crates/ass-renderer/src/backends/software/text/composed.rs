@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::backends::coverage::{ops, ops::Positioned, size, CoverageTile, PixelArea};
-use crate::backends::raster::has_mask;
+use crate::backends::raster::{has_mask, Rasterizer};
 
 use super::glyph_mask::{GlyphMasks, GlyphShape};
 use super::window::Cut;
@@ -40,7 +40,7 @@ pub(super) fn composed<'a>(
     };
     let whole = shapes
         .clone()
-        .filter_map(GlyphShape::whole)
+        .filter_map(|shape| shape.whole(&mut kept.raster))
         .reduce(around)?;
     let size = size(whole);
     if !has_mask(size) {
@@ -54,7 +54,7 @@ pub(super) fn composed<'a>(
             };
             let left = start(cut.0, whole.0, steps.0);
             let top = start(cut.1, whole.1, steps.1);
-            let mask = parts(shapes, (left, top, cut.2, cut.3))?;
+            let mask = parts(shapes, (left, top, cut.2, cut.3), &mut kept.raster)?;
             let first_pixel = CoverageTile {
                 width: 1,
                 height: 1,
@@ -62,7 +62,7 @@ pub(super) fn composed<'a>(
             };
             ops::sum(&[mask, (first_pixel, left, top)])?
         }
-        None => parts(shapes, cut)?,
+        None => parts(shapes, cut, &mut kept.raster)?,
     };
     Some(Composed {
         mask,
@@ -72,9 +72,13 @@ pub(super) fn composed<'a>(
 }
 
 /// What the masks of `shapes` have in the area `cut`.
-fn parts<'a>(shapes: impl Iterator<Item = &'a GlyphShape>, cut: PixelArea) -> Option<Positioned> {
+fn parts<'a>(
+    shapes: impl Iterator<Item = &'a GlyphShape>,
+    cut: PixelArea,
+    raster: &mut Rasterizer,
+) -> Option<Positioned> {
     let mut masks = Vec::new();
-    for mask in shapes.filter_map(|shape| shape.mask_within(cut)) {
+    for mask in shapes.filter_map(|shape| shape.mask_within(cut, raster)) {
         if ops::covers(&mask, cut) {
             return Some(mask);
         }
@@ -137,7 +141,7 @@ mod tests {
         let coverage = |cut| {
             let drawn = Cell::new(0);
             let shapes = shapes.iter().inspect(|_| drawn.set(drawn.get() + 1));
-            let (tile, ..) = parts(shapes, cut).expect("mask");
+            let (tile, ..) = parts(shapes, cut, &mut Default::default()).expect("mask");
             (
                 drawn.get(),
                 tile.data.iter().all(|&coverage| coverage == 255),

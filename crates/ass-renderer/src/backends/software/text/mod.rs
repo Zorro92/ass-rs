@@ -314,11 +314,11 @@ impl super::SoftwareBackend {
         let frame = self.size;
         let whole = ClipRect::from_corners(0.0, 0.0, frame.0 as f32, frame.1 as f32, false);
         let clip = run.clip.or_else(|| (run.shift != 0).then_some(whole));
-        let clips = &mut self.text_masks.clips;
+        let TextMasks { clips, glyphs, .. } = &mut self.text_masks;
         let mask = run
             .clip_shape
             .as_ref()
-            .and_then(|shape| Some((shape, clip_mask(shape, frame, clips)?)));
+            .and_then(|shape| Some((shape, clip_mask(shape, frame, clips, &mut glyphs.raster)?)));
         let mut draw = |mut bitmap: RenderBitmap| {
             if let Some((shape, mask)) = &mask {
                 let Some(part) = mask.clip_bitmap(bitmap, shape.inverse) else {

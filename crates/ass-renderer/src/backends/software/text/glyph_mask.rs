@@ -37,7 +37,7 @@ pub(super) struct GlyphMasks {
     masks: LimitedCache<MaskKey, Option<Positioned>>,
     borders: LimitedCache<BorderKey, Sides>,
     /// Where masks are drawn.
-    raster: Rasterizer,
+    pub(super) raster: Rasterizer,
 }
 
 impl Default for GlyphMasks {
@@ -186,12 +186,15 @@ impl GlyphShape {
     }
 
     /// The part of the mask that lies in the area `cut`, rasterized now.
-    pub(super) fn mask_within(&self, cut: PixelArea) -> Option<Positioned> {
+    pub(super) fn mask_within(
+        &self,
+        cut: PixelArea,
+        raster: &mut Rasterizer,
+    ) -> Option<Positioned> {
         let (x, y) = self.pixel;
         let cut = (cut.0 - x, cut.1 - y, cut.2 - x, cut.3 - y);
-        let mut raster = Rasterizer::default();
-        self.load(&mut raster);
-        let (tile, left, top) = CoverageTile::draw(&mut raster, Some(cut))?;
+        self.load(raster);
+        let (tile, left, top) = CoverageTile::draw(raster, Some(cut))?;
         Some((tile, left + x, top + y))
     }
 
@@ -206,10 +209,9 @@ impl GlyphShape {
 
     /// The pixels of libass's whole mask, or `None` for one that it does not
     /// make.
-    pub(super) fn whole(&self) -> Option<PixelArea> {
-        let mut raster = Rasterizer::default();
-        self.load(&mut raster);
-        let (area, (x, y)) = (CoverageTile::area(&raster)?, self.pixel);
+    pub(super) fn whole(&self, raster: &mut Rasterizer) -> Option<PixelArea> {
+        self.load(raster);
+        let (area, (x, y)) = (CoverageTile::area(raster)?, self.pixel);
         Some((area.0 + x, area.1 + y, area.2 + x, area.3 + y))
     }
 }
@@ -289,8 +291,11 @@ mod tests {
         let shape = shape(Outlines::Glyph(outline), map, (80, 160));
         let (left, top, right, bottom) = shape.area();
         assert!(left <= 9 && top <= 19 && right >= 11 && bottom >= 21);
-        let (whole, x, y) = shape.mask(&mut GlyphMasks::default()).expect("mask");
-        let (part, part_x, part_y) = shape.mask_within((10, 20, 11, 21)).expect("mask");
+        let mut kept = GlyphMasks::default();
+        let (whole, x, y) = shape.mask(&mut kept).expect("mask");
+        let (part, part_x, part_y) = shape
+            .mask_within((10, 20, 11, 21), &mut kept.raster)
+            .expect("mask");
         assert_eq!((part.width, part.height, part_x, part_y), (1, 1, 10, 20));
         let at = (20 - y) * whole.width as i32 + 10 - x;
         assert_eq!(part.data[0], whole.data[at as usize]);
