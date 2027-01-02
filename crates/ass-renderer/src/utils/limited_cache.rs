@@ -10,12 +10,11 @@
 
 use std::borrow::Borrow;
 use std::hash::Hash;
-use std::sync::Arc;
 
 use super::recent_map::RecentMap;
 
 struct Entry<V> {
-    value: Arc<V>,
+    value: V,
     /// The bytes that the value takes.
     size: usize,
     /// The time on the clock of the cache when it was used last.
@@ -92,7 +91,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
     }
 
     /// The value for `key`, if it is still kept.
-    pub(crate) fn get<Q>(&mut self, key: &Q) -> Option<Arc<V>>
+    pub(crate) fn get<Q>(&mut self, key: &Q) -> Option<&V>
     where
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
@@ -102,11 +101,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
 
     /// The value for `key`, if it is still kept. It takes as many bytes from now
     /// on as `size` tells, unless it took more before.
-    pub(crate) fn get_growing<Q>(
-        &mut self,
-        key: &Q,
-        size: impl FnOnce(&V) -> usize,
-    ) -> Option<Arc<V>>
+    pub(crate) fn get_growing<Q>(&mut self, key: &Q, size: impl FnOnce(&V) -> usize) -> Option<&V>
     where
         K: Borrow<Q>,
         Q: Eq + Hash + ?Sized,
@@ -117,11 +112,11 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
         let growth = size(&entry.value).saturating_sub(entry.size);
         entry.size += growth;
         self.bytes += growth;
-        Some(Arc::clone(&entry.value))
+        Some(&entry.value)
     }
 
     /// Keep `value`, of `size` bytes, for `key`.
-    pub(crate) fn store(&mut self, key: K, value: Arc<V>, size: usize) {
+    pub(crate) fn store(&mut self, key: K, value: V, size: usize) {
         self.clock += 1;
         self.bytes += size;
         let used = self.clock;
@@ -132,7 +127,7 @@ impl<K: Eq + Hash, V> LimitedCache<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, LimitedCache};
+    use super::LimitedCache;
 
     /// The keys from 0 to 9 that `cache` still has a value for.
     fn kept(cache: &LimitedCache<u8, u8>) -> Vec<u8> {
@@ -144,7 +139,7 @@ mod tests {
     fn filled(max_bytes: usize, count: u8, size: usize) -> LimitedCache<u8, u8> {
         let mut cache = LimitedCache::new(max_bytes);
         for key in 0..count {
-            cache.store(key, Arc::new(key), size);
+            cache.store(key, key, size);
         }
         cache
     }
@@ -164,7 +159,7 @@ mod tests {
         let mut cache = filled(32, 8, 4);
         cache.trim();
         assert!(cache.get(&0).is_some());
-        cache.store(8, Arc::new(8), 5);
+        cache.store(8, 8, 5);
         cache.trim();
         assert_eq!(kept(&cache), [0, 3, 4, 5, 6, 7, 8]);
         assert_eq!(cache.kept_bytes(), 29);
@@ -214,7 +209,8 @@ mod tests {
         let mut cache = filled(20, 2, 4);
         for (size, expected) in [(7, 11), (5, 11), (8, 12)] {
             let value = cache.get_growing(&1, |value| usize::from(*value) * size);
-            assert_eq!((value.as_deref(), cache.kept_bytes()), (Some(&1), expected));
+            assert_eq!(value, Some(&1));
+            assert_eq!(cache.kept_bytes(), expected);
         }
         cache.drop_oldest(0.0);
         cache.drop_oldest(0.0);
@@ -224,8 +220,8 @@ mod tests {
     #[test]
     fn a_value_stored_again_replaces_the_first() {
         let mut cache = LimitedCache::new(20);
-        cache.store(1, Arc::new(5), 6);
-        cache.store(1, Arc::new(6), 3);
-        assert_eq!((cache.get(&1).as_deref(), cache.bytes), (Some(&6), 3));
+        cache.store(1, 5, 6);
+        cache.store(1, 6, 3);
+        assert_eq!((cache.get(&1).copied(), cache.bytes), (Some(6), 3));
     }
 }

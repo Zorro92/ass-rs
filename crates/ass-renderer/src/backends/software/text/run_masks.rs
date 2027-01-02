@@ -245,7 +245,7 @@ impl RunMasks {
 }
 
 /// The masks of the runs drawn last.
-pub(super) struct RunCache(LimitedCache<RunKey, RunMasks>);
+pub(super) struct RunCache(LimitedCache<RunKey, Arc<RunMasks>>);
 
 impl Default for RunCache {
     fn default() -> Self {
@@ -278,9 +278,9 @@ impl RunCache {
         run: &RunEffects,
         window: &Window,
     ) -> Option<Arc<RunMasks>> {
-        let size = |masks: &RunMasks| key.size() + masks.size(run);
+        let size = |masks: &Arc<RunMasks>| key.size() + masks.size(run);
         let masks = self.0.get_growing(key, size)?;
-        window.shows(masks.cut).then_some(masks)
+        window.shows(masks.cut).then(|| Arc::clone(masks))
     }
 
     /// Keep `masks` for `key`, which is the one of the `run`.

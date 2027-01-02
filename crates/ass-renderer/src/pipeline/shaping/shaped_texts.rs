@@ -12,7 +12,7 @@ const MAX_BYTES: usize = 16 << 20;
 
 /// The texts that were shaped with a font set. The backend draws what the
 /// pipeline shaped for the layout, and most texts come back in the next frame.
-pub(crate) struct ShapedTexts(Mutex<LimitedCache<KeptShapeKey, ShapedRun>>);
+pub(crate) struct ShapedTexts(Mutex<LimitedCache<KeptShapeKey, Arc<ShapedRun>>>);
 
 impl Default for ShapedTexts {
     fn default() -> Self {
@@ -42,7 +42,7 @@ impl ShapedTexts {
     ) -> Result<Arc<ShapedRun>, RenderError> {
         let texts = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(shaped) = texts().get(&key as &dyn AsShapeKey) {
-            return Ok(shaped);
+            return Ok(Arc::clone(shaped));
         }
         let shaped = Arc::new(shape()?);
         let size = size(&key, &shaped);

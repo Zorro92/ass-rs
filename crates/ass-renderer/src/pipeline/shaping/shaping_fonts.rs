@@ -18,7 +18,7 @@ use super::style_place::StylePlace;
 use crate::utils::LimitedCache;
 
 /// The fonts used last. Each keeps its file, too.
-pub(crate) struct ShapingFonts(Mutex<LimitedCache<FontId, StyledFont>>);
+pub(crate) struct ShapingFonts(Mutex<LimitedCache<FontId, Arc<StyledFont>>>);
 
 impl Default for ShapingFonts {
     fn default() -> Self {
@@ -45,7 +45,7 @@ impl ShapingFonts {
     pub(super) fn get(&self, id: FontId, data: &FontData, index: u32) -> Option<Arc<StyledFont>> {
         let mut fonts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(font) = fonts.get(&id) {
-            return Some(font);
+            return Some(Arc::clone(font));
         }
         open_font(data.as_ref().as_ref(), index)?;
         let font = Font::new(Arc::clone(data), index & 0xFFFF)?;
